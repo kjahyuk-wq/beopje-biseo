@@ -1,0 +1,26 @@
+{
+  "name": "regulation-agent",
+  "version": "0.1.0",
+  "description": "법제비서(규정 제·개정 에이전트) — 조례·규칙 개정·제정안, 의견조회 대조, 조례 건강검진",
+  "type": "module",
+  "bin": {
+    "bill-check": "src/cli.js"
+  },
+  "scripts": {
+    "check": "node src/cli.js",
+    "test": "node --test test/*.test.js",
+    "roundtrip": "node scripts/roundtrip.js",
+    "start": "node src/server.js",
+    "setup": "node scripts/setup.js",
+    "release": "node scripts/make-release.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.129.0",
+    "cfb": "^1.2.2"
+  },
+  "author": "구자혁",
+  "license": "MIT"
+}

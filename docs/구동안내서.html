@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>구동 안내서 — 법제비서(규정 제·개정 에이전트)</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Malgun Gothic", "맑은 고딕", "Nanum Gothic", sans-serif; font-size: 9.6pt; line-height: 1.55; color: #1d1d1f; margin: 0; }
+  h1 { font-size: 17pt; margin: 0 0 2mm; letter-spacing: -0.02em; }
+  h2 { font-size: 11.5pt; margin: 5mm 0 2mm; padding-bottom: 1mm; border-bottom: 1.5px solid #1d1d1f; }
+  h3 { font-size: 10pt; margin: 3mm 0 1mm; }
+  p { margin: 1mm 0; }
+  ul, ol { margin: 1mm 0; padding-left: 5mm; }
+  li { margin: 0.4mm 0; }
+  table { width: 100%; border-collapse: collapse; margin: 1.5mm 0; font-size: 9pt; }
+  th, td { border: 1px solid #b8b8bd; padding: 1.2mm 2mm; vertical-align: top; text-align: left; }
+  th { background: #f2f2f4; font-weight: 700; white-space: nowrap; }
+  code, .mono { font-family: Consolas, "D2Coding", monospace; font-size: 8.6pt; background: #f2f2f4; padding: 0 1mm; border-radius: 2px; }
+  pre { font-family: Consolas, "D2Coding", monospace; font-size: 8.4pt; background: #f5f5f7; border: 1px solid #dcdce0; padding: 1.5mm 2.5mm; margin: 1mm 0; white-space: pre-wrap; line-height: 1.45; }
+  .meta { color: #515154; font-size: 9pt; margin-bottom: 3mm; }
+  .box { border: 1.5px solid #0a66d6; background: #f0f6ff; border-radius: 3px; padding: 2mm 3mm; margin: 2mm 0; }
+  .box b { color: #0a4fa8; }
+  .todo { border: 1.5px dashed #c2410c; background: #fff5ed; border-radius: 3px; padding: 1.5mm 3mm; margin: 1.5mm 0; color: #9a3412; }
+  .muted { color: #6e6e73; }
+  .page { page-break-before: always; }
+  .flow td:first-child { width: 7mm; text-align: center; font-weight: 700; }
+  .w-cat { width: 27mm; }
+</style>
+</head>
+<body>
+
+<h1>구동 안내서 — 법제비서(규정 제·개정 에이전트)</h1>
+<div class="meta">2026 공공 AI 대전환 챌린지 세션2 과제③ · 대전광역시 인재개발원 · 개인 참가 구자혁 · 공공 GitLab: <span class="mono">https://gitlab.aigov.go.kr/kjahyuk/regulation-agent</span></div>
+
+<div class="box">
+<b>키 없이 바로 구동됩니다.</b> 법제처 OPEN API 인증키와 AI 키가 없어도, 저장소에 든 <b>법제처 저장본</b>(<span class="mono">snapshot/law-api.json.gz</span>, 2026. 10. 7. 기준)과 <b>저장된 AI 답</b>(<span class="mono">snapshot/llm-replay.json.gz</span>)으로 아래 5장의 예시 흐름이 처음부터 끝까지 돕니다. 이때 화면 위에 “법제처 저장본·저장된 AI 답으로 시연 중”이 표시됩니다. 키를 넣으면 전국 어느 지자체·어떤 입력이든 실시간으로 동작합니다.
+</div>
+
+<h2>1. 실행 환경</h2>
+<table>
+  <tr><th class="w-cat">운영체제</th><td>Windows 10·11 64비트 (Windows 11에서 확인) · macOS·리눅스용 실행 파일(<span class="mono">start.command</span>)도 들어 있음</td></tr>
+  <tr><th>필요 소프트웨어</th><td><b>Node.js 20 이상</b>(LTS, nodejs.org) · 웹 브라우저(Edge·Chrome 최신) · 결과 한글 파일(HWPX)을 열 <b>한컴오피스 한글</b></td></tr>
+  <tr><th>권장 사양</th><td>CPU 2코어, 메모리 4GB 이상, 디스크 여유 1GB 이상 (저장본 약 53MB, 조회 결과는 <span class="mono">out/</span>에 쌓임)</td></tr>
+  <tr><th>인터넷</th><td>부품 설치(<span class="mono">npm install</span>)는 Claude 키로 쓸 때만 필요(옛 한글 .hwp 파일은 부품 없이도 읽음). <b>부품 설치가 막혀도 키 없이 해 보기는 됨</b> — 인터넷 없이 저장본으로 구동</td></tr>
+  <tr><th>키 (선택)</th><td>법제처 OPEN API 인증키(OC, open.law.go.kr 무료 신청 — <b>신청 시 적은 IP에서만 동작</b>) · AI 키(Claude API 또는 OpenAI 호환 서버)</td></tr>
+</table>
+
+<h2>2. 설치·실행 절차</h2>
+<ol>
+  <li><b>받기</b>: 공공 GitLab 프로젝트에서 <span class="mono">git clone</span> 또는 <b>Code → Download ZIP</b> 후 압축 풀기</li>
+  <li><b>Node.js 설치</b>: nodejs.org에서 LTS 설치 (이미 있으면 생략 — 20 미만이면 실행 파일이 알려 줌)</li>
+  <li><b>실행</b>: 폴더의 <span class="mono">start.bat</span>를 두 번 클릭 (맥은 <span class="mono">start.command</span>)
+    <ul>
+      <li>처음이면 부품을 설치하고(1~2분), 인증키 두 개와 관리자 암호를 묻습니다 → <b>키 없이 해 보려면 Enter를 세 번</b>(관리자 암호만 넣으면 키 없이도 기관 설정·모델 교체 화면이 열림)</li>
+      <li>서버가 켜지고 브라우저에 <span class="mono">http://localhost:3000</span>이 열립니다 (안 열리면 주소를 직접 입력)</li>
+    </ul>
+  </li>
+  <li><b>확인</b>: 화면 맨 위 노란 표시가 “법제처 저장본·저장된 AI 답으로 시연 중”이면 키 없는 심사 모드입니다. 처음 화면 맨 위 “우리 기관”이 <b>대전광역시</b>인지 봅니다 — 아니면 [바꾸기](키 없는 예시는 대전광역시·충청북도 · 전국 시·도 16곳·시·군·구 227곳 중 선택 가능)</li>
+  <li><b>끝내기</b>: 검은 명령 창을 닫습니다. 다시 켤 때도 <span class="mono">start.bat</span></li>
+</ol>
+<p><b>여러 기관이 한 서버를 함께 쓰기</b> — 한 번 설치하면 전국 여러 기관이 같은 서버를 씁니다. 기관마다 설정·작업 기록 화면이 나뉩니다.</p>
+<table>
+  <tr><th class="w-cat">사용자</th><td>처음 화면 맨 위 “우리 기관 [바꾸기]”로 기관을 고릅니다. 고른 기관·담당자 정보는 <b>그 사람의 브라우저에만</b> 저장되고, 이후 조례 검색·개정안·입법예고문·절차 안내가 모두 그 기관 기준으로 나옵니다. 기록 탭에는 자기 기관 작업만 보입니다.</td></tr>
+  <tr><th>기관 법제 담당자</th><td>설정 › 기관 설정에서 <b>운영자가 발급한 기관 암호</b>로 열어, 자기 기관의 법제심사 부서·공고번호·주소, 절차·심의회 일정을 넣습니다. 다른 기관 설정은 고칠 수 없습니다.</td></tr>
+  <tr><th>서비스 운영자</th><td><span class="mono">.env</span>의 <span class="mono">ADMIN_KEY</span>로 열어 기관별 암호 발급, AI 모델 교체, 서버 전체 사용 현황을 봅니다. 한 기관만 쓰는 <b>단독 설치</b>로도 바꿀 수 있습니다.</td></tr>
+  <tr><th>보안</th><td>기관 암호는 그대로 저장하지 않고 확인값(scrypt)만 남김 · 접속한 곳(IP)별로 5번 틀리면 1분 잠금(중계 서버 뒤에 두면 중계 서버 단위) · 모든 설정 변경은 누가·언제 기록</td></tr>
+</table>
+<p><b>기관 공용 서버로 켜기</b> — <span class="mono">start-server.bat</span>(맥 <span class="mono">start-server.command</span>)을 두 번 클릭 → 경고를 보고 Y → 명령 창에 “다른 PC에서: http://10.x.x.x:3000”이 나옵니다. 로그인이 없어 같은 망의 누구나 쓸 수 있으니 <b>신뢰할 수 있는 내부망에서만</b> 씁니다(다른 PC에서 안 열리면 윈도우 방화벽에서 허용).</p>
+<p class="muted">명령줄로: <span class="mono">npm install</span> → <span class="mono">npm run setup</span>(키 입력·법제처 연결 확인) → <span class="mono">npm start</span>. 키를 나중에 넣거나 바꾸려면 <span class="mono">npm run setup</span>을 다시 실행하거나 <span class="mono">.env</span>를 고친 뒤 서버를 다시 켭니다.</p>
+
+<h2>3. LLM 연결 설정</h2>
+<p>AI는 <b>수정 지시·제정 초안·검토의견 문장</b>에만 씁니다. 개정문↔대비표 대조, 영향 조례 찾기, 조례 건강검진, 개정문·대비표·한글 문서 조립과 자체 대조는 모두 코드 규칙이 하므로, 모델을 바꿔도 결과 문서의 형식은 같습니다. 모델의 답은 JSON 스키마로 받고, 코드가 다시 검사해 틀린 지시는 거부합니다.</p>
+<table>
+  <tr><th class="w-cat">키 입력 위치</th><td>저장소 맨 위의 <span class="mono">.env</span> 파일 (<span class="mono">.env.example</span> 참고). 서버에만 있고 브라우저로 보내지 않음. 현재 연결은 화면 <b>설정 › 연결 상태</b>에서 확인</td></tr>
+  <tr><th>Claude (기본)</th><td><span class="mono">ANTHROPIC_API_KEY=키</span> (모델 기본 <span class="mono">claude-opus-5-5</span>, 바꾸려면 <span class="mono">LLM_MODEL=</span>)</td></tr>
+  <tr><th>OpenAI 호환<br>(공통기반 모델)</th><td><span class="mono">LLM_PROVIDER=openai</span> · <span class="mono">LLM_BASE_URL=http://localhost:11434/v1</span> · <span class="mono">LLM_MODEL=gemma3:12b</span> · <span class="mono">LLM_API_KEY=</span>(필요할 때)<br>Ollama·vLLM·행정안전부 AI 공통기반 등 <span class="mono">/chat/completions</span>를 주는 서버면 됨 (젬마·라마·GPT-OSS·엑사원 등)</td></tr>
+  <tr><th>교체 방법</th><td><span class="mono">.env</span>의 위 줄을 바꾸고 서버를 다시 켭니다. 코드 수정 없음 (공급자는 <span class="mono">src/llm/</span>에 한 함수 <span class="mono">generateJson</span>으로 통일). 자동 테스트(<span class="mono">test/llm-provider-swap.test.js</span>)로 교체 경로를 확인(가짜 서버가 저장된 답을 돌려줌). 다른 모델의 실제 결과는 아래 젬마 실측</td></tr>
+  <tr><th>키가 없을 때</th><td>예시 입력에 한해 저장된 AI 답으로 동작 (결과 모델 이름에 “저장된 답” 표시). 다른 입력은 키가 필요하다는 안내 후 멈춤</td></tr>
+</table>
+<p><b>공통기반 모델 구동 방법 (Ollama 예)</b></p>
+<pre>ollama pull gemma3:12b          # 모델 받기 (최초 1회)
+# 한 번에 읽는 글 길이를 32K로 (Ollama 기본값은 짧아 조례 본문이 잘릴 수 있음)
+#   Modelfile 내용: FROM gemma3:12b / PARAMETER num_ctx 32768
+ollama create gemma3-12b-32k -f Modelfile
+# .env 에 아래 세 줄 → start.bat(맥은 start.command) 다시 실행
+LLM_PROVIDER=openai
+LLM_BASE_URL=http://localhost:11434/v1
+LLM_MODEL=gemma3-12b-32k</pre>
+<p><b>두 번째 모델 실측 — 젬마(gemma3:12b)</b> <span class="muted">2026. 10. 27. · 맥북 M5 메모리 16GB · Ollama, 4비트 양자화(Q4_K_M), 글 길이 32K · 법제처는 저장본(LAW_OFFLINE=1) · 같은 예시를 Claude(claude-opus-5-5)와 비교</span></p>
+<table>
+  <tr><th>예시</th><th>젬마 결과</th><th>자체 대조·점검</th><th>걸린 시간</th><th>Claude 같은 예시</th></tr>
+  <tr><td>개정 1<br>인재개발원 시설사용료 (별표 1 대강당·소강당 2만5천원)</td><td><b>3번 중 2번 정상</b>(1번은 “고칠 곳 없음”)</td><td>별표 2/2 반영</td><td>25~30초</td><td>정상 — 같은 개정문</td></tr>
+  <tr><td>개정 2<br>다자녀가정 감면 신설·경과조치</td><td><b>거부</b> — 위치 “[제8조제4호]”, 불필요한 “제11조 삭제” 지시</td><td>거부 2</td><td>73초</td><td>정상 — 제8조제5호 신설·부칙 경과조치</td></tr>
+  <tr><td>제정<br>분산에너지 / 디지털 포용</td><td>11개 조 / 12개 조</td><td>오류 0 · 확인할 것 2 / 오류 0</td><td>170초 / 177초</td><td>16개 조 · 확인 3 / 18개 조 · 확인 1</td></tr>
+  <tr><td>검토의견<br>재한외국인처우기본법 의견조회</td><td>의견 4건 모두 근거 번호가 없어 <b>걸러짐</b>(회신 0건)</td><td>대조 오류 2·경고 2, 영향 조례 7건 — <b>Claude와 같음</b>(코드 규칙)</td><td>107초</td><td>회신 의견 5건, 부처 서식 채움</td></tr>
+</table>
+<p class="muted">실행 기록(Ollama 로그·젬마가 낸 답·보고서·한글 파일): <a href="실측/gemma3-12b-2026-10-27/README.md"><span class="mono">docs/실측/gemma3-12b-2026-10-27/</span></a> · 첫 실측(10. 12.) <a href="실측/gemma3-12b/README.md"><span class="mono">gemma3-12b/</span></a></p>
+<p class="muted">정리: 대조·영향 조례·문서 조립은 코드가 하므로 모델과 상관없이 같습니다. AI가 쓰는 부분은 젬마도 돌아가지만 Claude보다 조 수가 적고 지시한 형식(위치 표기·근거 번호)을 자주 어깁니다 — 그런 답은 코드가 거부하거나 걸러 내, 잘못된 개정문이나 근거 없는 의견이 문서로 나가지 않습니다. 젬마 버릇 가운데 받아도 안전한 것은 코드에서 받아 줍니다(별표 란 이름 “〔대강당란〕”, 조 제목의 번호 “제1조 (목적)”·“(계속)”, 메모를 조로 쓴 “NOTES”). 젬마 답은 실행마다 달라질 수 있습니다.</p>
+
+<h2>4. 모의데이터 안내</h2>
+<p>모두 공개 자료입니다(국회 의안원문, 부처 검토의견 빈 서식, 법제처 위임사항 목록·법령·자치법규). 개인정보·민감자료는 없습니다. 투입한 원본은 수정하지 않고 <span class="mono">out/jobs/&lt;작업&gt;/input/</span>에 복사본을 두며, 결과는 <span class="mono">output/</span>에 만듭니다.</p>
+<table>
+  <tr><th>파일</th><th>용도</th><th>투입 방법</th></tr>
+  <tr><td><span class="mono">examples/의견조회_재한외국인처우기본법/</span></td><td>부처 의견조회 공문(의안원문 HWPX + 검토의견 양식)</td><td>③ 의견조회 회신에 <b>폴더째 끌어다 놓기</b></td></tr>
+  <tr><td><span class="mono">examples/의견조회_공연법/</span></td><td>번호 이동·신설이 섞인 개정안</td><td>위와 같음</td></tr>
+  <tr><td><span class="mono">examples/위임사항통보_목록_2026-09-22.xlsx</span></td><td>법제처 자치법규 위임사항 통보 목록</td><td>④ 위임사항 확인에 엑셀 올리기</td></tr>
+  <tr><td><span class="mono">snapshot/law-api.json.gz</span></td><td>법제처 응답 5,708건·별표 10개 (2026. 10. 7. 기준, 일부 10. 8.~27.에 더함, 인증키 가림)</td><td>자동 — 키가 없거나 법제처가 막으면 사용</td></tr>
+  <tr><td><span class="mono">snapshot/elis.json.gz</span></td><td>훈령·예규 목록·본문 — 대전 151건·충북 131건 (ELIS, 10. 26.~27.)</td><td>자동 — 법제처 키가 없으면 건강검진의 훈령·예규 칸에 사용</td></tr>
+  <tr><td><span class="mono">snapshot/llm-replay.json.gz</span></td><td>예시 입력의 AI 답 12건(대전 8·충북 4)</td><td>자동 — AI 키가 없으면 사용</td></tr>
+  <tr><td><span class="mono">snapshot/stats.json.gz</span></td><td>전국 243개 지자체 건강검진 결과(법제처 자료 주로 2026. 11. 28., 일부 11. 24.~29.)</td><td>자동 — 화면 ‘전국 현황’과 지자체별 보고서</td></tr>
+</table>
+<p class="muted">개정·제정은 파일 없이 화면의 <b>‘예시 넣기’</b> 단추로 예시 입력이 채워집니다. 자세한 것은 <span class="mono">examples/README.md</span>.</p>
+
+<h2>5. 기능 사용 순서 (핵심 흐름)</h2>
+<h3>흐름 1 · 조례 개정 — 개정 의도 → 조문 수정안·신구조문대비표 (기본기능)</h3>
+<table class="flow">
+  <tr><td>1</td><td>처음 화면 <b>① 조례 고치기</b> → <b>‘예시 넣기’</b>: 「대전광역시인재개발원 시설사용료 징수조례」와 요청 “별표 1의 대강당과 소강당 사용료를 각각 2만5천원으로 올린다”가 채워지고 현행 조문·별표가 보입니다</td></tr>
+  <tr><td>2</td><td><b>개정안 만들기</b> → 진행 기록 뒤 결과(키 없으면 바로, AI 키로 새로 쓰면 1분쯤)</td></tr>
+  <tr><td>3</td><td>결과: 의안 앞장(제안이유·주요내용·참고사항)·개정문·신구조문대비표가 든 <b>일부개정조례안 한글 파일</b>, <b>입법예고문 한글 파일</b>, 자체 대조 결과(이 예시는 별표만 고쳐 “별표 반영” 확인), 이후 절차 10단계(근거 조례 포함), 보고서(함께 고칠 곳 — 바뀐 조를 같은 조례의 다른 조·시행규칙·다른 조례가 가리킬 때만, 이 예시엔 없음)</td></tr>
+</table>
+<h3>흐름 2 · 조례 제정 — 제정 목적·상위법 → 조문 체계·초안 (기본기능)</h3>
+<table class="flow">
+  <tr><td>1</td><td><b>② 조례 만들기</b> → <b>‘예시 넣기’</b>: 대전에 없는 “대전광역시 분산에너지 활성화 지원 조례”, 목적, 상위법·시행령</td></tr>
+  <tr><td>2</td><td><b>제정안 만들기</b> → 상위법에서 “조례로 정한다” 위임 조항을 찾고, 다른 시·도의 같은 주제 조례를 모아 조문 구성 비교표를 만든 뒤 초안 작성</td></tr>
+  <tr><td>3</td><td>결과: <b>제정조례안 한글 파일</b>(의안 앞장·제명·조문·부칙), 점검(조 번호·인용·위임 없는 벌칙 등), 입법예고문, 절차 안내 10단계. 이미 쓴 초안은 <b>‘초안 올려 검사만 하기’</b>로 검사만</td></tr>
+</table>
+<h3>흐름 3 · 조례 건강검진 → 정비안 — 기관 규정 전체의 인용 오류 점검 (선택기능)</h3>
+<table class="flow">
+  <tr><td>1</td><td><b>⑤ 조례 건강검진</b> → <b>검진 시작</b>: 대전광역시 자치법규 940건 전부를 현행 법령(키 없으면 10. 7. 저장본)과 맞댐 (저장본으로 PC에 따라 10초~1분 남짓, 실시간 조회는 처음 10분쯤)</td></tr>
+  <tr><td>2</td><td>결과(시연 화면, 저장본 10. 7. 자료): 고칠 곳 73곳·확인 14곳·위임 공백 후보 3건(의무 1·확인할 것 1·참고 1) + 나중에 할 것 10건 따로(합쳐 13건) — 제명이 바뀐 법령, 삭제·없는 조문, 찾을 수 없는 법령·자치법규, 낫표 누락과 위임 공백 후보. 곳마다 조례 문장과 법령 원문 링크. “확인할 것”은 주황 표시. 맨 아래 접힌 칸 <b>용어·충돌(규칙)</b>: 법령이 바꾼 용어·약칭 불일치·조례↔시행규칙 숫자·같은 이름 위원회 17곳(틀림 4), <b>훈령·예규(따로)</b>: ELIS에서 읽은 훈령·예규 151건(훈령 130·예규 21) · 손볼 곳 39곳(고칠 것 12·확인할 것 27), <b>조례 안 인용(참고)</b>: 자치법규가 자기 조문·다른 우리 조례의 없는·삭제된 조를 가리킨 곳 18곳(모두 위 숫자와 따로)</td></tr>
+  <tr><td>3</td><td><b>정비안 만들기</b> → 문구만 고치면 되는 것을 <b>일괄개정조례안·규칙안 한글 파일</b>(결과 칸)과 자치법규별 개정안 27건(아래 보고서 안)으로 (자체 대조 모두 일치, 확인할 행은 비고에 빨간 글자)</td></tr>
+</table>
+<p><b>더 해 볼 것</b> — ③ 의견조회 회신: <span class="mono">examples/의견조회_재한외국인처우기본법</span> 폴더를 끌어다 놓으면 개정문·대비표의 실제 오류 2건(문구 불일치 1·깨진 글자 1), 이 법을 인용한 대전 조례 7건, 검토의견 5건이 부처 양식에 채워집니다. ④ 위임사항 확인: 엑셀 6건을 판정하고 단추로 조례 만들기·조례 고치기에 넘깁니다. <b>전국 현황</b>: 시·도 16곳·시·군·구 227곳의 검진 결과를 100건당으로 비교하고(법제처 자료 이관 중인 전남광주 28곳은 평균에서 뺌), 지자체마다 보고서를 엽니다(키 없이 저장본으로). 키 없이 한 ⑤ 검진은 전국 현황에 넣지 않아 전국 숫자는 그대로입니다. <b>두 번째 기관</b>: 우리 기관을 충청북도로 바꾸면 ①~⑤가 충북 예시로 키 없이 돕니다.</p>
+
+<h2>6. 알려진 제약 사항</h2>
+<ul>
+  <li><b>키 없는 구동 범위</b>: 저장본은 우리 기관 대전광역시(기본값)·충청북도의 위 예시 흐름과 조례 검색어 “인재개발원·경계선지능인·주차장·청년·자치연수원”만 담았습니다. 다른 기관·입력은 키가 필요합니다(전국 현황은 저장본으로 243곳 모두 보임). 저장본은 2026. 10. 7. 기준이라 그 뒤 바뀐 법령은 반영되지 않습니다.</li>
+  <li><b>대상</b>: 법제처에 등록된 조례·규칙. 훈령·예규는 법제처에 없어 건강검진에서만 자치법규정보시스템(ELIS, 공식 API 없음)에서 읽어 따로 봅니다(영향 찾기에는 빠짐). 내부 지침은 보지 않습니다. 의안원문은 HWPX·HWP만 읽습니다(PDF 미지원). 읽지 못한 개정 지시(부칙 개정 등)는 “해석 실패”로, 채울 수 없는 부처 서식은 이유와 함께 보여 줍니다.</li>
+  <li><b>용어·충돌 점검 범위</b>: 건강검진의 ‘용어·충돌’ 칸은 규칙이 할 수 있는 만큼만 봅니다 — 법령이 바꾼 용어 목록(<span class="mono">config/terms.json</span>, 기관이 고칠 수 있음), 약칭 뒤의 정식 이름, 조례↔시행규칙의 위원 수·임기, 같은 이름 위원회. 두 조례가 같은 사항을 다르게 정한 실질 충돌은 뜻을 읽어야 해 잡지 않습니다.</li>
+  <li><b>AI 결과는 초안</b>입니다. 코드가 자체 대조·점검으로 형식 오류를 막지만 내용은 담당자가 확인해야 하며, 판단이 필요한 곳은 “확인할 것”으로 표시합니다. 건강검진에서 전부개정된 법령의 조문 인용, 이름이 닮은 법령으로 고치는 것은 자동으로 확정하지 않습니다.</li>
+  <li><b>사용자 관리</b>: 아직 로그인이 없습니다(1단계). 우리 기관·담당자는 각자 브라우저에 저장합니다. 정식 운영 시 공무원 통합 로그인(SSO)으로 소속 기관·법제 담당 권한을 자동으로 정합니다(요청마다 기관을 받는 구조라 로그인 부분만 바꾸면 됨). 그때까지 기관 구분은 각자 화면이 밝히는 값 기준이고, 결과 파일 주소는 아는 사람이면 열 수 있으며(작업 번호는 난수), 동시 작업은 서버 전체 3개까지입니다. 기본 실행은 이 PC에서만 접속(127.0.0.1)합니다.</li>
+  <li><b>오픈소스</b>: 재배포가 제한되는 구성요소는 없습니다. <span class="mono">@anthropic-ai/sdk</span>·<span class="mono">json-schema-to-ts</span>·<span class="mono">@babel/runtime</span> 등 MIT, <span class="mono">cfb</span>·<span class="mono">adler-32</span>·<span class="mono">crc-32</span> Apache-2.0, <span class="mono">fast-sha256</span> Unlicense. 개정안 한글 서식 틀은 국회 의안원문 서식(공개 문서)을 썼습니다. Claude API를 쓰면 Anthropic 이용약관을 따릅니다.</li>
+  <li><b>참고한 개발물</b>: HWP 5.0 읽기와 법제처 API 호출은 본인이 만든 대전 법규 조회 도구(daejeon-law-mcp)의 방식을 옮겨 썼습니다. 데이터는 법제처 국가법령정보 OPEN API.</li>
+</ul>
+
+<h2 class="page">개발 경위 요약</h2>
+<h3>문제 인식</h3>
+<ul>
+  <li>법무담당관은 부처의 법령 제·개정안 <b>의견조회</b>를 매주 모든 부서에 돌립니다. 부서 담당자는 의안원문을 읽고, 우리 시 조례 중 영향받는 것을 찾고, 부처 서식에 의견을 써야 하는데 대부분 수작업이라 “해당 없음”으로 넘기기 쉽습니다.</li>
+  <li>조례를 고칠 때는 개정문·신구조문대비표·입법예고문을 손으로 쓰고, 조 번호와 인용이 맞는지 눈으로 확인합니다. 상위법 제명이 바뀌거나 조문이 삭제돼도 우리 조례의 인용은 그대로 남습니다 — 실측으로 대전광역시 자치법규 940건 중 <b>고칠 인용이 73곳</b>(저장본 10. 7. 기준), 전국 243개 지자체 자치법규 155,425건에서는 <b>27,665곳</b>(100건당 17.2곳)이었습니다.</li>
+</ul>
+<h3>기존 도구와 다른 점 <span class="muted" style="font-weight:400;font-size:8.6pt">(다른 도구는 공개된 자료 기준)</span></h3>
+<table>
+  <tr><th>기존 도구</th><th>지원 범위</th></tr>
+  <tr><td>법제처 법령안편집기</td><td>담당자가 고친 조문을 개정문·신구조문대비표 모양으로 바꿈 (무엇을 고칠지는 사람이 정함)</td></tr>
+  <tr><td>강남구 자치법규 스마트 정비시스템</td><td>상위법이 바뀌면 영향받는 자치법규에 “검토 필요” 표시, 입안점검표</td></tr>
+  <tr><td>경기도의회·의정부시의회 조례 AI</td><td>생성형 AI로 조례안 초안 작성(경기), 초안의 상위법 저촉·형식 진단(의정부)</td></tr>
+  <tr><td>AI 법령비서 (법제처 등, 시범)</td><td>법령·자치법규(대전 등 5개 시·도) 질문에 1차 검토의견</td></tr>
+</table>
+<p>기존 도구는 조례 업무의 <b>한 단계</b>를 돕습니다. 이 시스템은 다음 네 가지로 <b>업무 전체를 하나의 엔진</b>으로 처리합니다.</p>
+<ul>
+  <li><b>읽기·쓰기·검사가 같은 엔진</b>: 부처 의안원문의 개정문과 신구조문대비표가 맞는지 보는 <b>검사기</b>에, 시스템이 만든 우리 조례 개정안을 다시 넣어 스스로 검사합니다. 남의 문서와 내 문서를 같은 기준으로 봅니다.</li>
+  <li><b>공문이 오가는 순서대로</b>: 의견조회·위임사항 통보·상위법 변경이 들어오면 → 영향 조례 찾기 → 부처 회신 서식 → 개정안 → 절차 안내 → 입법예고문·일괄개정안(모두 한글 파일)까지 한 줄로 이어집니다.</li>
+  <li><b>AI는 판단만, 문서 모양은 규칙</b>: AI는 “무엇을 어떻게 고칠지”만 정하고, 개정문·대비표·한글 문서는 코드가 만들어 조사·번호가 틀리지 않습니다. 근거 번호가 없는 AI 의견은 버리고, 모델(Claude ↔ 공통기반 모델)을 바꿔도 문서 형식은 같습니다.</li>
+  <li><b>기관별 절차까지</b>: 우리 기관만 고르면(시·도 16곳, 시·군·구 227곳) 그 기관 조례에서 예고기간 등 절차 기준을 읽고, 법제 담당자가 관리자 화면에 넣은 절차·심의회 일정으로 단계별 마감일과 맞출 수 있는 심의회 차수를 안내합니다. 한 서버를 여러 기관이 함께 쓰며 기관마다 설정이 따로 섭니다.</li>
+</ul>
+<h3>검증</h3>
+<table>
+  <tr><th class="w-cat">개정</th><td>인재개발원 사용료 조례 2023년 판에 같은 요청 → 2024년 실제 개정문과 같은 문장, 자체 대조 일치</td></tr>
+  <tr><th>제정 (블라인드)</th><td>대전 경계선지능인 조례: 초안 13개 조 중 9개가 실제 조례와 같은 조 제목. 전북: 13개 중 9개</td></tr>
+  <tr><th>의견조회</th><td>공문 8건(의안원문 7건) — 재한외국인법 개정안의 실제 자구 오류, 자치구 조례 조항 인용까지 찾음</td></tr>
+  <tr><th>건강검진</th><td><b>전국 243곳</b>(시·도 16·시·군·구 227) 자치법규 155,425건 — 실패 0, 고칠 곳 27,665·위임 공백 후보 615(나중에 할 것 뺀 기준 — 의무 115·확인할 것 421·참고 79, 나중에 할 것 포함 5,055). 대전 등 5곳 정비안 생성 실패 0·자체 대조 불일치 0</td></tr>
+  <tr><th>결과 검토</th><td>개발자가 결과를 보며 오탐을 짚어 판정 규칙을 고침 — 위임 공백 후보(같은 145곳 비교) 5,432건 → 2,969건(45% 감소, 의무 2,282 → 69 — 전국 243곳 의무 98과 범위가 다름. 흔한 낱말에 가려지던 공백도 드러냄: 지방공무원법 제58조② 사실상 노무 공무원 범위 243곳, 도로법 제52조③ 연결허가 기준 166곳 — 우리 지역 해당 여부를 “확인할 것”으로), 시행 예정·폐지 법 인용 170곳은 “확인”으로</td></tr>
+  <tr><th>전국 설정</th><td>수원(개정·도지사 보고), 전북(제정), 안산(의견조회) 실측 · 자동 테스트 588개 · 왕복 시험 6,824건</td></tr>
+</table>
+<p><b>개발 도구</b> — Claude Code(바이브코딩)로 개발하고, 법령 해석 규칙과 결과는 실제 공문·조례로 하나씩 확인했습니다.</p>
+
+</body>
+</html>

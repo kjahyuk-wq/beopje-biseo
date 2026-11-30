@@ -1,0 +1,541 @@
+/**
+ * 조례 정비안 만들기
+ *   node src/cli.js amend <조례명|자치법규일련번호> --intent "개정 요청" [--bill 의안원문.hwpx] [--edits 지시.json] [--out 폴더] [--no-llm]
+ *
+ *   --intent  말로 쓴 개정 요청 (예: "제8조 감면 대상에 출자·출연기관 교육행사를 50퍼센트 경감으로 추가")
+ *   --bill    상위법 개정 의안원문 — 이 개정에 맞춰 조례를 정비할지 판단하고 수정 지시를 쓴다
+ *   --edits   수정 지시 JSON을 직접 줄 때 (LLM 없이, 심사·재현용)
+ * 결과: <조례명> 일부개정조례안.hwpx(안 + 신·구조문대비표), 같은 이름의 .html, 콘솔 요약
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadEnv } from './config.js';
+import { getOrdinance, searchOrdinanceByTitle, dotDate, getLaw, findLaw, lawKey } from './law/api.js';
+import { structureOrdinance } from './ordinance/structure.js';
+import { applyEdits, isUnder, findAll } from './ordinance/edits.js';
+import { buildAmendment, buildCompareRows, selfCheck, addendaForKind, numberAddenda, nameLine, nameRow } from './ordinance/render.js';
+import { curlyQuotes, nospace, escRe, safeFileName } from './bill/text.js';
+import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet } from './notice/index.js';
+import { relatedOrNames } from './notice/related.js';
+import { writeDaejeonNoticeHwpx } from './hwpx/daejeon-notice.js';
+import { draftOrdinanceEdits, validateAll } from './ordinance/draft.js';
+import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
+import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
+import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
+import { llmFromEnv } from './llm/index.js';
+import { isReplay, aiStartLine, aiSourceTag } from './llm/replay.js';
+import { analyzeFile } from './analyze.js';
+import { billItems } from './opinion/evidence.js';
+import { loadAuthor } from './opinion/index.js';
+import { getHome, homeScope, resolveHome } from './home.js';
+import { findLocalRules } from './procedure/local-rules.js';
+import { loadOrgProcedure } from './procedure/org-rules.js';
+import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
+import { eulReulOr, eulReul, euroRo } from './ordinance/josa.js';
+import { checkCitations } from './ordinance/cite-check.js';
+import { findRelatedFixes, findCitedBy, xrefCount, xrefLine, isRenameEdit, renamePairs, renamedTitle, findNameElsewhere } from './ordinance/xref.js';
+
+// 공백 없는 파일 이름 — 여는 방식에 따라 경로가 공백에서 끊기지 않게
+const safe = safeFileName;
+
+export async function resolveOrdinance(q) {
+  if (/^\d+$/.test(q)) return getOrdinance(q);
+  const home = getHome();
+  const found = await searchOrdinanceByTitle(q, homeScope(home));
+  const norm = nospace;
+  // 제명이 정확히 같은 것 → 없으면 제명에 들어 있는 것. 들어 있는 것이 여럿이면 우리 기관 것 하나일 때만 고르고, 아니면 목록을 보여 준다
+  //  (시·도에서 “청년 기본 조례”로 찾으면 소속 시·군의 같은 이름 조례까지 걸린다)
+  const exact = found.filter((f) => norm(f.name) === norm(q));
+  const partial = found.filter((f) => norm(f.name).includes(norm(q)));
+  const mine = partial.filter((f) => f.org === home.org);
+  const pick = exact.find((f) => f.org === home.org) ?? (exact.length === 1 ? exact[0] : null) ?? (partial.length === 1 ? partial[0] : mine.length === 1 ? mine[0] : null);
+  if (!pick && partial.length > 1) throw new Error(`“${q}”에 맞는 자치법규가 여럿입니다 — 제명을 정확히 적거나 일련번호로 지정하세요: ${partial.slice(0, 8).map((f) => `${f.name}(${f.org}, ${f.mst})`).join(' / ')}`);
+  if (!pick) throw new Error(`${home.org} 자치법규에서 “${q}”${eulReulOr(q)} 찾지 못했습니다.`);
+  return getOrdinance(pick.mst);
+}
+
+/** 상위법 의안 → 정비 판단용 설명 (개정 조항의 현행·개정 문구 + 이 조례가 인용한 조문) */
+function billContext(result, ordName) {
+  const items = billItems(result);
+  const lines = [`의안: ${result.bill.title ?? result.bill.lawName}`, `제안이유: ${(result.bill.reason ?? []).join(' ').slice(0, 1200)}`];
+  for (const b of items) lines.push(`- 안 ${b.where} (${b.type})${b.old ? `\n  현행: ${b.old}` : ''}\n  개정: ${b.text}`);
+  const cites = result.impact?.ordinances?.find((o) => o.name.replace(/\s+/g, '') === ordName.replace(/\s+/g, ''))?.citations ?? [];
+  if (cites.length) lines.push('', `이 조례가 「${result.bill.lawName}」을(를) 인용한 곳:`, ...cites.map((c) => `- ${c.article.label}(${c.article.title}): ${c.snippet}`));
+  return lines.join('\n');
+}
+
+/**
+ * 수정 지시를 받은 뒤 진행 로그 한 줄 — 괄호는 끝에 한 번만 (“(정상 과정 · 지난 결과 재사용)”)
+ * “지난 결과 재사용”은 이 PC가 같은 요청에 받아 둔 답(out/.cache)을 다시 쓴 것 — 저장된 AI 답(snapshot)과 다르다.
+ * 출처는 한 줄에 하나만: 지난 결과가 먼저 쓰이므로 그때는 “저장된 답에서 읽음”·“저장된 AI 답”이라 하지 않는다.
+ * 첫 답이 코드 검증에 걸려 고쳐 쓴 답을 받는 것은 정상 과정 — 오류처럼 보이지 않게 (AI에 보내는 글은 draft.js 그대로).
+ * 다시 쓴 답에도 거부가 남았거나 모두 거부됐으면(draft.failed — 뒤에서 멈춤) “정상 과정”이라 하지 않는다
+ */
+export function draftLogLine(draft, llm) {
+  const retried = draft.attempts > 1
+    ? (draft.cached || isReplay(llm) ? ' · 첫 답이 코드 검증에 걸려 AI가 고쳐 쓴 답을 읽음' : ' · 첫 답이 코드 검증에 걸려 거부 사유를 알려 주고 AI가 고쳐 쓴 답을 받음')
+    : '';
+  const tags = [draft.rejected?.length && `거부 ${draft.rejected.length}`, draft.attempts > 1 && !draft.rejected?.length && '정상 과정', aiSourceTag(draft, llm)].filter(Boolean);
+  return `  수정 지시 ${draft.edits.length}건${retried}${tags.length ? ` (${tags.join(' · ')})` : ''}`;
+}
+
+/** 첫 답에서 코드가 거부한 지시와 사유 한 줄 — “AI 첫 답 거부: 별표 1 대강당란 — 별표 1에 …이 없습니다 (외 1건) → 사유를 붙여 다시 쓰게 함” */
+export function firstRejectLine(draft) {
+  const r = draft.firstRejected ?? [];
+  if (!r.length) return null;
+  const at = `${r[0].target}${r[0].row ? ` ${r[0].row}` : ''}`;
+  // “대강당란”란 → “대강당란”이 (검증 문구는 AI에 다시 보내는 글이라 그대로 두고 화면 줄에서만 다듬는다)
+  const msg = String(r[0].message).replace(/“([^”]*란)”란이/g, '“$1”이');
+  return `  AI 첫 답 거부: ${at} — ${msg}${r.length > 1 ? ` (외 ${r.length - 1}건)` : ''} → 사유를 붙여 다시 쓰게 함`;
+}
+
+/**
+ * 절차 단계의 낱말 검사에 넘길 조문 — 새로 들어가는 문구(조 제목·바꿀 문구·새 조문, 별표 지시 포함).
+ * 부칙은 procedureFor에 addenda로 따로 넘긴다 — 적용례·경과조치(“… 사용허가를 신청하는 경우부터 적용한다”)의 “허가”는
+ * 새 규제가 아니므로 권리 제한·의무 부과 판단에서는 빼고, 제재(벌칙·과태료)·비용·예고 분야 판단에는 넣는다.
+ * 개정이유·AI 요약은 넣지 않는다 (procedureFor가 부정문을 뺀 뒤 비용·부패유발·예고 분야 판단에만 따로 쓴다).
+ * 고치지 않고 남는 부분(인용만 바꾼 항의 “허가” 등)은 새 규제가 아니므로 넣지 않는다.
+ */
+export function amendClauseText(draft) {
+  return draft.edits.map((e) => [e.title, e.replace, e.text].filter(Boolean).join(' ')).filter(Boolean).join('\n');
+}
+
+/**
+ * 절차 단계의 제재(과태료·벌칙·과징금) 판단에 넘길, 고치는 대상 조문의 현행 글.
+ * 과태료 조문의 금액만 바꾸는 개정(“100만원”→“200만원”)은 새 문구에 ‘과태료’가 없으므로 대상 조문을 함께 본다.
+ *   조문 지시: 그 조의 제목 + 대상 단위와 그 위(조·항 머리)·아래(호·목) 단위 — 조 단위 지시면 조 전체, 새 조 신설은 없음
+ *   삭제 지시: 과태료·벌칙을 매기는 조(항·호)를 지우는 것은 제재를 없애는 것이므로 넣지 않는다 — 다만 면제·예외·감경 항(호)을
+ *             지우는 삭제(남은 부과 조항이 더 넓게 적용되는 제재 강화)는 넣는다 (deleteTightens)
+ *   별표 지시: 그 별표의 머리·제목·본문(표 칸 포함)
+ * 개정이유·AI 요약은 넣지 않는다 (메모의 “과태료는 두지 않았음”에 걸리지 않게).
+ */
+// 제재를 매기는 문장(“… 과태료를 부과한다”, “… 벌금에 처한다”)과 제재를 덜어 주는 문구(예외·면제·감경)
+// “과태료를 부과ㆍ징수한다”, 주어 꼴 “과태료는 시장이 부과ㆍ징수한다”도 매기는 문장 (검토 남은 일, 11. 26.)
+const IMPOSES = /(?:과태료|과징금|이행강제금|금액)[을를]?\s*부과(?:\s*(?:ㆍ|·|및)\s*징수)?(?:한다|할\s*수\s*있다)|(?:과태료|과징금|이행강제금)(?:은|는)[^.]{0,30}?부과(?:\s*(?:ㆍ|·|및)\s*징수)?(?:한다|할\s*수\s*있다)|에\s*처(?:한다|할\s*수)/;
+const EASES = /(?:부과|징수|처벌|적용)하지\s*(?:아니|않)|면제|감경|경감|제외|불구하고/;
+
+/**
+ * 삭제 지시가 제재를 강화하는가. 지우는 글(조 전체면 조 제목과 그 조 전부, 항·호면 그 단위와 아래 단위)에
+ * 부과 문장이 있으면 제재를 없애는 삭제로 보고(false), 부과 문장 없이 예외·면제·감경 문구가 지우는 글이나
+ * 그 위 단위(“다음 각 호의 경우 과태료를 감경한다”의 호)에 있으면 강화로 본다(true).
+ */
+function deleteTightens(art, units, loc) {
+  const gone = units.filter((u) => isUnder(u.loc, loc));
+  const above = units.filter((u) => !isUnder(u.loc, loc));
+  const goneText = [loc.hang || loc.ho || loc.mok ? '' : art.title, ...gone.map((u) => u.text)].filter(Boolean).join(' ');
+  if (IMPOSES.test(goneText)) return false;
+  return EASES.test(goneText) || EASES.test(above.map((u) => u.text).join(' '));
+}
+
+export function amendTargetText(st, edits = [], annexes = []) {
+  const out = [];
+  for (const e of edits) {
+    if (isAnnexEdit(e)) {
+      const a = annexes.find((x) => x.label === e.label);
+      if (a) out.push([a.header, a.title, ...(a.paras ?? []), ...(a.tables ?? []).flat(2)].filter(Boolean).join(' '));
+      continue;
+    }
+    if (!e.loc) continue;
+    const art = st.articles?.find((a) => a.jo === e.loc.jo && (a.joSub || 0) === (e.loc.joSub || 0));
+    if (!art) continue; // 새 조 신설 — 현행 글이 없다
+    const units = (art.units ?? []).filter((u) => isUnder(e.loc, u.loc) || isUnder(u.loc, e.loc));
+    // 삭제는 제재를 강화할 때(면제·예외·감경 항을 지움)만 넣는다 — 과태료·벌칙 조(항·호)를 지우는 것은 한도·위임 확인이 필요 없다
+    if (e.type === 'delete' && !deleteTightens(art, units, e.loc)) continue;
+    out.push([art.title, ...units.map((u) => u.text)].filter(Boolean).join(' '));
+  }
+  return [...new Set(out)].join('\n');
+}
+
+/**
+ * 호·목을 새로 넣는 개정에서 그 위 항(항이 없으면 조, 목이면 호)의 머리 문장 — 규제는 위 문장에 있고 새 호에는 낱말이 없다
+ * (「대구광역시 금연환경 조성 … 조례」 제4조제1항 “… 다음 각 호의 구역을 금연구역으로 지정한다”에 어린이공원 주변 호를 더함, 10. 26.)
+ */
+export function listLeadText(st, edits = []) {
+  const out = [];
+  for (const e of edits) {
+    if (e.type !== 'insert' || !e.loc || !(e.loc.ho || e.loc.mok)) continue;
+    const art = st.articles?.find((a) => a.jo === e.loc.jo && (a.joSub || 0) === (e.loc.joSub || 0));
+    const p = e.loc.mok ? { hang: e.loc.hang || 0, ho: e.loc.ho, hoSub: e.loc.hoSub || 0 } : { hang: e.loc.hang || 0, ho: 0, hoSub: 0 };
+    const u = art?.units?.find((x) => (x.loc.hang || 0) === p.hang && (x.loc.ho || 0) === p.ho && (x.loc.hoSub || 0) === p.hoSub && !x.loc.mok);
+    if (u?.text) out.push(u.text);
+  }
+  return [...new Set(out)].join('\n');
+}
+
+/** 이미 있는 파일만 */
+export const existingFiles = (files) => files.filter((f) => fs.existsSync(f));
+/** 덮어쓴 파일 안내 한 줄 (없으면 null) */
+export const overwriteNote = (files) => (files?.length ? `※ 같은 이름의 지난 결과를 덮어썼습니다: ${files.map((f) => path.basename(f)).join(', ')} — 남겨 두려면 다음에는 --out 다른폴더` : null);
+
+/**
+ * 수정 지시만 있을 때(LLM 없이) 주요내용 — 지시마다 이유와 위치.
+ * 이유(why)가 없으면 지시 종류로, 별표 지시는 지시 내용으로(“생활관란 “10,000원”을 “12,000원”으로 변경”, 별표를 새로 쓰면 “별표 정비”)
+ */
+const editPoint = (e) => {
+  if (e.type === 'annex_replace' && e.find) return `${e.row ? `${String(e.row).replace(/^〔|〕$/g, '').replace(/란$/, '')}란 ` : ''}“${e.find}”${eulReul(e.find)} ${e.replace ? `“${e.replace}”${euroRo(e.replace)} 변경` : '삭제'}`;
+  if (e.type === 'name') return `제명을 “${e.newName}”${euroRo(e.newName)} 변경`;
+  return { replace: '문구 정비', rewrite: '규정 정비', insert: '규정 신설', delete: '규정 삭제', title: '조 제목 변경' }[e.type] ?? '별표 정비';
+};
+const pointsFromEdits = (edits) => edits.map((e) => `${(e.why ?? '').replace(/[.。]\s*$/, '') || editPoint(e)}(안 ${e.target})`);
+
+/**
+ * 바꿀 문구의 따옴표 — 현행 조문(그 조)이 곧은큰따옴표(")만 쓰면 새 문구도 곧은따옴표로, 아니면 둥근따옴표(“”)로.
+ * find는 현행 조문 글자 그대로여야 하므로 한 조문 안에서 “…”와 "…"가 섞이지 않게 한다
+ */
+function quotesLike(st, e) {
+  const art = e.loc && st.articles?.find((a) => a.jo === e.loc.jo && (a.joSub || 0) === (e.loc.joSub || 0));
+  const cur = art ? [art.title, ...(art.units ?? []).map((u) => u.text)].join(' ') : String(e.find ?? '');
+  if (/"/.test(cur) && !/[“”]/.test(cur)) return String(e.replace).replace(/[“”]/g, '"');
+  return curlyQuotes(e.replace);
+}
+
+/** 고친 뒤 조례 본문 전체(조 제목 포함, 삭제한 곳 빼고) — 이름을 남김없이 바꿨는지 볼 때 */
+function bodyAfter(st, applied) {
+  const by = new Map((applied ?? []).map((a) => [`${a.jo}-${a.joSub || 0}`, a]));
+  const out = [];
+  for (const a of st.articles ?? []) {
+    const k = `${a.jo}-${a.joSub || 0}`, x = by.get(k);
+    if (x) { by.delete(k); if (!x.deleted) out.push(x.newTitle ?? '', ...(x.new ?? []).filter((u) => u.status !== 'deleted').map((u) => u.text)); }
+    else out.push(a.title ?? '', ...(a.units ?? []).filter((u) => !u.deleted).map((u) => u.text));
+  }
+  for (const x of by.values()) out.push(x.newTitle ?? '', ...(x.new ?? []).map((u) => u.text));
+  return out.join('\n');
+}
+
+/**
+ * 개정안 + 절차 안내 + 입법예고문
+ * @param opts { author, noticeDate, annexes: loadAnnexTables 결과 (별표 수정 지시가 있을 때) }
+ */
+export async function buildAmendPackage(st, draft, outDir, { author = loadAuthor(), noticeDate = null, annexes = [], citeLookups = {}, xref = true, citedByFrom = null } = {}) {
+  const kind = st.kind === '규칙' || /규칙$/.test(st.name) ? '규칙' : '조례';
+  // 새로 쓰는 조문 글의 곧은따옴표("시")는 “시”로, 규칙의 부칙은 “이 규칙은 …”으로 (AI 답·기본값을 코드에서 맞춘다)
+  // 다만 바꿀 문구(replace)는 현행 조문의 따옴표 꼴을 따른다 — find가 현행 글자 그대로이므로, 현행이 곧은따옴표("제한장소")면 새 문구도 곧은따옴표
+  draft.edits = draft.edits.map((e) => (isAnnexEdit(e) || e.type === 'name' ? e : { ...e, ...(e.text != null ? { text: curlyQuotes(e.text) } : {}), ...(e.replace != null ? { replace: quotesLike(st, e) } : {}), ...(e.title != null ? { title: curlyQuotes(e.title) } : {}) }));
+  draft.addenda = numberAddenda(addendaForKind((draft.addenda ?? []).map(curlyQuotes), kind));
+  if (draft.reason) draft.reason = curlyQuotes(draft.reason);
+  if (draft.mainPoints) draft.mainPoints = draft.mainPoints.map(curlyQuotes);
+  // 조문 지시와 별표 지시를 나눠 만든다. 개정문은 조문 → 별표 순, 대비표도 같은 순서
+  // 제명 바꾸기(edits.js의 type 'name')는 조문이 아니다 — 개정문 첫 지시와 대비표 첫 행으로 따로 넣고, 자체 대조에도 함께 넣는다
+  const articleEdits = draft.edits.filter((e) => !isAnnexEdit(e) && e.type !== 'name');
+  const annexEdits = draft.edits.filter(isAnnexEdit);
+  const applied = applyEdits(st, articleEdits);
+  // 본문에서 이름(기관 이름 등)을 남김없이 바꾼 짝 — 제명에도 그 이름이 있는데 AI가 제명 지시를 내지 않았으면 같은 바꾸기로 제명도 맞추고(확인 안내),
+  // 같은 이름이 나오는 우리 기관의 다른 자치법규를 찾는다(findNameElsewhere)
+  const pairs = renamePairs(articleEdits, bodyAfter(st, applied));
+  let nameEdit = draft.edits.find((e) => e.type === 'name') ?? null;
+  let autoName = null;
+  if (!nameEdit && pairs.length) {
+    const nn = renamedTitle(st.name, pairs);
+    const kindOf = (s) => (/규칙$/.test(s) ? '규칙' : /조례$/.test(s) ? '조례' : null);
+    if (nn && kindOf(nn) === kindOf(st.name)) {
+      autoName = nameEdit = { type: 'name', target: '제명', key: '제명', level: 'name', loc: null, unit: null, given: 'auto', oldName: st.name, newName: nn, why: '본문에서 바꾼 이름을 제명에도 맞춤(프로그램)' };
+      draft.edits = [nameEdit, ...draft.edits];
+    }
+  }
+  const articleLines = buildAmendment(st.name, applied);
+  const articleRows = buildCompareRows(applied);
+  if (nameEdit) { articleLines.splice(1, 0, nameLine(nameEdit.oldName, nameEdit.newName)); articleRows.unshift(nameRow(nameEdit.oldName, nameEdit.newName)); }
+  // 자체 대조(의안원문 대조기)는 조문 부분만 — 별표는 표에 실제로 반영됐는지 따로 확인
+  const check = selfCheck(articleLines, articleRows).check;
+  const annexApplied = applyAnnexEdits(annexes, annexEdits);
+  // 새로 생기는 글(신설·전부 고쳐 쓴 글, 바꿀 문구)의 인용이 실제로 있는지 — 보고서에만 보이고 파일 이름(_검토필요)은 바꾸지 않는다
+  // 건강검진 정비안이 넣은 새 이름(draft.trustedNames)은 검진이 법제처 자료로 이미 확인한 값 — 다시 조회하지 않는다
+  const citeCheck = await citeCheckFor(st, articleEdits, citeLookups, draft.trustedNames ?? []);
+  const annexChk = annexApplied.length ? annexCheck(annexApplied) : null;
+  // 함께 고칠 곳 — 같은 조례 안(relatedFixes)과 이 조례를 인용한 다른 자치법규(citedBy). 안내만: 개정문·warnings(파일 이름)에는 넣지 않는다
+  // citedByFrom: 시험용 — 받아 둔 자치법규 목록을 주면 법제처를 조회하지 않는다
+  const relatedFixes = xref ? findRelatedFixes(st, applied, { edits: articleEdits, annexes, annexApplied }) : [];
+  // 인용한 「이름」만 바꾸는 개정(건강검진 정비안)은 조 번호·뜻이 그대로라 다른 자치법규 판정이 모두 “그대로 둬도 됨”이 된다 — 찾지 않는다(시간 절약)
+  const trusted = draft.trustedNames ?? [];
+  // 제명을 바꾸면 이 조례를 인용한 다른 자치법규가 모두 함께 고칠 곳이다 — 늘 찾는다(newName)
+  const renameOnly = !nameEdit && articleEdits.length > 0 && articleEdits.every((e) => isRenameEdit(e, trusted)) && !annexEdits.length;
+  const citedBy = xref && !(renameOnly && !citedByFrom) ? await findCitedBy(st, applied, { annexApplied, ordinances: citedByFrom, trusted, newName: nameEdit?.newName ?? null }).catch((e) => ({ items: [], unrelated: [], error: e.message })) : null;
+  if (xref && autoName) {
+    const p = pairs.find((x) => findAll(st.name, x.from).length);
+    relatedFixes.unshift({ where: '제명', text: st.name, verdict: 'check', kind: 'name', target: '제명',
+      reason: `본문에서 “${p.from}”${eulReul(p.from)} 모두 “${p.to}”${euroRo(p.to)} 바꿔 제명도 프로그램이 같은 바꾸기로 맞췄습니다(「${autoName.newName}」) — 제명은 그대로 둘 것이면 제명 줄을 빼세요` });
+  }
+  // 같은 이름이 글 속에 나오는 다른 자치법규(「」 인용이 아니라 findCitedBy로는 안 잡힘) — 안내만
+  if (citedBy && pairs.length) {
+    const more = await findNameElsewhere(st, pairs, { ordinances: citedByFrom }).catch(() => null);
+    if (more?.items?.length) {
+      const have = new Set(citedBy.items.map((x) => x.name));
+      citedBy.items.push(...more.items.filter((x) => !have.has(x.name)));
+    }
+    if (more?.more) citedBy.note = [citedBy.note, `“${more.terms.join('”, “')}”이(가) 나오는 자치법규 가운데 ${more.more}건은 살펴보지 못했습니다 — 법제처에서 본문 검색으로 확인하세요`].filter(Boolean).join(' · ');
+  }
+  const amendLines = [...articleLines, ...buildAnnexAmendment(annexApplied)];
+  const compareRows = [...articleRows, ...buildAnnexCompareRows(annexApplied)];
+  // 별지와 같이 바꾸는 별표는 새 표를 붙인다
+  const annexPages = annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows }));
+  const title = `${st.name} 일부개정${kind}안`;
+  // 거부된 지시가 있거나 자체 대조에 오류가 있으면 결재에 그대로 올리면 안 된다 — 파일 이름·보고서·화면에 표시
+  const warnings = [
+    ...(draft.rejected?.length ? [`수정 지시 ${draft.rejected.length}건이 검증에서 거부되어 빠졌습니다 — 남은 지시만으로 앞뒤가 맞는지 확인하세요`] : []),
+    ...(check.summary.errors ? [`자체 대조 오류 ${check.summary.errors}건 — 개정문과 신·구조문대비표가 서로 맞지 않습니다`] : []),
+    ...(annexChk && annexChk.summary.errors - (annexChk.summary.sumAnnexes ?? 0) > 0 ? [`별표 반영 오류 ${annexChk.summary.errors - (annexChk.summary.sumAnnexes ?? 0)}건`] : []),
+    // 정원표: 고친 칸의 소계·계·총계를 함께 고치지 않음 — 맞아야 할 값은 보고서 별표 줄에
+    ...(annexChk?.summary.sums ? [`별표 합계가 맞지 않는 칸 ${annexChk.summary.sums}곳 — 고친 칸의 소계·계·총계도 함께 고치세요`] : []),
+    ...(draft.warnings ?? []), // 지시를 만든 쪽이 남긴 확인 사항 (건강검진 정비안의 오기 정정 등)
+  ];
+  const base = path.join(outDir, safe(title) + (warnings.length ? '_검토필요' : ''));
+  fs.mkdirSync(outDir, { recursive: true });
+  const before = existingFiles([base + '.hwpx', base + '.html']); // 같은 이름의 지난 결과 — 덮어쓴다고 알린다 (파일 이름 규칙은 그대로)
+  // 절차·예고문 근거: 이 자치법규를 가진 기관의 입법예고·비용추계·심의회 등 규정
+  const local = await findLocalRules(st.org).catch(() => null);
+  const procedure = procedureFor({ kind, mode: 'amend', org: st.org, text: amendClauseText(draft), addenda: (draft.addenda ?? []).join('\n'), target: amendTargetText(st, draft.edits, annexes), lead: listLeadText(st, draft.edits), edits: draft.edits, reason: draft.reason, summary: draft.summary, local, orgRules: loadOrgProcedure(st.org) });
+  const mainPoints = draft.mainPoints?.length ? draft.mainPoints : pointsFromEdits(draft.edits);
+  const notice = buildNotice({ lawName: st.name, billTitle: title, mode: 'amend', kind, org: st.org, reason: draft.reason, mainPoints, author, noticeDate, local, regulation: procedure.flags.regulation });
+  // 한글 파일 맨 앞 “의안 앞장”(심의회 의안 꼴) — 이유·주요내용은 입법예고문과 같은 값, 관계법령은 이번 개정과 관계있는 상위 법령(coverLawsFor), 예산조치는 절차 안내의 비용 판단
+  const cited = {}; // 관계법령을 고를 때 본 글(고친 조문·목적·근거 조문) — 대전광역시 본청 예고문의 관계법령 발췌가 같은 글에서 조 번호를 찾는다
+  const laws = await coverLawsFor(st, applied, draft.edits, { annexLabels: annexApplied.map((x) => x.label), trusted: draft.trustedNames ?? [], lookup: citeLookups.getLaw, collect: cited });
+  const cover = billCover({
+    mode: 'amend', reason: draft.reason, mainPoints, cost: procedure.flags.cost, submitter: submitterOf(st.org, notice), council: !!notice?.council,
+    period: { start: notice.start, end: notice.deadline }, // 예고문과 같은 기간(24차 L15)
+    laws,
+    // _검토필요의 까닭은 앞장(note)에 넣지 않는다 — 정비안 앞장이 한 줄 넘쳐 빈 쪽이 생김(32차 5-2, 10. 28. 한글 실측). 파일 이름·보고서로 알린다
+  });
+  const billDoc = { title, numberLine: `${numberPrefix(st.org)}${kind} 제        호`, amendLines, addenda: draft.addenda, compareRows, annexPages };
+  writeAmendHwpx(base + '.hwpx', { ...billDoc, cover });
+  const noticeFile = path.join(outDir, safe(notice.title) + '.hwpx');
+  const overwritten = [...before, ...existingFiles([noticeFile])];
+  // 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안·대비표 + 관계법령)으로 한 파일에 — 나머지 기관은 공통 틀 그대로
+  if (notice.format === 'daejeon') {
+    const sheet = daejeonSheet({ mode: 'amend', kind, reason: draft.reason, mainPoints, laws, cost: procedure.flags.cost, regulation: procedure.flags.regulation, submitter: submitterOf(st.org, notice), year: notice.year, month: notice.month });
+    // 약칭(이하 “법”이라 한다)은 조례 어디서든 정할 수 있어 전체 글에서 찾는다
+    const abbrText = [...(st.articles ?? []).flatMap((a) => (a.units ?? []).map((u) => u.text)), ...(cited.texts ?? [])].join('\n');
+    // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
+    const related = await relatedOrNames(laws, cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw });
+    writeDaejeonNoticeHwpx(noticeFile, notice, { type: 'amend', doc: billDoc, sheet, related });
+  } else writeNoticeHwpx(noticeFile, notice);
+  const pkg = { st, draft, warnings, citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten, applied, annexApplied, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, files: { hwpx: base + '.hwpx', html: base + '.html', notice: noticeFile } };
+  fs.writeFileSync(base + '.html', renderAmendReport(pkg));
+  return pkg;
+}
+
+/**
+ * 개정안 새 문구의 인용 확인 — insert·rewrite의 text, replace의 replace만 본다 (현행에 이미 있던 글은 건강검진의 몫)
+ * @returns [{ level, kind, name, title, detail, article }] (ordinance/cite-check.js)
+ */
+export async function citeCheckFor(st, edits, lookups = {}, trusted = []) {
+  const all = edits.map((e) => ({ label: `안 ${e.target}`, text: e.type === 'replace' ? e.replace : e.type === 'insert' || e.type === 'rewrite' ? e.text : '' }));
+  const articles = all.filter((a) => a.text && /「/.test(a.text));
+  let home;
+  try { home = st.org ? resolveHome(st.org) : getHome(); } catch { home = getHome(); }
+  if (home.invalid) home = getHome();
+  const out = [...await definedElsewhere(st, all, home, lookups)];
+  if (!articles.length) return out;
+  try { return [...out, ...await checkCitations(articles, { home, lookups, trusted })]; }
+  catch (e) { return [...out, { level: 'info', kind: 'unverified', name: '', article: null, title: `확인하지 못함: 새 문구의 인용을 조회하지 못했습니다 — ${e.message}`, detail: null }]; }
+}
+
+/**
+ * 새 문구가 따로 정의한 말 — “다자녀가정(자녀가 2명 이상인 가정을 말한다)” — 을 제명에 담은 우리 기관 조례가 있으면 그 조례의 정의를 따를지 검토 (24차 L5:
+ * 「대전광역시 다자녀가정 지원 조례」는 “둘 이상의 자녀를 출산·입양해 양육”, 막내 18세 이하)
+ */
+async function definedElsewhere(st, articles, home, lookups) {
+  const search = lookups.searchOrdinanceByTitle ?? searchOrdinanceByTitle;
+  const out = [], seen = new Set();
+  for (const a of articles) {
+    for (const m of String(a.text).matchAll(/([가-힣]{2,20})\(([^()]{2,80}?)(?:을|를)\s*말한다\)|[“"]([^”"]{2,20})[”"](?:이)?란\s/g)) {
+      const term = m[1] ?? m[3];
+      if (seen.has(term)) continue;
+      seen.add(term);
+      let hits = [];
+      try { hits = await search(term, homeScope(home)); } catch { continue; } // 찾지 못하면 말하지 않는다(참고 점검)
+      const other = hits.find((h) => h.org === home.org && h.name.replace(/\s+/g, '').includes(term) && h.name.replace(/\s+/g, '') !== st.name.replace(/\s+/g, ''));
+      if (other) out.push({ level: 'warn', kind: 'definition', name: other.name, article: a.label, title: `“${term}”${eulReulOr(term)} 새 문구가 따로 정의합니다 — 「${other.name}」의 정의와 같은지 보고, 다르면 그 조례를 인용할지 검토`, detail: m[0].slice(0, 80) });
+    }
+  }
+  return out;
+}
+
+const canonCache = new Map(); // lawKey → Promise<정식 이름 | null> (한 번 확인한 이름은 다시 조회하지 않는다)
+/**
+ * 의안 앞장 “관계법령” — 이 조례가 인용한 상위 법령 가운데 이번 개정과 관계있는 것만, 고친 뒤의 글에서 모은다.
+ *   ① 이번에 고친 조문(개정 후 글)이 인용한 법령
+ *   ② 목적·위임 근거 조문 — 제1조, 제목에 “목적”·“근거”·“위임”이 든 조 (고쳤으면 고친 뒤 글)
+ *   ③ 별표를 고쳤으면 그 별표를 인용한 조문
+ *   이번에 바꾸는 옛 이름(replace 지시의 find에만 있고 replace에는 없는 이름)은 뺀다.
+ *   이름은 법령 조회(저장본·법제처 — getLaw, 없으면 건강검진과 같은 findLaw)로 띄어쓰기·가운뎃점만 다른 같은 법령이 확인되면
+ *   정식 이름으로(「지방공무원교육훈련법」 → 「지방공무원 교육훈련법」), 확인 안 되거나 이름이 다른 법령(바뀐 이름·약칭)이면 적힌 그대로.
+ *   trusted(건강검진 정비안이 넣은 새 이름)는 이미 확인한 값이라 조회하지 않는다. 개수가 많으면 앞장에서 “외 N개”로 줄인다(billCover)
+ */
+export async function coverLawsFor(st, applied, edits = [], { annexLabels = [], trusted = [], lookup = null, collect = null } = {}) {
+  const textOf = (a) => [a.title, ...(a.units ?? []).map((u) => u.text)];
+  const key = (a) => `${a.jo}-${a.joSub || 0}`;
+  // 고친 조에서는 실제로 바뀌거나 새로 넣은 단위만 — 호 하나를 넣었는데 그 조의 손대지 않은 호가 인용한 법까지 넣던 것(24차 L14)
+  const changed = new Map((applied ?? []).map((a) => [`${a.jo}-${a.joSub || 0}`, [...(a.newTitle !== a.oldTitle ? [a.newTitle] : []), ...(a.new ?? []).filter((u) => u.status !== 'deleted' && u.status !== 'same').map((u) => u.text)]]));
+  // 별표 이름은 이스케이프한 뒤 빈칸만 \s*로 — 같은 번호가 둘이면 “별표 1(2)”가 되는데 그대로 넣으면 “별표 12”에 걸린다
+  const annexRe = annexLabels.length ? new RegExp(`(?:${annexLabels.map((l) => escRe(l).replace(/\s+/g, '\\s*')).join('|')})(?![\\d의])`) : null;
+  const basis = (a) => (a.jo === 1 && !a.joSub) || /목적|근거|위임/.test(a.title ?? '') || (annexRe && annexRe.test(textOf(a).join(' ')));
+  const texts = [];
+  for (const a of st.articles ?? []) {
+    if (changed.has(key(a))) { texts.push(...changed.get(key(a))); changed.delete(key(a)); } else if (basis(a)) texts.push(...textOf(a));
+  }
+  for (const t of changed.values()) texts.push(...t); // 새로 넣은 조
+  if (collect) collect.texts = [...texts];
+  // 바꾸는 옛 이름: find에 있고 replace에는 없는 이름 — 건강검진 정비안(trusted)에서만 뺀다.
+  // 그 밖의 개정(AI 등)은 고친 뒤 글에 그 이름이 남아 있으면(제1조 등이 여전히 인용) 관계법령이므로 빼지 않는다 (18차 N5)
+  const names = (s) => [...String(s ?? '').matchAll(/「([^「」]{2,80})」/g)].map((m) => m[1]);
+  const gone = new Set();
+  for (const e of edits) {
+    if (e.type !== 'replace') continue;
+    const now = new Set(names(e.replace).map(lawKey));
+    for (const n of [...names(e.find), String(e.find ?? '').replace(/[「」]/g, '')]) if (n && !now.has(lawKey(n))) gone.add(lawKey(n));
+  }
+  const trustedKeys = new Set(trusted.map(lawKey));
+  const find = lookup ?? (async (n) => {
+    const law = await getLaw(n).catch(() => null);
+    if (law?.name && lawKey(law.name) === lawKey(n)) return law;
+    return (await findLaw(n).catch(() => null))?.law ?? null;
+  });
+  const canon = (n) => {
+    const k = lawKey(n);
+    if (trustedKeys.has(k)) return Promise.resolve(n);
+    const ck = lookup ? null : k; // 시험용 조회 함수는 캐시하지 않는다
+    if (ck && canonCache.has(ck)) return canonCache.get(ck).then((x) => x || n);
+    // 정식 이름 | false(조회는 됐는데 이름이 다른 법 — 적힌 그대로) | null(찾지 못함·조회 실패)
+    const p = Promise.resolve().then(() => find(n)).then((law) => (law?.name ? (lawKey(law.name) === k ? law.name : false) : null), () => null);
+    // 찾지 못한 것(조회 실패 등)은 기억하지 않는다 — 다음에 다시 조회 (18차 N5). 이름이 다른 법으로 확인된 것은 기억 (19차 N11)
+    if (ck) { canonCache.set(ck, p); p.then((x) => { if (x === null) canonCache.delete(ck); }); }
+    return p.then((x) => x || n);
+  };
+  const out = [];
+  for (const n of upperLawNames(texts)) {
+    if (trustedKeys.size && gone.has(lawKey(n))) continue;
+    const c = await canon(n);
+    if (!out.some((x) => lawKey(x) === lawKey(c))) out.push(c);
+  }
+  // 이번 개정이 새로 넣는 이름(정비안의 새 이름·고친 문구가 인용한 법)을 맨 앞에 — “외 N개” 속에 숨지 않게 (18차 N1)
+  const front = new Set([...trustedKeys]);
+  for (const e of edits) for (const n of names(e.type === 'replace' ? e.replace : e.type === 'insert' || e.type === 'rewrite' ? e.text : '')) front.add(lawKey(n));
+  return [...out.filter((x) => front.has(lawKey(x))), ...out.filter((x) => !front.has(lawKey(x)))];
+}
+
+/**
+ * 의견조회 분석 결과에서 영향 높음·중간 조례마다 정비 판단 + 정비안.
+ * ordinance.amend = { noChange, summary, edits, files?, error? }
+ */
+export async function draftForImpact(result, llm, outDir = 'out/amend') {
+  const targets = (result.impact?.ordinances ?? []).filter((o) => o.level === 'high' || o.level === 'medium');
+  for (const o of targets) {
+    try {
+      const st = structureOrdinance(await getOrdinance(o.mst));
+      const draft = await draftOrdinanceEdits(st, llm, { context: billContext(result, st.name) });
+      o.amend = { noChange: draft.noChange, failed: draft.failed, summary: draft.summary, edits: draft.edits.length, rejected: draft.rejected.length, cached: draft.cached };
+      if (!draft.noChange && !draft.failed) {
+        const pkg = await buildAmendPackage(st, draft, outDir);
+        o.amend.files = pkg.files;
+        o.amend.check = pkg.check.summary;
+        o.amend.annex = !!pkg.annexCheck;
+      }
+    } catch (e) {
+      o.amend = { error: e.message };
+    }
+  }
+  return targets.length;
+}
+
+/**
+ * 정비안 한 번 — 명령줄과 웹이 함께 쓴다.
+ * @param opts { query: 조례명|일련번호, intent, billPath, edits(수정 지시 배열 | {edits, summary, reason, addenda}), outDir, useLlm, log }
+ * @returns { st, draft, pkg } — 고칠 조문이 없으면 pkg는 null
+ */
+// 공포번호 머리: “대전광역시조례”, “서울특별시강남구조례”, 도 소속 시·군은 “수원시조례”
+export const numberPrefix = (org) => { const h = org ? resolveHome(org) : getHome(); return (h.invalid ? org : h.ordPrefix ?? h.org).replace(/\s+/g, ''); };
+
+// editsFrom: 수정 지시를 직접 줄 때 보고서의 “수정 지시:” 칸에 적을 출처 (예: “지시 파일(edits.json)”)
+// trustedNames: 건강검진 정비안(checkup/fix.js)이 넣은 새 이름 — 검진이 이미 확인한 값이라 새 문구 인용 확인·앞장 이름 조회를 건너뛴다 (화면·명령줄 입력으로는 받지 않음)
+export async function runAmend({ query, intent = '', billPath = null, upstream = null, edits = null, editsFrom = '직접 준 수정 지시', trustedNames = [], outDir = 'out/amend', useLlm = true, author, noticeDate = null, log = () => {} }) {
+  const ord = await resolveOrdinance(query);
+  const st = structureOrdinance(ord);
+  log(`조례: ${st.name} (${st.org}, 시행 ${dotDate(st.effective)}) — ${st.articles.length}개 조`);
+  // 별표: 한글 첨부를 받아 표로 — AI가 칸 글자를 고치거나 표를 새로 쓸 수 있게
+  const annexes = await loadAnnexTables(ord).catch(() => []);
+  if (annexes.length) log(`별표 ${annexes.length}개: ${annexes.map((a) => a.label).join(', ')}`);
+  // 별표를 받았는데 읽지 못한 것(사진처럼 점으로만 된 그림, 한글·엑셀이 아닌 파일 등) — AI가 못 보므로 그 별표를 고치는 개정문은 사람이 써야 한다
+  if (annexes.unread?.length) log(`⚠ 읽지 못한 별표: ${annexes.unread.join(', ')} — AI에 보여 주지 못했습니다. 이 별표를 고치는 개정문은 직접 쓰세요.`);
+  let draft;
+  if (edits) {
+    const list = Array.isArray(edits) ? edits : edits.edits;
+    const { ok, errors } = validateAll(st, annexes, list);
+    draft = { summary: edits.summary ?? '수정 지시로 작성', reason: edits.reason ?? '', warnings: edits.warnings ?? [], mainPoints: edits.main_points ?? edits.mainPoints ?? [], addenda: edits.addenda ?? ['이 조례는 공포한 날부터 시행한다.'], edits: ok, rejected: errors, noChange: !ok.length && !errors.length, failed: !ok.length && errors.length > 0, provider: 'manual', model: editsFrom, trustedNames };
+  } else {
+    const llm = useLlm ? llmFromEnv() : null;
+    if (!llm) throw new Error('LLM이 설정되지 않았습니다 (.env에 ANTHROPIC_API_KEY). 수정 지시를 직접 주면 LLM 없이 만들 수 있습니다.');
+    let context = '';
+    if (billPath) {
+      const r = analyzeFile(billPath);
+      log(`상위법: ${r.bill.title ?? r.bill.lawName} — 이 조례가 인용한 곳 찾는 중…`);
+      try { const { findImpact } = await import('./impact/index.js'); r.impact = await findImpact(r); } catch { /* 영향 조회 실패는 무시 */ }
+      context = billContext(r, st.name);
+    }
+    // 상위법 확인에서 고른 법령 개정 — 법제처 신구법 비교를 근거로 (의안원문을 올렸을 때와 같은 자리에)
+    if (upstream) {
+      const { upstreamCheck, upstreamContext } = await import('./upstream/index.js');
+      log(`상위법: 「${upstream}」 최근 개정을 법제처 신구법 비교로 받는 중…`);
+      const entry = (await upstreamCheck(ord.mst)).laws.find((l) => l.name === upstream || l.cited === upstream);
+      if (!entry?.changes?.length) throw new Error(`「${upstream}」의 최근 개정 내용을 받지 못했습니다 — 이 조례 시행일 뒤 바뀐 것이 없거나 법제처에 신구법 비교가 없습니다.`);
+      context = [context, upstreamContext(entry, st.name)].filter(Boolean).join('\n\n');
+    }
+    log(aiStartLine('수정 지시 작성', llm));
+    draft = await draftOrdinanceEdits(st, llm, { intent, context, annexes });
+    const rej = firstRejectLine(draft);
+    if (rej) log(rej);
+    log(draftLogLine(draft, llm));
+  }
+  log(`요약: ${draft.summary}`);
+  if (draft.failed) throw new Error(`수정 지시가 모두 검증에서 거부되어 개정안을 만들지 못했습니다 — ${draft.rejected.map((r) => `${r.edit.target}: ${r.message}`).join(' / ')}`);
+  if (draft.noChange) { log('고칠 조문이 없습니다.'); return { st, draft, pkg: null }; }
+  const pkg = await buildAmendPackage(st, draft, outDir, { author, noticeDate, annexes });
+  log(`개정문·신구조문대비표 작성 — ${selfCheckText(pkg)}${pkg.annexCheck ? ` · 별표 ${pkg.annexCheck.summary.ok}/${pkg.annexCheck.summary.ops} 반영${pkg.annexCheck.summary.filled ? ` · 합계 자동 맞춤 ${pkg.annexCheck.summary.filled}곳` : ''}${pkg.annexCheck.summary.sums ? ` · ⚠ 합계 안 맞음 ${pkg.annexCheck.summary.sums}곳` : ''}` : ''}`);
+  for (const w of pkg.warnings) log(`⚠ 검토 필요: ${w}`);
+  if (pkg.relatedFixes || pkg.citedBy) log(xrefLine(pkg.relatedFixes, pkg.citedBy) + (pkg.xrefCount ? ' — 보고서의 “함께 고칠 곳”' : ''));
+  for (const x of pkg.citeCheck ?? []) log(`${x.level === 'error' ? '✗' : x.level === 'warn' ? '⚠' : '·'} 새 문구의 인용 확인: ${x.article ? x.article + ' ' : ''}${x.title}`);
+  const f = pkg.procedure.flags;
+  log(`절차 안내 ${pkg.notice.council ? '의회 소관 — ' : ''}${shownSteps(pkg.procedure, pkg.notice.council).length}단계${f.cost ? ' · 비용추계 확인' : ''}${f.regulation ? ' · 규제 심사 확인' : ''} · 입법예고문 초안 작성`);
+  return { st, draft, pkg };
+}
+
+/** 자체 대조 한 줄 — 별표만 고친 개정은 “0/0 일치” 대신 “대조할 본문 개정 없음(별표만 고침)” (report/amend-html.js) */
+const selfCheckText = (pkg) => checkLine(pkg.check.summary, !!pkg.annexCheck);
+
+export async function main(argv) {
+  loadEnv();
+  // 값 없이 끝난 옵션(“--intent”만)은 빈 요청으로 AI에 보내지 않고 사용법을 보인다(31차)
+  const opt = (name) => {
+    const i = argv.indexOf(name);
+    if (i < 0) return null;
+    if (argv[i + 1] == null || argv[i + 1].startsWith('--')) { console.error(`${name} 뒤에 값을 적어 주세요 — 사용법: node src/cli.js amend <조례명|자치법규일련번호> --intent "개정 요청"`); process.exit(2); }
+    return argv.splice(i, 2)[1];
+  };
+  const flag = (name) => { const i = argv.indexOf(name); if (i < 0) return false; argv.splice(i, 1); return true; };
+  const intent = opt('--intent') ?? '';
+  const billPath = opt('--bill');
+  const editsPath = opt('--edits');
+  const outDir = opt('--out') ?? 'out/amend';
+  const noLlm = flag('--no-llm');
+  const noticeDate = opt('--notice-date');
+  const query = argv.join(' ').trim();
+  if (!query) { console.error('사용법: node src/cli.js amend <조례명|자치법규일련번호> --intent "개정 요청" [--bill 의안원문] [--edits 지시.json] [--out 폴더]'); process.exit(2); }
+  if (noticeDate != null && !validNoticeDate(noticeDate)) { console.error(`--notice-date “${noticeDate}”를 날짜로 읽지 못했습니다 — 2026-10-16처럼 YYYY-MM-DD로 쓰세요`); process.exitCode = 2; return; }
+
+  let res;
+  try {
+    const edits = editsPath ? JSON.parse(fs.readFileSync(editsPath, 'utf8')) : null;
+    res = await runAmend({ query, intent, billPath, edits, ...(editsPath ? { editsFrom: `지시 파일(${path.basename(editsPath)})` } : {}), outDir, useLlm: !noLlm, noticeDate, log: (m) => console.log('  ' + m) });
+  } catch (e) { console.error(e.message); process.exitCode = 2; return; }
+  const { draft, pkg } = res;
+  for (const r of draft.rejected) console.log(`  ✗ 거부: ${r.edit.type} ${r.edit.target} — ${r.message}`);
+  if (!pkg) return;
+  console.log('\n[개정문]'); pkg.amendLines.forEach((l) => console.log('  ' + l));
+  console.log('\n[부칙]'); draft.addenda.forEach((l) => console.log('  ' + l));
+  const s = pkg.check.summary;
+  console.log(s.ops || s.errors ? `\n[자체 대조] 개정 지시 ${s.ops}건 중 대비표와 일치 ${s.opsOk}건${s.errors ? ` · 오류 ${s.errors}` : ''}` : `\n[${selfCheckText(pkg).replace(/^자체 대조: /, '자체 대조] ')}`);
+  pkg.check.issues.forEach((x) => console.log(`  ! ${x.title}${x.detail ? ' — ' + x.detail : ''}`));
+  console.log(`\n[절차]${pkg.notice.council ? ` ${councilLabel(pkg.notice.council)}` : ''}`); shownSteps(pkg.procedure, pkg.notice.council).forEach((x, i) => console.log(`  ${i + 1}. ${x.title} (${NEED_LABEL[x.need]})`));
+  console.log(`\n한글: ${path.resolve(pkg.files.hwpx)}\n입법예고문: ${path.resolve(pkg.files.notice)}\n보고서: ${path.resolve(pkg.files.html)}`);
+  const note = overwriteNote(pkg.overwritten);
+  if (note) console.log(note);
+}

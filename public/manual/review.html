@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>의견조회 회신 — 법제비서 사용자 매뉴얼</title>
+<meta name="theme-color" content="#16294d">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<header class="m-bar">
+  <a class="m-brand" href="index.html">법제비서 <small>사용자 매뉴얼</small></a>
+  <nav class="m-tools" aria-label="매뉴얼 도구">
+    <a class="btn" href="index.html">목차</a>
+    <button type="button" class="btn" onclick="window.print()">인쇄 / PDF로 저장</button>
+    <a class="btn dl" href="manual.pdf" download="법제비서_사용자매뉴얼.pdf">전체 매뉴얼 내려받기 (PDF)</a>
+  </nav>
+</header>
+<main class="m-page">
+<article class="m-screen" id="review">
+  <h1 class="m-band"><span class="g">법령 대응</span><span class="t">4. 의견조회 회신</span></h1>
+  <table class="m-info"><tbody><tr><th scope="row">화면위치</th><td>법령 대응 → 의견조회 회신</td></tr><tr><th scope="row">선행업무</th><td>부처 의견조회 공문의 첨부 파일(의안원문, 검토의견 서식)을 한 폴더에 저장. 설정에서 우리 기관과 담당자 저장(처음 한 번)</td></tr><tr><th scope="row">작업시기</th><td>중앙부처가 법령 제정·개정안에 대한 의견조회 공문을 보냈을 때</td></tr><tr><th scope="row">후속업무</th><td>검토의견서 한글 파일을 검토해 회신. 영향받는 조례는 조례 고치기에서 개정</td></tr><tr><th scope="row">작업내용</th><td><ol><li>공문 폴더를 올린다.</li><li>무엇을 검토할지 고른다.</li><li>검토를 시작한다.</li><li>개정문과 대비표 대조 결과, 영향받는 우리 기관 조례, 검토의견서를 확인한다.</li></ol></td></tr></tbody></table>
+  <section class="m-how" id="review-s1">
+    <h2><span aria-hidden="true">●</span> 의견조회 검토하는 방법</h2>
+    <figure class="shot"><div class="shot-in"><img src="img/review.png" width="1366" height="640" alt="의견조회 회신 화면 — 의견조회 검토하는 방법"><span class="bx" style="left:17.28%;top:32.4%;width:80.38%;height:18.12%"><i>1</i></span><span class="bx" style="left:17.28%;top:25.41%;width:80.38%;height:6.06%"><i>2</i></span><span class="bx" style="left:17.28%;top:56.87%;width:80.38%;height:14.56%"><i>3</i></span><span class="bx" style="left:17.28%;top:85.27%;width:7.6%;height:5.94%"><i>4</i></span><span class="bx" style="left:43.99%;top:20.78%;width:7.06%;height:4.31%"><i>5</i></span><span class="bx" style="left:94.36%;top:86.15%;width:3.29%;height:4.19%"><i>6</i></span></div><figcaption>의견조회 회신 화면. 빨간 번호는 아래 설명의 번호와 같다.</figcaption></figure>
+    <div class="m-cols">
+      <ol class="steps red"><li>공문 폴더를 그대로 끌어다 놓거나 <b>폴더 선택</b>, <b>파일 선택</b>으로 올린다. 한글 파일(.hwpx, .hwp)을 읽는다. 올린 파일은 아래에 목록으로 나온다.</li><li><b>주의</b> 부처가 대외비나 비공개로 보낸 의안 원문은 올리지 않는다. 올린 파일은 AI 검토의견 작성에 쓰인다.</li><li>‘자세히’를 펼치면 검토할 것을 고를 수 있다. 영향받는 우리 기관 조례·규칙 찾기, 검토의견을 써서 부처 서식에 채우기(AI), 영향받는 조례마다 고칠지 판단(AI, 오래 걸림). 앞의 둘은 처음부터 켜져 있다.</li><li><b>검토 시작</b>을 누른다. 파일을 올려야 단추가 켜진다.</li><li><b>예시로 해 보기</b>를 누르면 예시 공문으로 바로 검토를 시작한다.</li><li><b>초기화</b>는 올린 파일, 체크, 결과를 지우고 처음 상태로 돌린다.</li></ol>
+      <aside class="cp"><h3>Check Point!</h3><ul><li>검토의견 서식(한글 파일)은 의안원문과 같은 폴더에 있어야 채워진다.</li><li>검토의견은 AI가 쓴 초안이다. 우리 기관의 업무, 예산, 자치법규에 주는 영향을 중심으로 쓰며, 담당자가 검토한 뒤 회신한다.</li><li>낼 의견이 없으면 검토의견서 파일을 만들지 않는다.</li><li>서버 AI를 꺼 둔 서버에서는 의안 대조, 영향받는 조례 찾기, 규칙으로 뽑는 의견까지만 된다. AI 검토의견과 ‘조례마다 고칠지 판단’은 자기 키를 연결해야 쓸 수 있다(<a href="aikey.html">AI 연결하기(내 키)</a>). ‘예시로 해 보기’는 키 없이 된다.</li></ul></aside>
+    </div>
+  </section>
+  <section class="m-how" id="review-s2">
+    <h2><span aria-hidden="true">●</span> 결과 확인하는 방법</h2>
+    
+    <div class="m-cols">
+      <ol class="steps"><li>작업이 끝나면 요약과 <b>한글 파일 내려받기</b> 단추가 나온다. 부처 서식에 채운 검토의견서를 내려받아 한글에서 고쳐 쓴다.</li><li><b>보고서</b>에서 의안의 개정문과 신구조문대비표가 서로 맞는지 대조한 결과를 본다.</li><li>보고서의 영향받는 우리 기관 조례·규칙 목록에서 영향 정도(높음, 중간, 낮음)를 확인한다. 높음은 인용한 조항 번호가 바뀌거나 삭제되어 조례 문구를 고쳐야 하는 것이다.</li><li>고쳐야 할 조례는 조례 고치기 화면에서 개정안을 만든다.</li></ol>
+      <aside class="cp"><h3>Check Point!</h3><ul><li>이 대목은 실제 검토 작업을 돌리지 않고 화면 구성과 기능 설명서에 따라 적었다.</li><li>시·도 기관은 본청과 소속 시·군·구의 조례까지 찾는다.</li></ul></aside>
+    </div>
+  </section>
+</article>
+<nav class="m-nav" aria-label="앞뒤 화면"><a href="enact.html">‹ 3. 조례 만들기</a><a href="index.html">목차</a><a href="delegation.html">5. 위임사항 확인 ›</a></nav>
+</main>
+<footer class="m-foot">법제비서 사용자 매뉴얼 · 2026. 11. 30. 기준 화면</footer>
+</body>
+</html>

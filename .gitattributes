@@ -1,0 +1,5 @@
+# 실행 스크립트 줄바꿈 — 윈도우 배치는 CRLF, 맥·리눅스 셸은 LF여야 돈다
+*.bat     text eol=crlf
+*.command text eol=lf
+*.sh      text eol=lf
+*.hwpx    binary

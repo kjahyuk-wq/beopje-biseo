@@ -1,0 +1,2037 @@
+// 법제비서(규정 제·개정 에이전트) — 화면 동작 (프레임워크 없음)
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// 결과 첫머리 숫자 칸, “확인 필요” 이유 상자 — 보고서(src/report/style.js)와 같은 모양
+const heroTiles = (list) => `<div class="tiles-row">${list.map((t) => `<div class="stat ${t.tone ?? ''}"><span>${esc(t.label)}</span><b>${esc(t.value ?? 0)}<small>${esc(t.unit ?? '')}</small></b>${t.note ? `<em class="note">${esc(t.note)}</em>` : ''}</div>`).join('')}</div>`;
+/** 첫 문장만 (개정 결과 화면 요약 — 전문은 보고서 ‘요약’에) */
+const firstSentence = (s) => { const t = String(s ?? '').trim(); const m = t.match(/^[\s\S]*?(?:다|음|함|임)\.(?=\s|$)/); return m ? m[0] : t; };
+/** 진행 기록 한 줄 다듬기 — “200/1274종 확인”은 무엇을 셌는지 밝히고, 천 단위 쉼표(24차 D24·D32) */
+const niceLog = (m) => String(m ?? '')
+  .replace(/(\d+)\/(\d+)종 확인/, (_, a, b) => `법령·자치법규 ${(+b).toLocaleString()}종 중 ${(+a).toLocaleString()}종 확인`)
+  .replace(/(?<![\d.,-])(\d{4,})(?=\s?(?:곳|종|건|개))/g, (d) => (+d).toLocaleString());
+// 위임 공백 수 — 보고서 칩과 같게 볼 것(의무+확인할 것+참고)만 세고, 조건부(gaps에는 들어 있음)는 따로
+const gapSeen = (x) => (x.gapsMust ?? 0) + (x.gapsAsk ?? 0) + (x.gapsRest ?? 0);
+const gapOpt = (x) => Math.max(0, (x.gaps ?? 0) - gapSeen(x));
+const callout = (lines, title = '확인할 것') => `<div class="callout"><b><i aria-hidden="true">!</i>${esc(title)}</b>${lines.length === 1 ? `<p>${esc(lines[0])}</p>` : `<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`}</div>`;
+
+/* ── 이 브라우저의 우리 기관·담당자 ───────────────────
+   전국 여러 기관이 한 서버를 함께 쓰므로 사람마다 다르다. 서버에 저장하지 않고 이 브라우저에 두며,
+   이 화면이 보내는 요청마다 실어 보낸다(x-home·x-author) — 서버는 그 기관으로 작업한다 (src/context.js) */
+const ME_KEY = 'regulation-agent.me';
+const loadMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || '{}') || {}; } catch { return {}; } };
+let me = loadMe();
+const saveMe = (patch) => { me = { ...me, ...patch }; try { localStorage.setItem(ME_KEY, JSON.stringify(me)); } catch { /* 저장 못 하는 브라우저는 이번 화면에서만 */ } };
+/* ── 내 AI 키 ─────────────────────────────────────────
+   서버 AI를 끈 서버에서 AI 기능을 쓰려는 사람이 넣는 자기 키. 이 브라우저(localStorage)에만 두고,
+   AI를 부르는 작업을 시작하는 요청(POST /api/jobs — 개정안·제정안 초안, 의견조회의 AI 선택)에만 실어 보낸다.
+   건강검진·위임사항·초안 검사처럼 AI를 쓰지 않는 작업에는 보내지 않는다(needs-ai.js — 서버와 같은 규칙).
+   서버는 그 작업에만 쓰고 저장하지 않는다 (src/llm/personal.js) */
+import { wantsAiKey } from './needs-ai.js';
+const AI_KEY = 'regulation-agent.ai';
+const loadAi = () => { try { const a = JSON.parse(localStorage.getItem(AI_KEY) || 'null'); return a && typeof a.key === 'string' && a.key ? a : null; } catch { return null; } };
+let myAi = loadAi();
+const aiHeaders = (a) => ({ 'x-ai-key': a.key, 'x-ai-provider': a.provider === 'openai' ? 'openai' : 'anthropic', ...(a.model ? { 'x-ai-model': a.model } : {}), ...(a.provider === 'openai' && a.base ? { 'x-ai-base': a.base } : {}) });
+const nativeFetch = window.fetch.bind(window);
+window.fetch = (url, opts = {}) => {
+  if (typeof url === 'string' && url.startsWith('/')) {
+    const h = new Headers(opts.headers || {});
+    if (me.home) h.set('x-home', encodeURIComponent(me.home));
+    if (me.author) h.set('x-author', encodeURIComponent(JSON.stringify(me.author)));
+    if (aiMine() && wantsAiKey(url, opts)) for (const [k, v] of Object.entries(aiHeaders(myAi))) h.set(k, v);
+    opts = { ...opts, headers: h };
+  }
+  return nativeFetch(url, opts);
+};
+
+/* ── 상태 ─────────────────────────────────────────── */
+let status = null;
+/** 내 키로 AI를 쓰는 상태인가 (저장된 AI 답만 쓰는 서버에서는 내 키를 쓰지 않는다) */
+function aiMine() { return !!myAi && !status?.replayOnly; }
+/** 서버 AI가 꺼져 있고 내 키도 없다 — AI 단추를 끄고 ‘내 키 연결하기’를 보인다 (예시는 저장된 AI 답으로 된다) */
+function aiOffNoKey() { return !!status?.aiOff && !aiMine(); }
+const AI_GO = ' <button type="button" class="link ai-key-go">AI를 쓰려면 — 내 키 연결하기</button> · <a class="link" href="/manual/aikey.html" target="_blank" rel="noopener">방법 보기</a>';
+const sameText = (a, b) => String(a ?? '').replace(/\s+/g, ' ').trim() === String(b ?? '').replace(/\s+/g, ' ').trim();
+/** 지금 적힌 입력이 ‘예시 넣기’의 예시 그대로인가 — 서버 AI가 꺼져 있어도 예시는 저장된 AI 답으로 해 볼 수 있다 */
+function demoReady(id) {
+  try {
+    if (id === 'runAmend') return !!chosen && !upPick && !$('#billFile').files[0] && examplesOf('amend').some((e) => e.name === chosen.name && sameText(e.intent, $('#intent').value));
+    if (id === 'runEnact') return examplesOf('enact').some((e) => sameText(e.name, $('#enName').value) && sameText(e.purpose, $('#enPurpose').value) && JSON.stringify(e.laws) === JSON.stringify(getLaws()));
+  } catch { /* 화면이 다 준비되기 전 */ }
+  return false;
+}
+/** 지금 입력이 예시 그대로라 저장된 AI 답으로 돌릴 작업인가 — 내 키·서버 AI가 있어도 예시는 저장된 답만 쓴다(서버에 demo로 알린다) */
+function exampleInput(id) { return demoReady(id) && (id !== 'runEnact' || $$('#regions input').every((c) => c.checked)); }
+/** AI가 필요한 시작 단추를 누를 수 있나 */
+function aiOk(id) { return aiOffNoKey() ? demoReady(id) : !!status?.llm || aiMine(); }
+// 작업을 시작하는 단추와 필요한 키 (llm: AI 키, law: 법제처 인증키)
+const START = ['runReview', 'runAmend', 'runEnact', 'runInspect', 'runDelegation', 'runCheckup', 'scRun', 'ckAll'];
+const NEEDS = { runAmend: 'llm', runEnact: 'llm', runInspect: 'law', runDelegation: 'law', runCheckup: 'law' };
+// 꺼진 단추 옆 작은 글씨·title — 키를 넣는 일은 설치한 분 몫이므로 쉬운 말로
+// 빨간 줄: 머리(무엇이 없나) + 할 일 — title·화면 읽기에는 이어 붙인 한 문장
+const NEED_TEXT = {
+  llm: ['AI 키 없음', '설치한 분께 ‘npm run setup’ 부탁'],
+  law: ['법제처 인증키 없음', '설치한 분께 ‘npm run setup’ 부탁'],
+};
+// 설정 › 연결 상태의 ‘바꿀 수 있는 AI’ 자세히 — 숫자는 docs/구동안내서.html 3장 표 그대로 (읽기 전용, 관리자 암호 없이 보임)
+const SWAP_DETAIL = `<details class="more swap"><summary>자세히</summary>
+  <p class="muted">젬마(gemma3:12b) 실측 · 2026. 10. 27. · 맥북 M5 메모리 16GB · Ollama, 4비트 양자화(Q4_K_M), 글 길이 32K · 법제처는 저장본 · 같은 예시를 Claude(claude-opus-5-5)와 비교</p>
+  <ul>
+    <li><b>개정 1</b> 인재개발원 시설사용료(별표 1 대강당·소강당 2만5천원) — 젬마 3번 중 2번 정상(1번은 “고칠 곳 없음”), 별표 2/2 반영, 25~30초. Claude도 정상 — 바뀐 칸·금액은 같고 개정문 꼴만 다름</li>
+    <li><b>개정 2</b> 다자녀가정 감면 신설 — 젬마는 위치를 “[제8조제4호]”로 쓰고 없어도 될 “제11조 삭제”까지 지시해 코드가 둘 다 거부(문서를 만들지 않음). Claude 정상</li>
+    <li><b>제정</b> 분산에너지 활성화 지원 조례 — 젬마 11개 조, 오류 0 · 확인할 것 2, 170초. Claude 16개 조, 오류 0 · 확인할 것 3 / 디지털 포용 촉진 조례 — 젬마 12개 조, 오류 0, 177초. Claude 18개 조</li>
+    <li><b>검토의견</b> 재한외국인처우기본법 의견조회 — 젬마 의견 4건이 모두 근거 번호가 없어 걸러짐(회신 0건), 107초. Claude 5건. 대조 오류 2·경고 2, 영향 조례 7건은 Claude와 같음(코드 규칙)</li>
+  </ul>
+  <p class="muted">교체는 자동 테스트(test/llm-provider-swap.test.js)로도 확인합니다 — 가짜 OpenAI 호환 서버로 예시 개정·제정을 돌려 Claude와 같은 개정문·조 수가 나오는지 봅니다.</p>
+</details>`;
+/** 접어 둔 자세한 설명 한 덩이 (html은 이미 esc한 것) */
+const more = (html) => `<details class="more"><summary>자세히</summary><p>${html}</p></details>`;
+// 폴링 중인 작업(여럿일 수 있음)과 화면에 보고 있는 작업은 따로 둔다
+const pollers = new Map(); // id → { timer, shown, misses, type, title }
+// 돌고 있는 작업 종류 → 그 일을 시작하는 단추들 (단추에 “진행 중…”을 보인다)
+const KIND_BUTTONS = { review: ['runReview', 'rvExample'], amend: ['runAmend'], enact: ['runEnact'], inspect: ['runInspect', 'ckExample'], selfcheck: ['scRun', 'ckAll'], delegation: ['runDelegation', 'dgExample'], checkup: ['runCheckup'], fix: ['makeFix'] };
+const jobKind = (type, title = '') => (type === 'enact' ? (/자가진단\(조례 전체\)/.test(title) ? 'selfcheck' : /초안 검사/.test(title) ? 'inspect' : 'enact') : type);
+const busyButtons = () => new Set([...pollers.values()].flatMap((p) => KIND_BUTTONS[jobKind(p.type, p.title)] ?? []));
+let viewing = null;
+async function loadStatus() {
+  status = await fetch('/api/status').then((r) => r.json());
+  // 연결 상태는 문제가 있을 때만 위에 보인다 (정상이면 조용히)
+  const pill = $('#status');
+  // 키 없이 시연하는 PC(저장본 + 저장된 AI 답)는 한 마디로 — “…으로 동작 · …으로 동작”처럼 되풀이하지 않게(24차 D42)
+  // 서버 AI를 끈 서버·내 키로 쓰는 사람에게는 ‘저장된 AI 답으로 시연 중’이 아니다
+  const mine = aiMine(), off = aiOffNoKey();
+  const replay = status.llm?.provider === 'replay' && !status.aiOff && !mine, snap = !status.lawOc && !!status.lawSnapshot;
+  $('#aiBadge').hidden = !mine;
+  const problems = [
+    snap && replay ? '법제처 저장본·저장된 AI 답으로 시연 중' : !status.lawOc && (snap ? '법제처 저장본으로 시연 중' : '법제처 인증키 없음'),
+    status.lawFallback?.count > 0 && '법제처 연결 안 됨 — 지난 자료로 답함',
+    !status.llm && !mine && !status.aiOff ? 'AI 미설정' : replay && !snap && '저장된 AI 답으로 시연 중',
+  ].filter(Boolean);
+  pill.hidden = !problems.length;
+  pill.textContent = problems.join(' · ');
+  // 건강검진 걸리는 시간 — 법제처에서 새로 받는 날은 대전 본청 21분 남짓(2026. 11. 23. 잼), 저장본·같은 날 다시는 20~30초 (시연 점검 2026. 11. 21.)
+  $('#checkupTime').textContent = snap ? '저장본으로 검진 — 30초 안팎' : '그날 처음은 10분 안팎(이 PC에서 처음이면 20분쯤) · 다시 하면 30초 안팎';
+  pill.title = `${problems.join(' · ')} — 설정 › 연결 상태에서 자세히 볼 수 있습니다`;
+  pill.setAttribute('aria-label', pill.title);
+  $('#statusDetail').innerHTML = `
+    <dt>AI 모델</dt><dd>${mine ? `<span class="chip ok"><i aria-hidden="true">✓</i> 내 키로 사용 중</span> ${esc(`${myAi.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${myAi.model || status.byok?.defaultModel || '기본 모델'}`)}${status.aiOff ? ' <small class="muted">(서버 AI는 꺼짐)</small>' : ''}` : off ? `<span class="chip blue">서버 AI 꺼짐</span> 규칙 기능과 예시는 그대로 됩니다.${AI_GO}` : status.llm?.provider === 'replay' ? `<span class="chip red"><i aria-hidden="true">!</i> AI 키 없음 · 예시만 됨</span>${more(`${esc(upDots(status.llm.model))}으로 동작합니다. 예시 입력(examples/README.md)의 개정·제정·검토의견만 되고, 새 입력에는 AI 키가 필요합니다.`)}` : status.llm ? esc(`${status.llm.provider} · ${status.llm.model}`) : `<span class="chip red"><i aria-hidden="true">!</i> AI 미설정</span> 규칙 기능만 됩니다${status.llmError ? more(esc(status.llmError)) : ''}`}</dd>
+    <dt>바꿀 수 있는 AI</dt><dd>Claude · OpenAI 호환 서버(Ollama·vLLM·AI 공통기반) <span class="chip ok"><i aria-hidden="true">✓</i> 젬마 실측</span>${SWAP_DETAIL}</dd>
+    <dt>법제처 API</dt><dd>${status.lawOc ? '<span class="chip ok"><i aria-hidden="true">✓</i> 인증키 있음</span>' : status.lawSnapshot ? `<span class="chip red"><i aria-hidden="true">!</i> 인증키 없음</span> ${esc(upDot(status.lawSnapshot.date))} 저장본으로 동작${more(`예시(examples/)와 대전광역시·충청북도 기준 흐름만 됩니다. ${esc(upDot(status.lawSnapshot.date))} 뒤에 바뀐 법령은 반영되지 않습니다.`)}` : '<span class="chip red"><i aria-hidden="true">!</i> 인증키 없음</span> 영향 조례·개정·제정을 쓸 수 없습니다'}</dd>
+    <dt>담당자</dt><dd>${status.author ? esc(`${status.author.org} ${status.author.dept} ${status.author.rank} ${status.author.name}`) : '<span class="chip blue">담당자 미입력</span> 문서 담당자 칸이 ○○○로 찍힙니다 — 위 ‘담당자’에 넣기'}</dd>`;
+  // 처음 화면에 우리 기관을 늘 보여 주고 바로 바꿀 수 있게 — 단독 설치 서버는 기관이 정해져 있어 바꾸기 단추를 감춘다
+  if ($('#firstPick')) $('#firstPick').hidden = !!status.orgFixed;
+  if (status.author) for (const [k, v] of Object.entries(status.author)) { const el = $(`#authorForm [name=${k}]`); if (el) el.value = v; }
+  showHome(status.home);
+  renderOrgNote();
+  // 알림판: 기준 날짜와 맨 아래 연결 상태 한 줄(법령 자료·AI)
+  $('#hbDate').textContent = new Date().toLocaleDateString('ko-KR');
+  const src = $('#hbSource');
+  src.innerHTML = `<span><b>법령 자료</b>${status.lawOc ? (status.lawFallback?.count > 0 ? '법제처 연결 안 됨 — 지난 자료로 답함' : '법제처에서 바로 읽음') : snap ? `법제처 저장본(${esc(upDot(status.lawSnapshot.date))}) — 예시 기관만 됩니다` : '법제처 인증키 없음 — 조회할 수 없습니다'}</span><span><b>AI</b>${mine ? '내 키로 초안 쓰기 가능' : off ? '서버 AI 꺼짐 — 초안 쓰기는 내 키를 연결해야 합니다' : !status.llm ? '설정 안 됨 — 초안 쓰기는 할 수 없습니다' : replay ? '키 없음 — 저장된 예시 답만 됩니다' : '초안 쓰기 가능'}</span><span><b>담당자</b>${status.author ? esc([status.author.dept, status.author.name].filter(Boolean).join(' ')) : '미입력 — 설정에서 넣습니다'}</span>`;
+  src.hidden = false;
+  // 키가 없으면 할 수 없는 일은 단추를 끄고 이유를 보여 준다
+  //   AI 키: 개정·제정 / 법제처 키: 위임사항·건강검진 (의견조회 대조는 키 없이도 일부 됨)
+  for (const id of START) {
+    const need = NEEDS[id];
+    if (!need) continue;
+    const b = $('#' + id);
+    // 서버 AI 꺼짐 + 내 키 없음: 단추는 예시를 넣었을 때만 켜지고(setBusy), 이유와 ‘내 키 연결하기’는 늘 보인다
+    const aiOffHere = need === 'llm' && off;
+    const ok = need === 'llm' ? !off && (!!status.llm || mine) : !!(status.lawOc || status.lawSnapshot);
+    const [head, tail] = ok ? ['', ''] : aiOffHere ? ['서버 AI 꺼짐', '예시만 됩니다'] : NEED_TEXT[need];
+    const why = ok ? '' : `${head} — ${tail}`;
+    b.title = why;
+    let note = b.parentElement.querySelector('.ai-need');
+    if (!ok && !note) { note = document.createElement('span'); note.className = 'ai-need alert'; note.id = id + 'Need'; b.after(note); }
+    if (note) { note.className = `ai-need alert${aiOffHere ? ' warn' : ''}`; note.innerHTML = ok ? '' : `<b><i aria-hidden="true">!</i> ${esc(head)}</b>${esc(tail)}${aiOffHere ? AI_GO : ''}`; }
+    if (ok && note) note.remove();
+    if (ok) b.removeAttribute('aria-describedby'); else b.setAttribute('aria-describedby', id + 'Need');
+  }
+  renderAiOff();
+  fillAiForm();
+  setBusy(pollers.size > 0);
+  renderAuthorNote();
+  // 유사 조례: 우리 시·도를 뺀 시·도 (시·군·구면 전부)
+  $('#regions').innerHTML = status.regions.map((r) => `<label><input type="checkbox" value="${esc(r)}" checked> ${esc(r)}</label>`).join('');
+}
+
+/**
+ * 담당자 정보가 비었으면 시작 단추 옆에 한 줄 — 검토의견서·예고문·파일 이름에 “○○과 ○○○”가 그대로 찍히는 것을 미리 알린다(24차 D10),
+ * 설정의 담당자 머리에는 “아직 저장 안 됨”(D28)
+ */
+/** 의견조회 화면 — 서버 AI가 꺼져 있고 내 키가 없으면 AI 선택지를 끄고 무엇이 되는지 알린다 */
+function renderAiOff() {
+  const off = aiOffNoKey();
+  const a = $('#optAmend');
+  if (off) a.checked = false;
+  a.disabled = off;
+  const n = $('#rvAiOff');
+  n.hidden = !off;
+  n.innerHTML = off ? `<b>서버 AI 꺼짐</b>의안 대조, 영향 조례 찾기, 규칙으로 뽑는 의견은 그대로 됩니다. AI 검토의견과 ‘조례마다 고칠지 판단’은 내 키가 있어야 합니다(‘예시로 해 보기’는 저장된 AI 답으로 됩니다).${AI_GO}` : '';
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.ai-key-go, #aiBadge')) return;
+  openPanel('settings');
+  $('#aiForm').scrollIntoView({ block: 'center' });
+  $('#aiKey').focus({ preventScroll: true });
+});
+// 서버 AI 꺼짐 + 내 키 없음: 입력이 예시 그대로일 때만 시작 단추가 켜진다 — 적는 대로 다시 본다
+for (const ev of ['input', 'change', 'click']) document.addEventListener(ev, () => { if (status && aiOffNoKey() && !pollers.size) setTimeout(() => { if (!starting) setBusy(false); }, 0); });
+
+/* 설정 › 내 AI 키 */
+const aiProv = () => ((status?.byok?.bases ?? []).length ? $('input[name=aiProv]:checked')?.value ?? 'anthropic' : 'anthropic');
+function aiProvChanged() {
+  const open = aiProv() === 'openai';
+  $('#aiBaseWrap').hidden = !open;
+  $('#aiModel').placeholder = open ? '예) 그 서버의 모델 이름' : `예) ${status?.byok?.defaultModel ?? ''}`;
+}
+function fillAiForm() {
+  const bases = status?.byok?.bases ?? [];
+  $('#aiProvRow').hidden = !bases.length;
+  $$('input[name=aiProv]').forEach((r) => { r.checked = r.value === (bases.length && myAi?.provider === 'openai' ? 'openai' : 'anthropic'); });
+  $('#aiBase').innerHTML = bases.map((b) => `<option value="${esc(b)}"${myAi?.base === b ? ' selected' : ''}>${esc(b)}</option>`).join('');
+  if (document.activeElement !== $('#aiModel')) $('#aiModel').value = myAi?.model ?? '';
+  aiProvChanged();
+  const st = $('#aiState');
+  st.hidden = !myAi; st.classList.toggle('on', !!myAi);
+  st.textContent = myAi ? (status?.replayOnly ? '저장됨 · 이 서버에서는 안 씀' : '연결됨') : '';
+  $('#aiKeyNote').textContent = myAi ? '저장된 키가 있습니다 — 바꿀 때만 새 키를 붙여 넣으세요(저장된 키는 다시 보여 주지 않습니다)' : '';
+  $('#aiClear').hidden = !myAi;
+  const plain = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  $('#aiWhy').textContent = (status?.replayOnly ? '이 서버는 저장된 AI 답만 쓰는 상태라 내 키를 쓰지 않습니다.'
+    : status?.aiOff ? '이 서버는 서버 AI를 꺼 두었습니다. AI 기능은 자기 키를 연결한 사람만 쓰고, 규칙 기능(건강검진, 자가진단, 위임사항 확인, 초안 검사, 의안 대조)은 키 없이 됩니다.'
+      : '서버에 AI가 연결되어 있으면 키 없이도 됩니다. 내 키를 넣으면 그때부터 내 키로 AI를 씁니다.')
+    + (plain ? ' 이 주소는 암호화(https)되지 않아 같은 망에서 키가 보일 수 있습니다 — 운영자에게 https 적용을 요청하세요.' : '');
+}
+/** 화면에 적힌 값(키 칸이 비었으면 저장된 키) → { provider, key, model, base } 또는 { error } */
+function aiFormValue() {
+  const provider = aiProv();
+  const key = $('#aiKey').value.trim() || (myAi?.provider === provider ? myAi.key : '');
+  if (!key) return { error: '키를 붙여 넣어 주세요' };
+  if (!/^[\x21-\x7e]{8,400}$/.test(key)) return { error: '키에 빈칸이나 한글이 섞였거나 너무 짧습니다 — 다시 복사해 붙여 넣으세요' };
+  const model = $('#aiModel').value.trim();
+  if (model && !/^[\w.:/@-]{1,80}$/.test(model)) return { error: '모델 이름에 쓸 수 없는 글자가 있습니다' };
+  if (provider === 'openai' && !model) return { error: '모델 이름을 적어 주세요' };
+  return { provider, key, model, base: provider === 'openai' ? $('#aiBase').value : '' };
+}
+const aiSay = (msg, bad = false) => { const m = $('#aiMsg'); m.textContent = msg; m.classList.toggle('err', bad); };
+$$('input[name=aiProv]').forEach((r) => r.addEventListener('change', aiProvChanged));
+$('#aiForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = aiFormValue();
+  if (v.error) { aiSay(v.error, true); return; }
+  myAi = v;
+  let kept = true;
+  try { localStorage.setItem(AI_KEY, JSON.stringify(v)); } catch { kept = false; }
+  $('#aiKey').value = '';
+  aiSay(kept ? '저장했습니다 — 이 PC의 이 브라우저에만. ‘연결 확인’을 눌러 보세요' : '이 브라우저가 저장을 막아 두어 이 화면을 닫으면 사라집니다');
+  loadStatus();
+});
+$('#aiClear').addEventListener('click', () => {
+  myAi = null;
+  try { localStorage.removeItem(AI_KEY); } catch { /* 저장 못 하는 브라우저 */ }
+  $('#aiKey').value = ''; $('#aiModel').value = '';
+  aiSay('지웠습니다 — 이 브라우저에 키가 남아 있지 않습니다');
+  loadStatus();
+});
+$('#aiTest').addEventListener('click', async () => {
+  const v = aiFormValue();
+  if (v.error) { aiSay(v.error, true); return; }
+  aiSay('확인하는 중… (최대 1분)');
+  $('#aiTest').disabled = true;
+  const r = await fetch('/api/ai/test', { method: 'POST', headers: { 'content-type': 'application/json', ...aiHeaders(v) }, body: '{}' }).then((x) => x.json()).catch((x) => ({ error: `서버에 닿지 못했습니다 (${x.message})` }));
+  $('#aiTest').disabled = false;
+  if (r.ok) aiSay(`연결됨 — ${r.model} · ${(r.ms / 1000).toFixed(1)}초${$('#aiKey').value.trim() ? ' · ‘저장’을 눌러야 이 브라우저에 남습니다' : ''}`);
+  else aiSay(`연결 안 됨: ${r.error}`, true);
+});
+
+const authorOf = () => me.author ?? status?.author ?? null;
+function renderAuthorNote() {
+  const a = authorOf();
+  const empty = !a || !String(a.dept ?? '').trim() || !String(a.name ?? '').trim();
+  $$('.author-note').forEach((el) => {
+    el.hidden = !empty;
+    el.innerHTML = empty ? '<span class="chip blue">담당자 빈칸</span> 문서에 ○○과·○○○로 찍힘 · <button type="button" class="link author-go">설정에 넣기</button>' : '';
+  });
+  $('#authorState').hidden = !empty || !!me.authorSaved;
+}
+document.addEventListener('click', (e) => { if (e.target.closest('.author-go')) { openPanel('settings'); $('#aDept').focus(); } });
+// 머리줄 상태 점(휴대폰)·알약을 누르면 설정 › 연결 상태
+$('#status').addEventListener('click', () => { openPanel('settings'); const d = $('#statusDetail').closest('details'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } });
+
+/** 입력 칸 아래 빨간 한 줄 — 브라우저 경고창(alert) 대신(24차 D22). 고치면 지운다 */
+function fieldError(anchor, msg) {
+  const box = anchor.closest('.field, .actions, .lead') ?? anchor.parentElement;
+  let el = box.querySelector(':scope > .field-err');
+  if (!msg) { el?.remove(); return; }
+  if (!el) { el = document.createElement('p'); el.className = 'field-err'; el.setAttribute('role', 'alert'); box.append(el); }
+  el.textContent = msg;
+}
+
+/* ── 우리 기관 ─────────────────────────────────────── */
+const orgShort = (org) => (org === status.home.org ? (status.home.level === 'sido' ? '본청' : status.home.sigungu) : org.startsWith(status.home.org.split(' ')[0] + ' ') ? org.split(' ').slice(1).join(' ') : org);
+function showHome(h) {
+  $('#homeName').textContent = h.org;
+  $$('.home-org').forEach((el) => { el.textContent = h.org; });
+  $('#homeScopeNote').textContent = h.level === 'sido' ? (h.local ? `(본청·${h.local})` : '') : '';
+  // 설정의 기관명을 고쳐 읽었거나(옛 이름·일반구) 알 수 없어 대전으로 돌렸으면 알린다
+  if (h.note) { $('#homeSaved').textContent = h.note; if (h.invalid) $('#homeName').textContent = `${h.org} (설정 확인 필요)`; }
+  const sido = $('#hSido');
+  if (!sido.options.length) sido.innerHTML = status.sidos.map((s) => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('');
+  sido.value = h.sidoKey;
+  loadSigungu(h.sidoKey, h.sigungu ? h.org : '').then(() => {
+    // 법제 담당자가 기관 설정에서 고정했으면 여기서는 바꾸지 못한다
+    $$('#homeForm select, #homeForm button').forEach((el) => { el.disabled = !!status.orgFixed; });
+    if (status.orgFixed) $('#homeSaved').textContent = '법제 담당자가 고정한 기관입니다 · 바꾸려면 아래 ‘기관 설정’';
+  });
+}
+/**
+ * 처음 화면 기관 아래 한 줄 — 방금 바꾼 기관 알림, 그리고 키 없는 체험(법제처 저장본)에서 예시가 없는 기관을 골랐을 때 길 안내.
+ * 저장본·저장된 AI 답은 대전광역시·충청북도 예시뿐이라, 다른 기관은 단추를 눌러도 “찾지 못했습니다”로 멈춘다
+ */
+let orgNoteSaved = '';
+const keylessOther = () => !!status && !status.lawOc && !!status.lawSnapshot && !EXAMPLES[status.home.org];
+function renderOrgNote() {
+  const note = $('#orgNote');
+  const tip = keylessOther()
+    ? `<span class="alert"><b><i aria-hidden="true">!</i> 키 없음</b>대전·충북 예시만 됩니다${status.orgFixed ? '' : ' <button type="button" class="link" id="backDaejeon">대전광역시로 바꾸기</button>'}</span><span class="muted">${esc(status.home.org)} 검진 결과는 ‘전국 현황’에서 봅니다</span>`
+    : '';
+  note.innerHTML = [esc(orgNoteSaved), tip].filter(Boolean).join(' ');
+  $('#backDaejeon')?.addEventListener('click', async () => {
+    const dj = status.sidos.find((x) => x.name === '대전광역시');
+    if (!dj) return;
+    $('#hSido').value = dj.key;
+    await loadSigungu(dj.key, '');
+    $('#homeForm').requestSubmit();
+  });
+}
+async function loadSigungu(key, selected = '') {
+  const sel = $('#hSigungu');
+  sel.innerHTML = '<option value="">불러오는 중…</option>';
+  // 법제처 키가 없거나 IP가 미등록이면 {error}가 온다 — 목록 대신 안내
+  const got = await fetch(`/api/sigungu?sido=${encodeURIComponent(key)}`).then((r) => r.json()).catch((e) => ({ error: `서버에 연결하지 못했습니다 (${e.message})` }));
+  const list = Array.isArray(got) ? got : [];
+  const name = status.sidos.find((s) => s.key === key)?.name ?? '';
+  sel.innerHTML = `<option value="">${esc(name)} 본청${Array.isArray(got) && !list.length ? ' (기초자치단체 없음)' : ''}</option>` + list.map((o) => `<option value="${esc(o)}">${esc(o.slice(name.length + 1))}</option>`).join('');
+  if (got?.error) $('#homeSaved').textContent = `시·군·구 목록을 못 불러옴: ${got.error}`; // 성공이면 저장 안내를 지우지 않는다
+  sel.value = selected;
+}
+$('#hSido').addEventListener('change', (e) => loadSigungu(e.target.value));
+$('#firstPick')?.addEventListener('click', () => { $('.tab[data-tab=settings]').click(); $('#hSido').focus(); });
+$('#homeChange').addEventListener('click', () => { $('.tab[data-tab=settings]').click(); $('#hSido').focus(); });
+$('#homeForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const prevOrg = status.home.org;
+  const sido = status.sidos.find((s) => s.key === $('#hSido').value);
+  const jurisdiction = $('#hSigungu').value || sido.name;
+  // 서식에 적을 기관명이 비었거나 전 기관 이름 그대로면 새 기관으로 맞춘다
+  const { jurisdiction: _j, ...author } = { ...(me.author ?? {}), ...Object.fromEntries(new FormData($('#authorForm'))) };
+  // 이 브라우저에서 처음 고르는 것이거나(서버 설정을 미리 채워 보여 준 것) 전 기관 이름 그대로면 서식의 기관명도 새 기관으로
+  if (!me.author || !author.org || author.org === status.home.org) author.org = jurisdiction;
+  saveMe({ home: jurisdiction, author });
+  await loadStatus();
+  $('#homeSaved').textContent = `${jurisdiction}(으)로 바꿨습니다 — 이 브라우저에 저장됩니다`;
+  await loadHistory(); // 처음 화면의 지난 검진 숫자를 새 기관 것으로 — 옛 기관 검진 결과가 잠깐이라도 남지 않게 기다린다
+  // 기관이 바뀌었으면 할 일 화면의 입력·고른 조례·예시 순번을 비운다 — 전 기관 조례가 남아 새 기관 개정안에 섞이지 않게 (시연 점검 2026. 11. 21.)
+  if (status.home.org !== prevOrg) for (const name of ['amend', 'enact', 'review', 'delegation']) resetPanel(name);
+  // 저장하면 처음 화면으로 — 바꾼 기관을 거기서 바로 확인한다
+  orgNoteSaved =`${jurisdiction}(으)로 바꿨습니다 — 이 브라우저에만 저장됩니다.`;
+  renderOrgNote();
+  goHome();
+});
+
+/* ── 화면 이동: 처음 화면(할 일 고르기) ↔ 할 일 화면 ↔ 결과 화면 ── */
+// 다른 할 일로 옮기면 지난 결과는 감춘다(기록에서 다시 볼 수 있음). 진행 중인 작업은 그대로 둔다
+// 브라우저 ‘뒤로’도 처음 화면으로 오게 화면마다 기록을 남긴다
+// 기록·최근 작업에서 연 결과는 ‘result’ 화면 — 할 일 카드 없이 결과만 보인다
+let current = null;
+// 화면이 바뀌면 그 화면 제목으로 초점을 옮기고 창 제목도 바꾼다 — 화면 읽기 프로그램·키보드 사용자가 어디로 왔는지 알게
+const BASE_TITLE = document.title;
+const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+function focusHeading(el, title) {
+  document.title = title ? `${title} — 법제비서` : BASE_TITLE;
+  if (!el) return;
+  el.setAttribute('tabindex', '-1');
+  el.focus({ preventScroll: true });
+}
+/** 메뉴·바로 가기에서 지금 화면 표시(.on + aria-current) — name 이 없으면 알림판 */
+function setCurrentMenu(name) {
+  const mark = (x, on) => { x.classList.toggle('on', on); if (on) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); };
+  $$('.tab').forEach((x) => mark(x, !!name && x.dataset.tab === name));
+  const home = $('#treeHome'); if (home) mark(home, !name);
+}
+
+/* ── 열린 화면 탭(e호조식) ─ ⌂ 홈은 늘 있고, 화면을 열면 탭이 생긴다. ×로 닫아도 그 화면의 입력·돌고 있는 작업은 그대로다 */
+const TAB_NAMES = { review: '의견조회 회신', amend: '조례 고치기', enact: '조례 만들기', delegation: '위임사항 확인', checkup: '조례 건강검진', selfcheck: '위임조례 자가진단', stats: '전국 현황', history: '작업 기록', settings: '설정', result: '작업 결과' };
+let openTabs = [];
+let resultId = null; // ‘작업 결과’ 탭이 보여 주는 작업
+function addTab(name) { if (TAB_NAMES[name] && !openTabs.includes(name)) { openTabs.push(name); rememberWork({ tabs: openTabs }); } renderTabs(); }
+function renderTabs() {
+  const bar = $('#mdi'); if (!bar) return;
+  const running = (name) => (name === 'result' ? pollers.has(resultId) : pollers.has(work?.jobs?.[name]));
+  const html = `<span class="mdi-tab mdi-home${current === null ? ' on' : ''}"><button type="button" class="mdi-go" data-go=""${current === null ? ' aria-current="page"' : ''}>⌂ 홈</button></span>`
+    + openTabs.map((n) => `<span class="mdi-tab${current === n ? ' on' : ''}${running(n) ? ' run' : ''}"><button type="button" class="mdi-go" data-go="${n}"${current === n ? ' aria-current="page"' : ''}>${TAB_NAMES[n]}${running(n) ? '<span class="sr"> (작업 진행 중)</span>' : ''}</button><button type="button" class="mdi-x" data-close="${n}" aria-label="${TAB_NAMES[n]} 닫기" title="닫기">×</button></span>`).join('');
+  if (bar.dataset.html === html) return; // 같은 모양이면 다시 그리지 않는다(초점 유지)
+  const focused = document.activeElement?.closest?.('#mdi') ? [document.activeElement.dataset.go, document.activeElement.dataset.close] : null;
+  bar.dataset.html = html; bar.innerHTML = html;
+  if (focused) (focused[1] != null ? bar.querySelector(`[data-close="${focused[1]}"]`) ?? bar.querySelector('.mdi-tab.on .mdi-go') : bar.querySelector(`[data-go="${focused[0]}"]`))?.focus();
+  bar.querySelector('.mdi-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function goTab(name) {
+  if (!name) { if (current !== null) { goHome(); setTimeout(() => { if (current !== null) goHome(true); }, 300); } return; }
+  if (name === current) return;
+  if (name === 'result') { if (resultId) openJob(resultId); else closeTab('result'); } else openPanel(name);
+}
+function closeTab(name) {
+  const i = openTabs.indexOf(name); if (i < 0) return;
+  openTabs.splice(i, 1); rememberWork({ tabs: openTabs });
+  if (current === name) goTab(openTabs[i] ?? openTabs[i - 1] ?? ''); // 고른 탭을 닫으면 옆 탭(없으면 홈)으로
+  renderTabs();
+}
+$('#mdi')?.addEventListener('click', (e) => {
+  const x = e.target.closest('[data-close]'); if (x) { closeTab(x.dataset.close); return; }
+  const g = e.target.closest('[data-go]'); if (g) goTab(g.dataset.go);
+});
+
+function openPanel(name, fromHistory = false) {
+  if (current !== name) $('#job').hidden = true; // 돌고 있어도 감춘다 — 이 화면의 작업이면 아래 showPanelJob 이 다시 보인다
+  // 기록은 늘 [처음 화면, 할 일 화면] 두 칸 — 할 일끼리 옮겨 다녀도 ‘뒤로’ 한 번이면 처음 화면
+  if (!fromHistory && current !== name) history[current ? 'replaceState' : 'pushState']({ panel: name }, '');
+  current = name;
+  rememberWork({ panel: name, viewing: name === 'result' ? viewing : resultId });
+  $('#home').hidden = true;
+  $('#back').hidden = false;
+  $$('.panel').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+  setCurrentMenu(name);
+  addTab(name);
+  window.scrollTo({ top: 0 });
+  updateRunning();
+  if (name === 'stats') loadStats();
+  if (name === 'settings') loadAdmin();
+  if (name === 'checkup' && !pollers.has(work.jobs?.checkup)) showTodayCheckup();
+  else showPanelJob(name);
+  // 결과만 보는 화면에는 h2가 없어 작업 제목으로
+  const h = name === 'result' ? $('#jobTitle') : $(`.panel[data-panel="${name}"] h2`);
+  focusHeading(h, name === 'result' ? '작업 결과' : h?.innerText.trim()); // innerText — 숨긴 “· 초안 검사”는 빼고
+}
+function goHome(fromHistory = false) {
+  if (fromHistory !== true && current) { history.back(); return; } // popstate가 다시 부른다
+  current = null;
+  rememberWork({ panel: null, viewing: resultId });
+  $('#home').hidden = false;
+  $('#back').hidden = true;
+  $$('.panel').forEach((p) => { p.hidden = true; });
+  setCurrentMenu(null);
+  $('#job').hidden = true;
+  window.scrollTo({ top: 0 });
+  updateRunning();
+  focusHeading($('#home h1'), null);
+}
+/** 위 막대의 “작업 진행 중” — 돌아가는 작업이 있는데 지금 화면에 안 보일 때만 (처음 화면에서는 카드 아래 멀리 있으니 늘 보여 준다) */
+function updateRunning() {
+  const seen = current !== null && current !== 'stats' && viewing && pollers.has(viewing) && !$('#job').hidden;
+  $('#running').hidden = !pollers.size || seen;
+  renderTabs();
+}
+// 누르면 그 작업을 시작한 화면으로(모르면 결과 화면으로)
+$('#running').addEventListener('click', () => {
+  const id = pollers.has(viewing) ? viewing : pollers.keys().next().value; if (!id) return;
+  const from = Object.entries(work.jobs ?? {}).find(([, v]) => v === id)?.[0];
+  if (from) { if (current === from) $('#job').scrollIntoView({ behavior: smooth(), block: 'start' }); else openPanel(from); } else openJob(id);
+});
+window.addEventListener('popstate', (e) => {
+  const panel = e.state?.panel;
+  if (panel === 'result') { if (resultId) openJob(resultId, true); else goHome(true); } else if (panel) openPanel(panel, true); else goHome(true);
+});
+history.replaceState({}, '');
+$$('.tab').forEach((t) => t.addEventListener('click', () => openPanel(t.dataset.tab)));
+// 화면별 도움말 ‘?’(e호조식) — 그 화면의 매뉴얼을 새 창으로 연다. 스크립트가 막혀도 링크(target=_blank)라 새 탭으로 열린다
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a.help'); if (!a) return;
+  e.preventDefault();
+  // 조례 만들기에서 ‘초안 검사’를 보고 있으면 매뉴얼도 그 대목부터
+  const part = a.dataset.help === 'enact' && !$('#enCheck').hidden ? '#s2' : '';
+  window.open(a.getAttribute('href') + part, '_blank', 'noopener,noreferrer,width=1120,height=900');
+});
+// 브라우저 기록이 엇갈려 ‘뒤로’가 처음 화면에 닿지 않으면 바로 처음 화면을 그린다(로고와 같게)
+const homeNow = () => { goHome(); setTimeout(() => { if (current !== null) goHome(true); }, 300); };
+$('#back').addEventListener('click', homeNow);
+$('#treeHome').addEventListener('click', homeNow); // 왼쪽 메뉴의 ‘알림판’
+// 건강검진 화면의 정확도 한 줄 → 설정의 ‘검진 범위와 개선 계획’을 펼쳐 보여 준다
+$('#ckScopeLink')?.addEventListener('click', () => {
+  openPanel('settings');
+  const d = $('#ckScope');
+  // 화면을 연 뒤 제목으로 초점·스크롤이 한 번 옮겨 가므로, 그다음 틀에 이 칸으로 내려온다
+  // 이 칸은 설정 맨 위에 있으니 화면 맨 위로 올리면 제목과 함께 다 보인다
+  if (d) { d.open = true; setTimeout(() => { d.querySelector('summary')?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }); }, 50); }
+});
+// 로고(법제비서)는 어디서든 처음 화면으로 — 브라우저 기록이 엇갈려 ‘뒤로’가 처음 화면에 닿지 않으면 바로 처음 화면을 그린다
+$('#goHome').addEventListener('click', () => { goHome(); setTimeout(() => { if (current !== null) goHome(true); }, 300); });
+
+/* ── 파일 → base64 ───────────────────────────────── */
+function toBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+
+/**
+ * 파일을 읽어 작업을 보낼 때 — 읽는 동안 단추를 꺼 두 번 눌려 작업이 둘 생기지 않게(개정은 AI를 두 번 부름),
+ * 읽기에 실패하면 단추를 다시 켜고 그 자리에 알린다 (24차 K7)
+ */
+async function readThenStart(btn, read, start) {
+  btn.disabled = true;
+  let files;
+  try { files = await read(); } catch (e) { setBusy(pollers.size > 0); fieldError(btn, `파일을 읽지 못했습니다 — ${e?.message ?? e}`); return; }
+  // 서버 한도(60MB)를 넘으면 올리기 전에 알린다 — 다 올린 뒤 2분 만에 실패하던 것(30차)
+  if (files.reduce((n, f) => n + f.data.length, 0) > 60 * 1024 * 1024 - 64 * 1024) { setBusy(pollers.size > 0); fieldError(btn, '올린 파일이 너무 큽니다 (모두 합쳐 60MB 이하)'); return; }
+  start(files);
+}
+
+/* ── 파일 하나 고르기(.file): 고른 이름 보여 주기, 끌어다 놓기 ── */
+for (const box of $$('label.file')) {
+  const input = box.querySelector('input[type=file]'), name = box.querySelector('.file-name');
+  const empty = name.textContent;
+  const show = () => { const f = input.files[0]; box.classList.toggle('has', !!f); name.textContent = f ? f.name : empty; };
+  input.addEventListener('change', show);
+  ['dragenter', 'dragover'].forEach((ev) => box.addEventListener(ev, (e) => { e.preventDefault(); box.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => box.addEventListener(ev, () => box.classList.remove('over')));
+  // 끌어다 놓아 input.files를 바꾸면 브라우저가 change를 보내지 않는다 — 직접 보내야 ‘확인 시작’ 같은 단추도 켜진다(④ 위임사항, 2026. 11. 22.)
+  box.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) { input.files = e.dataTransfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); } });
+}
+
+/* ── 1. 의견조회 회신: 폴더·파일 모으기 ───────────── */
+let reviewFiles = []; // [{ path, file }]
+const isHwp = (n) => /\.(hwpx|hwp)$/i.test(n);
+
+function setReviewFiles(list) {
+  const seen = new Set();
+  reviewFiles = list.filter((x) => isHwp(x.path) && !seen.has(x.path) && seen.add(x.path));
+  // 한글 파일이 아닌 것은 말없이 빼지 않고 알린다(41차 3-1) — 숨김·시스템 파일은 빼고
+  const skipped = list.map((x) => x.path.split('/').pop()).filter((n) => !isHwp(n) && !/^\.|^Thumbs\.db$|^desktop\.ini$/i.test(n));
+  const skipNote = skipped.length ? `<p class="hint fl-skip">받지 않은 파일 ${skipped.length}개(${esc(skipped.slice(0, 3).join(', '))}${skipped.length > 3 ? ' 등' : ''}) — 한글 파일(.hwpx·.hwp)만 읽습니다. pdf·워드는 한글에서 .hwpx로 저장해 올리세요.</p>` : '';
+  const box = $('#filelist');
+  box.hidden = !reviewFiles.length && !skipped.length;
+  const groups = new Map();
+  for (const f of reviewFiles) { const d = f.path.includes('/') ? f.path.split('/').slice(0, -1).join('/') : '(선택한 파일)'; groups.set(d, [...(groups.get(d) ?? []), f.path.split('/').pop()]); }
+  // 하나씩 빼기·모두 지우기(24차 D47)
+  box.innerHTML = `<div class="fl-head"><b>한글 파일 ${reviewFiles.length}개</b><button type="button" class="link fl-clear">모두 지우기</button></div>` + [...groups].map(([d, names]) => `<div><small>${esc(d)}</small><ul>${names.map((n) => {
+    const p = d === '(선택한 파일)' ? n : `${d}/${n}`;
+    return `<li><span>${esc(n)}</span><button type="button" class="fl-del" data-path="${esc(p)}" aria-label="${esc(n)} 빼기" title="빼기">×</button></li>`;
+  }).join('')}</ul></div>`).join('') + skipNote;
+  setBusy(pollers.size > 0);
+}
+$('#filelist').addEventListener('click', (e) => {
+  if (e.target.closest('.fl-clear')) { setReviewFiles([]); return; }
+  const b = e.target.closest('.fl-del');
+  if (b) setReviewFiles(reviewFiles.filter((x) => x.path !== b.dataset.path));
+});
+
+// 폴더를 끌어다 놓으면 하위 폴더까지 읽는다 (webkitGetAsEntry)
+async function readEntry(entry, prefix = '') {
+  if (entry.isFile) return [await new Promise((res) => entry.file((f) => res({ path: prefix + f.name, file: f })))];
+  if (!entry.isDirectory) return [];
+  const reader = entry.createReader();
+  const all = [];
+  for (;;) {
+    const batch = await new Promise((res) => reader.readEntries(res));
+    if (!batch.length) break;
+    all.push(...batch);
+  }
+  return (await Promise.all(all.map((e) => readEntry(e, `${prefix}${entry.name}/`)))).flat();
+}
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
+drop.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const entries = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
+  const list = entries.length ? (await Promise.all(entries.map((en) => readEntry(en)))).flat() : [...e.dataTransfer.files].map((f) => ({ path: f.name, file: f }));
+  setReviewFiles([...reviewFiles, ...list]);
+});
+drop.addEventListener('click', (e) => { if (e.target === drop || e.target.closest('.drop-main,.drop-icon')) $('#dir').click(); });
+$('#pickDir').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); $('#dir').click(); });
+$('#pickFiles').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); $('#files').click(); });
+$('#dir').addEventListener('change', (e) => setReviewFiles([...reviewFiles, ...[...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f }))]));
+$('#files').addEventListener('change', (e) => setReviewFiles([...reviewFiles, ...[...e.target.files].map((f) => ({ path: f.name, file: f }))]));
+
+$('#runReview').addEventListener('click', () => readThenStart($('#runReview'),
+  () => Promise.all(reviewFiles.map(async (x) => ({ path: x.path, data: await toBase64(x.file) }))),
+  (files) => startJob('의견조회 회신', { type: 'review', params: { impact: $('#optImpact').checked, opinion: $('#optOpinion').checked, amend: $('#optAmend').checked }, files })));
+// ③·④ 예시로 해 보기 — 서버의 examples 파일을 바로 쓴다(심사위원이 폴더를 찾아 올리지 않아도 — 24차 D22)
+$('#rvExample').addEventListener('click', () => startJob('의견조회 회신', { type: 'review', example: true, params: { impact: $('#optImpact').checked, opinion: $('#optOpinion').checked, amend: $('#optAmend').checked } }));
+$('#dgExample').addEventListener('click', () => startJob('위임사항 통보 검토', { type: 'delegation', example: true, params: {} }));
+
+/* ── 2. 조례 개정: 조례 찾기 ─────────────────────── */
+let chosen = null, timer = null, suggestions = [];
+const ordQ = $('#ordQ'), ordList = $('#ordList');
+// 조례 찾기는 WAI-ARIA 콤보박스 — 아래·위 방향키로 옮기고 Enter로 고르고 Esc로 닫는다 (마우스는 그대로)
+let ordActive = -1;
+function ordOpen(open) {
+  ordList.hidden = !open;
+  ordQ.setAttribute('aria-expanded', String(open));
+  if (!open) ordMove(-1);
+}
+function ordMove(i) {
+  ordActive = i;
+  ordList.querySelectorAll('li[data-i]').forEach((li) => { const on = +li.dataset.i === i; li.classList.toggle('on', on); li.setAttribute('aria-selected', String(on)); });
+  const li = i >= 0 ? $(`#ordOpt${i}`) : null;
+  if (li) { ordQ.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); } else ordQ.removeAttribute('aria-activedescendant');
+}
+ordQ.addEventListener('keydown', (e) => {
+  const n = ordList.hidden ? 0 : ordList.querySelectorAll('li[data-i]').length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (ordList.hidden && suggestions.length && ordQ.value.trim().length >= 2) { ordOpen(true); }
+    const m = ordList.querySelectorAll('li[data-i]').length;
+    if (!m) return;
+    e.preventDefault();
+    ordMove(e.key === 'ArrowDown' ? (ordActive + 1) % m : ordActive <= 0 ? m - 1 : ordActive - 1);
+  } else if (e.key === 'Enter') {
+    if (n && ordActive >= 0) { e.preventDefault(); chooseOrd(ordActive, true); }
+  } else if (e.key === 'Escape') {
+    if (!ordList.hidden) { e.preventDefault(); ordOpen(false); }
+  }
+});
+ordQ.addEventListener('input', () => {
+  clearTimeout(timer);
+  const q = ordQ.value.trim();
+  if (q.length < 2) { ordOpen(false); return; }
+  timer = setTimeout(async () => {
+    const got = await fetch(`/api/ordinances?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch((e) => ({ error: `서버에 연결하지 못했습니다 (${e.message})` }));
+    // 법제처 키 없음·IP 미등록이면 “없음”이 아니라 그 사유를 보여 준다
+    suggestions = Array.isArray(got) ? got : [];
+    ordList.innerHTML = got?.error ? `<li class="err" role="option" aria-disabled="true">조례를 검색하지 못했습니다 — ${esc(got.error)}</li>`
+      : suggestions.length
+        ? suggestions.map((s, i) => `<li data-i="${i}" id="ordOpt${i}" role="option" aria-selected="false">${esc(s.name)}<span class="org">${esc(orgShort(s.org))} · 시행 ${esc(upDot(s.effective))}</span></li>`).join('')
+        : `<li class="muted" role="option" aria-disabled="true">${esc(status.home.org)} 조례·규칙에서 찾지 못했습니다</li>`;
+    ordActive = -1;
+    ordOpen(true);
+  }, 300);
+});
+ordList.addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (li) chooseOrd(+li.dataset.i);
+});
+/** 찾은 조례 하나 고르기 — 키보드로 골랐으면 바꿀 내용 칸으로 초점을 옮긴다 */
+function chooseOrd(i, byKey = false) {
+  chosen = suggestions[i];
+  if (!chosen) return;
+  ordOpen(false);
+  ordQ.value = '';
+  $('#ordChosen').hidden = false;
+  $('#ordChosen').innerHTML = `${esc(chosen.name)} <button type="button" aria-label="선택 취소">×</button>`;
+  $('#ordChosen button').onclick = unchoose;
+  fieldError($('#ordQ'), '');
+  showOrdinance(chosen.mst);
+  if (byKey) $('#intent').focus();
+}
+function unchoose() { chosen = null; $('#ordChosen').hidden = true; $('#ordView').hidden = true; $('#amLook').hidden = true; clearUpstream(); }
+
+/* ── 상위법 확인: 고른 조례가 인용한 법령이 조례 시행일 뒤에 바뀌었는지 ──
+   바뀐 것만 펼쳐 보이고(인용한 조문이 바뀐 것 먼저), 나머지는 접어 둔다. ‘이 개정에 맞춰 고치기’로 개정안의 근거가 된다 */
+let upData = null, upPick = null, upSeq = 0;
+const upDot = (d) => (d ? d.split('-').map((x, i) => (i ? +x : x)).join('. ') + '.' : '');
+/** 글 속의 2026-10-07을 2026. 10. 7.로 (표시만) */
+const upDots = (s) => String(s ?? '').replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, y, m, d) => `${y}. ${+m}. ${+d}.`);
+const upBr = (t) => esc(t).replace(/\n/g, '<br>');
+function clearUpstream() {
+  upSeq++; upData = null; upPick = null;
+  $('#upstream').hidden = true; $('#upstream').innerHTML = '';
+  $('#upChosen').hidden = true;
+  lookSummary('', 0);
+}
+/** 접힌 칸 ‘상위법 확인 · 조문 보기’의 머리 — 살펴볼 것 수와 한 줄 */
+function lookSummary(sub, n) {
+  $('#amLookSub').textContent = sub;
+  $('#amLookBadge').hidden = !n;
+  $('#amLookBadge').textContent = n ? `살펴볼 것 ${n}개` : '';
+}
+/** 두 글에서 서로 다른 어절에 <mark> (상위법 ‘바뀐 조문 전·후’ — 보고서 대비표와 같은 표시, 24차 D30) */
+function markDiff(a, b) {
+  const A = String(a ?? '').split(/(\s+)/), B = String(b ?? '').split(/(\s+)/);
+  const wa = A.filter((t) => t.trim()), wb = B.filter((t) => t.trim());
+  if (wa.length * wb.length > 1_500_000) return [upBr(a), upBr(b)];
+  const n = wa.length, m = wb.length;
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = wa[i] === wb[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const keepA = new Set(), keepB = new Set();
+  for (let i = 0, j = 0; i < n && j < m;) { if (wa[i] === wb[j]) { keepA.add(i++); keepB.add(j++); } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+  const paint = (toks, keep) => { let w = -1; return toks.map((t) => { if (!t.trim()) return upBr(t); w++; return keep.has(w) ? upBr(t) : `<mark>${upBr(t)}</mark>`; }).join('').replace(/<\/mark>(\s+)<mark>/g, '$1'); };
+  return [paint(A, keepA), paint(B, keepB)];
+}
+async function loadUpstream(mst) {
+  const seq = ++upSeq;
+  upPick = null; $('#upChosen').hidden = true;
+  const box = $('#upstream');
+  box.hidden = false;
+  box.innerHTML = '<div class="up-head"><b>상위법 확인</b> <span class="muted">인용 법령이 바뀌었는지 법제처에서 보는 중… (처음 10초쯤)</span></div>';
+  const d = await fetch(`/api/ordinance/${encodeURIComponent(mst)}/upstream`).then((r) => r.json()).catch((e) => ({ error: e.message }));
+  if (seq !== upSeq) return; // 그 사이 다른 조례를 골랐으면 버린다
+  if (d.error) { lookSummary('상위법 확인 못 함', 0); box.innerHTML = `<div class="up-head"><b>상위법 확인</b> <span class="muted">확인하지 못했습니다 — ${esc(d.error)}</span></div>`; return; }
+  upData = d;
+  const flagged = d.laws.filter((l) => ['broken', 'cited', 'changed', 'renamed'].includes(l.status));
+  const other = d.laws.filter((l) => !flagged.includes(l));
+  const urgent = d.laws.filter((l) => ['broken', 'cited'].includes(l.status)).length;
+  lookSummary(d.laws.length ? `인용 법령 ${d.laws.length}개${urgent ? ` · 인용한 조문이 바뀐 법 ${urgent}개` : ''}` : '인용한 법률·시행령 없음', flagged.length);
+  if (!d.laws.length) { box.innerHTML = '<div class="up-head"><b>상위법 확인</b> <span class="muted">이 조례가 인용한 법률·시행령이 없습니다.</span></div>'; return; }
+  box.innerHTML = `<div class="up-head"><b>상위법 확인</b> <span class="muted">이 조례(${esc(upDot(d.ordinance.effective))} 시행)가 인용한 법령 ${d.laws.length}개${d.more ? ` 외 ${d.more}개` : ''} </span> ${flagged.length ? `<span class="chip orange"><i aria-hidden="true">!</i> 살펴볼 것 ${flagged.length}개</span>` : '<span class="chip ok"><i aria-hidden="true">✓</i> 조례 시행 뒤 바뀐 것 없음</span>'}</div>`
+    + '<details class="more sub up-note"><summary>어떻게 보나</summary><p class="muted">조례 시행일 뒤의 개정을 봅니다. 조례가 그 뒤 다른 조문만 고쳐 시행일이 늦어졌으면 그 전 개정은 빠질 수 있어, 인용한 조가 지금 법에 있는지는 날짜와 상관없이 함께 확인합니다.</p></details>'
+    + (flagged.length ? `<ul class="up-list">${flagged.map(upItem).join('')}</ul>` : '')
+    + (other.length ? `<details class="up-other"><summary>그 밖의 인용 법령 ${other.length}개</summary><ul>${other.map((l) => `<li>「${esc(l.name)}」 — ${l.status === 'same' ? (l.revision ? `마지막 개정 ${esc(upDot(l.revision.effective))} 시행 (조례보다 앞)` : '최근 개정 자료 없음') : l.status === 'notFound' ? '법제처에서 찾지 못함 (폐지·이름 오기일 수 있음 — 조례 건강검진에서 자세히)' : `확인 못 함: ${esc(l.error ?? '')}`}</li>`).join('')}</ul></details>` : '');
+}
+function upItem(l) {
+  const r = l.revision;
+  const cited = l.changes.filter((c) => c.cited);
+  const meta = [r && l.changes.length ? `${upDot(r.effective)} ${r.future ? '시행 예정' : '시행'}` : '', l.changes.length ? r?.kind : '', l.since > 1 ? `조례 시행 뒤 ${l.since}번 개정 — 아래는 가장 최근 것` : '',
+    r?.overlap && l.changes.length ? '시행 예정 개정이 겹쳐 “개정 전”이 지금 시행 중인 판이 아닐 수 있음' : '', l.renamedFrom ? `조례에는 옛 이름 「${l.renamedFrom}」으로 적혀 있음` : ''].filter(Boolean).join(' · ');
+  const where = [...new Set(l.places.map((p) => p.article))].join(', ');
+  const lines = [];
+  if (l.broken?.length) lines.push(`<p class="up-cited">이 조례가 인용한 곳이 지금 법에 없습니다: ${l.broken.map((b) => `<b>${esc(b.where)}</b>(${esc(b.why)})`).join(', ')} <span class="muted">— 인용한 곳: ${esc(where)}. 어디로 옮겨졌는지 법제처 연혁에서 확인하세요</span></p>`);
+  if (cited.length) lines.push(`<p class="up-cited">이 조례가 인용한 조가 바뀌었습니다: ${cited.map((c) => `<b>${esc(c.label)}</b>${c.movedTo ? ` (옛 조는 ${esc(c.movedTo)}로 옮겨짐)` : ''}`).join(', ')} <span class="muted">— 인용한 곳: ${esc(where)}</span></p>`);
+  else if (l.changes.length) lines.push(`<p class="muted">바뀐 조: ${esc(l.changes.map((c) => c.label).join(', '))} — 이 조례가 인용한 조(${esc((l.citedLocs ?? []).join(', ') || '법 전체')})는 그대로라 고칠 일이 없을 가능성이 큽니다</p>`);
+  if (l.status === 'renamed' && !l.changes.length) lines.push('<p class="muted">법령 이름만 바뀌었습니다 — 인용한 이름을 고치는 일은 조례 건강검진의 정비안으로 한꺼번에 할 수 있습니다</p>');
+  const cols = (c) => { const [o, n] = c.old && c.new ? markDiff(c.old, c.new) : [upBr(c.old || '(신설)'), upBr(c.new || '(삭제)')]; return `<div class="up-cols"><div><span class="lab">개정 전</span>${o}</div><div><span class="lab">개정 후</span>${n}</div></div>`; };
+  const diff = l.changes.length ? `<details class="up-diff"><summary>바뀐 조문 전·후 보기 (${l.changes.length}개 조) <span class="muted">— 노란 글자가 바뀐 곳</span></summary>${l.changes.map((c) => `<div class="up-art${c.cited ? ' cited' : ''}"><b>${esc(c.label)}${c.title ? `(${esc(c.title)})` : ''}</b>${c.cited ? ' <small>이 조례가 인용한 조</small>' : ''}${cols(c)}</div>`).join('')}</details>` : '';
+  const badge = { broken: '인용한 조문이 지금 없음', cited: '인용한 조문이 바뀜', changed: '조례 시행 뒤 개정', renamed: '법령 이름이 바뀜' }[l.status];
+  // 고칠 근거(바뀐 조문)가 있을 때만 단추 — 인용한 조가 그대로인 개정은 눈에 덜 띄게
+  const btn = l.changes.length ? `<button type="button" class="up-use${l.status === 'changed' ? ' subtle' : ''}" data-law="${esc(l.name)}">이 개정에 맞춰 고치기</button>` : '';
+  return `<li class="up-item ${esc(l.status)}"><div class="up-title"><a href="${esc(l.link ?? '#')}" target="_blank" rel="noopener">「${esc(l.name)}」</a> <span class="up-badge">${badge}</span></div>${meta ? `<p class="muted">${esc(meta)}</p>` : ''}${lines.join('')}${diff}${btn}</li>`;
+}
+$('#upstream').addEventListener('click', (e) => {
+  const b = e.target.closest('.up-use');
+  if (!b || !upData) return;
+  const l = upData.laws.find((x) => x.name === b.dataset.law);
+  if (!l) return;
+  upPick = l;
+  const when = `${upDot(l.revision.effective)} ${l.revision.future ? '시행 예정' : '시행'}`;
+  $('#upChosen').hidden = false;
+  $('#upChosen').innerHTML = `상위법 개정 반영: 「${esc(l.name)}」 (${esc(when)}) <button type="button" aria-label="상위법 개정 반영 취소">×</button>`;
+  $('#upChosen button').onclick = () => { upPick = null; $('#upChosen').hidden = true; };
+  const t = $('#intent');
+  // 요청란이 비었거나 ‘예시 넣기’·다른 법령의 자동 문장이면 바꾼다. 사람이 적은 요청이면 물어본다
+  // (저장된 AI 답은 자동 문장과 짝이라, 예시 요청이 남아 있으면 키 없는 PC에서 멈춘다)
+  const auto = `「${l.name}」 개정(${when})에 맞춰 이 조례에서 고쳐야 할 곳을 정비한다.`;
+  const cur = t.value.trim();
+  const mine = cur && !Object.values(EXAMPLES).some((o) => o.amend.some((x) => x.intent === cur)) && !/개정\([^)]*\)에 맞춰 이 조례에서 고쳐야 할 곳을 정비한다\.$/.test(cur);
+  if (!mine || confirm('바꿀 내용을 이 개정에 맞춘 문장으로 바꿀까요?\n\n취소: 적은 글은 그대로 두고, 개정 내용을 근거로 함께 넘깁니다.')) t.value = auto;
+  t.scrollIntoView({ behavior: smooth(), block: 'center' });
+  t.focus();
+});
+
+/* ── 조문 보기: 고른 조례 본문 (조를 누르면 펼침, 찾기, 요청에 넣기) ── */
+let ovOpen = false;
+async function showOrdinance(mst) {
+  // 상위법 확인·조문 보기는 ‘바꿀 내용’ 아래 접힌 칸 하나로(기본 접힘 — 머리에 살펴볼 것 수, 24차 D21)
+  $('#amLook').hidden = false; $('#amLook').open = false;
+  lookSummary('확인하는 중…', 0);
+  loadUpstream(mst); // 상위법 확인은 조문 보기와 함께
+  const box = $('#ordView');
+  box.hidden = false;
+  $('#ovName').textContent = chosen?.name ?? '';
+  $('#ovMeta').textContent = '불러오는 중…';
+  $('#ovBody').innerHTML = '';
+  $('#ovFind').value = '';
+  const o = await fetch(`/api/ordinance/${mst}`).then((r) => r.json()).catch(() => null);
+  if (!o || o.error) { $('#ovMeta').textContent = `불러오지 못했습니다${o?.error ? ` — ${o.error}` : ''}`; return; }
+  if (chosen?.mst !== mst) return; // 그사이 다른 조례를 골랐으면 버림
+  $('#ovMeta').textContent = `${orgShort(o.org)} · 시행 ${upDot(o.effective)} · ${o.articles.length}개 조`;
+  $('#ovLink').href = o.link;
+  const unit = (u) => (u.level === 'jo' ? (u.text ? `<p>${esc(u.text)}</p>` : '')
+    : `<p class="u-${u.level}"><span class="lead">${esc(u.lead)}</span> ${esc(u.text)}</p>`);
+  $('#ovBody').innerHTML = o.articles.map((a) => `
+    <details class="art${a.deleted ? ' del' : ''}" data-label="${esc(a.label)}">
+      <summary><b>${esc(a.label)}</b>${a.title ? `(${esc(a.title)})` : ''}${a.deleted ? ' <span class="muted">삭제</span>' : ''}
+        ${a.deleted ? '' : `<button type="button" class="add" data-label="${esc(a.label)}" data-title="${esc(a.title)}">＋ 요청에 넣기</button>`}</summary>
+      <div class="art-body">${a.units.map(unit).join('')}</div>
+    </details>`).join('')
+    // 별표·별지: 열 때 한글 첨부를 받아 표로 보여 준다
+    + o.annexes.map((a) => `
+    <details class="art annex" data-annex="${a.i}" data-label="${esc(a.title)}">
+      <summary><b>${esc(a.title)}</b> <span class="muted">${esc(a.kind)}</span>
+        <button type="button" class="add" data-label="${esc(a.title)}" data-title="">＋ 요청에 넣기</button></summary>
+      <div class="art-body"><p class="muted">여는 중…</p></div>
+    </details>`).join('')
+    + (o.addenda.length ? `
+    <details class="art extra" data-label="부칙">
+      <summary><b>부칙</b> <span class="muted">${o.addenda.length}건 · 최근 것부터</span></summary>
+      <div class="art-body">${o.addenda.slice().reverse().map((t) => `<p class="addendum">${esc(t)}</p>`).join('')}</div>
+    </details>` : '');
+  ovMst = mst;
+  ovOpen = false; $('#ovToggle').textContent = '모두 펼치기';
+}
+
+let ovMst = null;
+const annexLoads = new Map(); // details → Promise
+function renderBlocks(blocks) {
+  if (!blocks.length) return '<p class="muted">내용이 없습니다 (서식 파일일 수 있음 — 법제처 원문에서 확인)</p>';
+  return blocks.map((b) => (b.type === 'table'
+    ? `<div class="annex-scroll"><table class="annex-table">${b.rows.map((r) => `<tr>${r.map((c) => `<td>${c.map(esc).join('<br>')}</td>`).join('')}</tr>`).join('')}</table></div>`
+    : `<p>${esc(b.text)}</p>`)).join('');
+}
+function loadAnnex(d) {
+  if (!annexLoads.has(d)) {
+    annexLoads.set(d, fetch(`/api/ordinance/${ovMst}/annex/${d.dataset.annex}`).then((r) => r.json())
+      .then((j) => { d.querySelector('.art-body').innerHTML = j.error ? `<p class="err">${esc(j.error)}</p>` : renderBlocks(j.blocks); })
+      .catch(() => { d.querySelector('.art-body').innerHTML = '<p class="err">불러오지 못했습니다</p>'; annexLoads.delete(d); }));
+  }
+  return annexLoads.get(d);
+}
+// details의 toggle은 거품이 오르지 않아 잡기 단계에서 받는다
+$('#ovBody').addEventListener('toggle', (e) => { if (e.target.matches?.('details.annex') && e.target.open) loadAnnex(e.target); }, true);
+$('#ovBody').addEventListener('click', (e) => {
+  const b = e.target.closest('.add');
+  if (!b) return;
+  e.preventDefault(); // 요약 줄 안의 버튼 — 펼침/접힘은 하지 않음
+  const t = $('#intent');
+  const tag = `${b.dataset.label}${b.dataset.title ? `(${b.dataset.title})` : ''} `;
+  t.value = (t.value.trim() ? t.value.trimEnd() + '\n' : '') + tag;
+  t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+});
+$('#ovToggle').addEventListener('click', () => {
+  ovOpen = !ovOpen;
+  $$('#ovBody details:not([hidden])').forEach((d) => { d.open = ovOpen; });
+  $('#ovToggle').textContent = ovOpen ? '모두 접기' : '모두 펼치기';
+});
+let findTimer = null;
+$('#ovFind').addEventListener('input', (e) => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => findInOrdinance(e.target.value), 250);
+});
+async function findInOrdinance(raw) {
+  const q = raw.trim().replace(/\s+/g, '');
+  // 별표 안도 찾도록 아직 안 받은 별표를 먼저 받는다
+  if (q) await Promise.all($$('#ovBody details.annex').map(loadAnnex));
+  if ($('#ovFind').value !== raw) return; // 그사이 더 쳤으면 버림
+  $$('#ovBody details').forEach((d) => {
+    d.querySelectorAll('mark').forEach((m) => m.replaceWith(m.textContent));
+    if (!q) { d.hidden = false; d.open = false; return; }
+    // 버튼 글자(“요청에 넣기”)는 빼고 조 제목과 본문에서만 찾는다
+    const text = (d.querySelector('summary b').textContent + (d.querySelector('summary').textContent.match(/\(.*\)/)?.[0] ?? '') + d.querySelector('.art-body').textContent).replace(/\s+/g, '');
+    const hit = text.includes(q) || d.dataset.label === q;
+    d.hidden = !hit;
+    d.open = hit;
+    if (hit) highlight(d.querySelector('.art-body'), raw.trim());
+  });
+}
+/** 본문 글자에 찾은 말 표시 (띄어쓰기 그대로 일치하는 곳만) */
+function highlight(root, word) {
+  if (!word) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const n of nodes) {
+    const i = n.data.indexOf(word);
+    if (i < 0) continue;
+    const mid = n.splitText(i); mid.splitText(word.length);
+    const m = document.createElement('mark'); m.textContent = mid.data; mid.replaceWith(m);
+  }
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.search')) ordOpen(false); });
+
+$('#runAmend').addEventListener('click', () => {
+  if (!chosen) { fieldError(ordQ, '고칠 조례를 먼저 골라 주세요'); ordQ.focus(); return; }
+  if (!$('#intent').value.trim() && !$('#billFile').files[0] && !upPick) { fieldError($('#intent'), '무엇을 고칠지 적어 주세요 (또는 ‘자세히’에서 상위법 개정안을 올리세요)'); $('#intent').focus(); return; }
+  // 아주 긴 요청은 AI에 그대로 보내지 않는다 — 조문·의안을 통째로 붙여 넣은 경우가 많다(41차 3-2)
+  const intentLen = $('#intent').value.trim().length;
+  if (intentLen > 2000) { fieldError($('#intent'), `요청이 ${intentLen.toLocaleString()}자로 깁니다 — 바꿀 내용만 2,000자 이내로 적어 주세요. 상위법 개정안을 붙여 넣었다면 ‘자세히’에서 의안원문 한글 파일로 올리세요`); $('#intent').focus(); return; }
+  const bill = $('#billFile').files[0];
+  readThenStart($('#runAmend'), async () => (bill ? [{ path: `bill/${bill.name}`, data: await toBase64(bill) }] : []),
+    (files) => startJob(`${chosen.name} 개정안`, { type: 'amend', params: { ordinance: chosen.mst, ordinanceName: chosen.name, intent: $('#intent').value, billFile: bill ? `bill/${bill.name}` : null, upstream: upPick?.name ?? null, noticeDate: $('#amNotice').value || null, ...(aiOffNoKey() || exampleInput('runAmend') ? { demo: true } : {}) }, files }));
+});
+
+/* ── 5. 조례 건강검진 ─────────────────────────────── */
+$('#runCheckup').addEventListener('click', () => startJob('조례 건강검진', { type: 'checkup', params: {} }));
+// 처음 화면 카드와 검진 화면에 지난 검진 숫자 — 우리 기관의 가장 최근 것
+let lastCheckupId = null, lastCheckupStarted = null, lastCheckupToday = false, runningCheckupId = null;
+const isToday = (t) => new Date(t).toDateString() === new Date().toDateString();
+async function showLastCheckup(list) {
+  const last = list.find((j) => j.type === 'checkup' && j.status === 'done' && status && j.title === `${status.home.org} 조례 건강검진`);
+  const stat = $('#checkupStat'), btn = $('#lastCheckup');
+  runningCheckupId = list.find((j) => j.type === 'checkup' && j.status === 'running' && status && j.title === `${status.home.org} 조례 건강검진`)?.id ?? null;
+  lastCheckupId = last?.id ?? null;
+  lastCheckupStarted = last?.started ?? null;
+  lastCheckupToday = !!last && isToday(last.started);
+  // 오늘 한 검진은 검진 화면에 들어가면 바로 보이므로 단추 이름을 ‘다시 검진’으로
+  $('#runCheckup').textContent = lastCheckupToday ? '다시 검진' : '검진 시작';
+  btn.hidden = !last; // 오늘 결과가 자동으로 안 보이는 때(다른 작업을 보고 있을 때)에도 열 수 있게 남겨 둔다
+  // 기록을 다시 읽을 때마다 부르면 정비안 같은 다른 작업 결과를 덮으므로, 아래 결과 칸이 비어 있을 때만
+  if (current === 'checkup') showTodayCheckup();
+  // 알림판 ‘우리 기관 건강검진’ 칸 — 검진 날짜·결과 열기·숫자, 없으면 빈 칸 안내
+  const empty = $('#hbCkEmpty'), fix = $('#hbCkFix');
+  $('#hbCkWhen').textContent = runningCheckupId ? '검진 진행 중' : last ? `${new Date(last.started).toLocaleDateString('ko-KR')} 검진` : '';
+  $('#hbCkOpen').hidden = !last;
+  // 위임조례 자가진단(조례 전체)을 한 적이 있으면 가장 최근 것을 한 줄로
+  const self = list.find((j) => j.type === 'enact' && j.status === 'done' && status && j.title === `${status.home.org} 위임조례 자가진단(조례 전체)`);
+  $('#hbSelf').hidden = !self;
+  if (self) $('#hbSelf').innerHTML = `<b>위임조례 자가진단</b><span>${esc(when(self.started))} 조례 전체 점검</span><button type="button" class="link" data-id="${esc(self.id)}">결과 열기</button>`;
+  const none = () => { stat.hidden = true; fix.hidden = true; empty.hidden = false; };
+  if (!last) return none();
+  const j = await fetch(`/api/jobs/${last.id}`).then((r) => r.json()).catch(() => null);
+  const c = j?.result?.checkup;
+  if (!c) return none();
+  const num = (v) => Number(v ?? 0).toLocaleString();
+  stat.innerHTML = `<div class="r"><span>고쳐야 할 곳</span><b>${num(c.high)}</b><small>곳</small></div><div class="a"><span>확인할 곳</span><b>${num(c.medium)}</b><small>곳</small></div><div><span>위임 공백</span><b>${num(gapSeen(c))}</b><small>건</small></div><div><span>살펴본 자치법규</span><b>${num(c.ordinances)}</b><small>건</small></div>`;
+  stat.hidden = false; empty.hidden = true;
+  fix.hidden = !c.fixable;
+  if (c.fixable) fix.innerHTML = `<b>정비안</b><span>문구만 고치면 되는 곳 최대 ${num(c.fixable)}곳은 결과 화면에서 한글 개정안으로 만듭니다</span>`;
+}
+$('#hbCkOpen').addEventListener('click', () => { if (lastCheckupId) openJob(lastCheckupId); });
+$('#hbSelf').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) openJob(b.dataset.id); });
+$('#lastCheckup').addEventListener('click', () => { if (lastCheckupId) openJob(lastCheckupId); });
+/* ── 바뀐 것 알림 ─ 최근 7일 누적: 가장 최근 검진(새벽 예약 검진 포함)을 7일 전 무렵 검진과 견준 것 (/api/changes, 서버가 저장된 기록만 견줌)
+   검진 규칙이 바뀌어 달라진 곳은 따로 묶어 접어 두고 숫자만 보인다 — 법령이 바뀐 것으로 잘못 읽지 않게. 새로 생긴 곳은 어느 묶음에든 빠짐없이 든다 */
+let changes = null;
+/** 2026-11-28 → 11. 28. (표의 날짜 칸) */
+const chgMd = (d) => (d ? `${+d.slice(5, 7)}. ${+d.slice(8, 10)}.` : '');
+/** 한 줄 요약 — 새로 생김 N · 해결 M (규칙 개선 K) */
+const chgLine = (c) => { const n = c.counts; return `새로 생김 <span class="r">${n.fresh}</span> · 해결 <span class="g">${n.solved}</span>${n.rulesNew || n.rulesGone ? ` <span class="chg-rule" title="검진 규칙을 고쳐서 달라진 곳입니다 — 법령·조례가 바뀐 것이 아닙니다">(규칙 개선 ${n.rulesNew}${n.rulesGone ? ` · 빠짐 ${n.rulesGone}` : ''})</span>` : ''}`; };
+/** 무엇과 견줬는지·모자란 것 — 기록이 7일치가 안 되면 있는 만큼(○일치) */
+const chgNote = (c) => [`${upDot(c.baseDay)} 검진과 견줌`, c.short && `기록 ${c.span}일치`, c.counts.unknown && `원인 미상 ${c.counts.unknown}곳 포함`, c.counts.flicker && `생겼다가 없어진 곳 ${c.counts.flicker}`, c.caution.includes('lookup') && '법제처에서 조회하지 못한 법령이 있어 일부는 실제로 바뀐 것이 아닐 수 있음'].filter(Boolean).join(' · ');
+const GAP_KIND = { must: '의무', ask: '확인할 것', other: '확인할 것', rest: '참고' };
+/** 펼친 목록 — 날짜(처음 나타난 날·없어진 날)와 함께 한 줄씩. 규칙 개선·생겼다가 없어진 것은 접은 묶음으로 */
+function chgDetail(c, fresh) {
+  const row = (tag, tone, day, a, b, c2, id) => `<tr${id ? ` data-id="${esc(id)}"` : ' class="gone"'}><td class="c"><span class="chg-tag ${tone}">${tag}</span></td><td class="c">${esc(chgMd(day))}</td><td title="${esc(a)}">${id ? `<button type="button" class="chg-open" data-chg="#new=${esc(id)}">${esc(a)}</button>` : esc(a)}</td><td class="c">${esc(b)}</td><td title="${esc(c2)}">${esc(c2)}</td></tr>`;
+  const unk = (x) => (x.cause === 'unknown' ? ' · 원인 미상' : '');
+  const gapT = (g) => g.title || '조례로 정하라고 맡긴 사항';
+  const rowsOf = (items, gapsNew, resolved, gapsClosed, tagNew, tagGone) => [
+    ...items.map((x) => row(tagNew, x.level === 'high' ? 'r' : 'a', x.first, x.ordinance, x.article, `「${x.law}」 ${x.reason}${unk(x)}`, x.id)),
+    ...gapsNew.map((g) => row('새 위임 공백', 'b', g.first, `「${g.law}」 ${g.label}`, GAP_KIND[g.kind] ?? '', gapT(g) + unk(g))),
+    ...resolved.map((x) => row(tagGone, 'g', x.gone, x.ordinance, x.article, `「${x.law}」 ${x.title} — 지금은 나오지 않음${unk(x)}`)),
+    ...gapsClosed.map((g) => row('공백 없어짐', 'g', g.gone, `「${g.law}」 ${g.label}`, GAP_KIND[g.kind] ?? '', gapT(g) + unk(g))),
+  ];
+  const table = (rows) => `<table class="hb-grid"><thead><tr><th scope="col" class="w-tag">구분</th><th scope="col" class="w-day">날짜</th><th scope="col" class="w-ord">자치법규 · 법령</th><th scope="col" class="w-art">조</th><th scope="col">무엇이</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
+  const items = c.groups.flatMap((g) => g.items).sort((a, b) => b.first.localeCompare(a.first));
+  const main = rowsOf(items, c.gapsNew, c.resolved, c.gapsClosed, '새로', '해결');
+  const R = c.rules, rule = rowsOf(R.fresh, R.gapsNew, R.resolved, R.gapsClosed, '새로 찾음', '빠짐');
+  return (main.length ? table(main) : '<p class="chg-none">법령·조례가 바뀌어 달라진 곳은 없습니다.</p>')
+    + (rule.length ? `<details class="chg-fold"><summary>검진 규칙 개선으로 달라진 곳<b>새로 찾음 ${c.counts.rulesNew} · 빠짐 ${c.counts.rulesGone}</b><small>법령·조례가 바뀐 것이 아닙니다</small></summary>${table(rule)}</details>` : '')
+    + (c.flicker.length ? `<details class="chg-fold"><summary>${c.span}일 사이 생겼다가 없어진 곳<b>${c.flicker.length}</b><small>지금은 나오지 않습니다</small></summary>${table(c.flicker.map((x) => row('없어짐', '', x.gone, x.ordinance ?? `「${x.law}」 ${x.label}`, x.article ?? '', x.ordinance ? `「${x.law}」 ${x.title} — ${chgMd(x.first)} 생김` : `위임 공백 — ${chgMd(x.first)} 생김`)))}</details>` : '')
+    + `<p class="chg-foot"><span>날짜는 처음 나타난 날·없어진 날입니다. ‘해결’은 조례를 고쳤거나 폐지해 지금 나오지 않는 곳입니다.</span>${fresh ? '<button type="button" class="link" data-chg="#new">검진 결과에서 새로 생긴 것만 보기</button>' : ''}</p>`;
+}
+async function loadChanges() {
+  const c = await fetch('/api/changes').then((r) => r.json()).catch(() => null);
+  changes = c?.has ? c : null;
+  const box = $('#hbChg'), line = $('#ckChg'), ckFull = $('#ckChgFull');
+  // 새로 생긴 곳 — 규칙 개선으로 새로 찾은 곳도 손볼 곳이므로 함께 센다(놓치지 않게)
+  const fresh = changes ? changes.counts.fresh + changes.counts.rulesNew : 0;
+  // 왼쪽 메뉴 ‘조례 건강검진’ 옆 숫자 — 새로 생긴 곳이 있을 때만. 화면 낭독기에는 뜻을 풀어서
+  const tree = $('.tree .tab[data-tab="checkup"]');
+  if (tree) tree.innerHTML = `조례 건강검진${fresh ? `<span class="tree-n" aria-hidden="true">${fresh}</span><span class="sr"> — 최근 ${changes.span}일 새로 생긴 곳 ${fresh}곳</span>` : ''}`;
+  const detail = changes?.counts.total ? chgDetail(changes, fresh) : '';
+  // 건강검진 화면의 한 줄 — 견줄 지난 검진이 없으면 그렇다고만. ‘목록’을 누르면 아래에 펼친다
+  line.hidden = !c || (!c.has && c.why !== 'first');
+  ckFull.hidden = true; ckFull.innerHTML = detail;
+  if (c && !c.has && c.why === 'first') line.innerHTML = `<b>바뀐 것</b><span>비교할 지난 검진이 없습니다 — 다음 검진부터 새로 생긴 곳과 해결된 곳을 알려 드립니다.</span>`;
+  if (changes) line.innerHTML = `<b>최근 ${changes.span}일</b><span>${changes.counts.total ? chgLine(changes) : '달라진 곳이 없습니다'} <small>${esc(chgNote(changes))}</small></span>${detail ? '<button type="button" class="link" id="ckChgMore" aria-expanded="false" aria-controls="ckChgFull">목록</button>' : ''}${fresh ? '<button type="button" class="link" data-chg="#new">새로 생긴 것만 보기</button>' : changes.source.kind === 'batch' ? '<button type="button" class="link" data-chg="">검진 결과 보기</button>' : ''}`;
+  // 알림판 — 달라진 곳이 있을 때만
+  box.hidden = !changes?.counts.total;
+  if (box.hidden) return;
+  $('#hbChgWhen').textContent = `법제처 자료 ${upDot(changes.dataMain)} 기준`;
+  $('#hbChgSum').innerHTML = `<b>최근 ${changes.span}일</b>${chgLine(changes)}<small>${esc(upDot(changes.day))} ${changes.dawn ? '새벽 검진' : '검진'} · ${esc(chgNote(changes))}</small>`;
+  // 까닭이 된 법령별 한 줄씩(많은 순, 다섯 줄까지) — 누르면 검진 결과에서 그 줄을 고른 채로 연다. 규칙 개선으로 달라진 곳은 여기 넣지 않는다
+  const top = changes.groups.slice(0, 5), restN = changes.groups.length - top.length;
+  const since = (g) => { const d = g.items.map((x) => x.first).sort(); return chgMd(d[0]) + (d[0] !== d[d.length - 1] ? '~' : ''); };
+  $('#hbChgList').innerHTML = top.map((g) => `<li><button type="button" class="chg-row" data-chg="#new=${esc(g.items[0].id)}" title="${esc(`「${g.law}」 ${g.reason} — 검진 결과에서 보기`)}"><span class="chg-tag ${g.high ? 'r' : 'a'}">${g.high ? '고칠 것' : '확인할 것'}</span><span class="chg-day">${esc(since(g))}</span><span class="chg-law">「${esc(g.law)}」</span><span class="chg-why">${esc(g.reason)}</span><span class="chg-n">우리 자치법규 ${g.places}곳</span></button></li>`).join('')
+    + (restN > 0 ? `<li class="chg-more">그 밖에 법령 ${restN}개 — ‘자세히’에서 봅니다</li>` : '');
+  $('#hbChgFull').innerHTML = detail;
+}
+/** ‘바뀐 것’의 줄 → 검진 결과를 연다. 화면에서 돌린 검진이면 이 화면 안에서, 새벽 예약 검진이면 저장된 결과 보고서를 새 창으로 (전국 현황의 ‘보고서 열기’와 같게) */
+async function openChange(hash) {
+  const s = changes?.source; if (!s) return;
+  if (s.kind !== 'job') { window.open(s.report + hash, '_blank', 'noopener'); return; }
+  await openJob(s.id);
+  const url = $('#reportOpen').getAttribute('href');
+  if (url && hash) { const u = url.split('#')[0] + hash; setReport(u); $('#reportOpen').href = u; }
+}
+document.addEventListener('click', (e) => { const b = e.target.closest?.('[data-chg]'); if (b) { e.preventDefault(); openChange(b.dataset.chg); } });
+$('#hbChgMore').addEventListener('click', () => { const f = $('#hbChgFull'); f.hidden = !f.hidden; $('#hbChgMore').setAttribute('aria-expanded', String(!f.hidden)); $('#hbChgMore').textContent = f.hidden ? '자세히' : '접기'; });
+// 건강검진 화면의 ‘목록’ — 한 줄 아래에 같은 목록을 펼친다
+$('#ckChg').addEventListener('click', (e) => { const b = e.target.closest('#ckChgMore'); if (!b) return; const f = $('#ckChgFull'); f.hidden = !f.hidden; b.setAttribute('aria-expanded', String(!f.hidden)); b.textContent = f.hidden ? '목록' : '접기'; });
+// 표의 줄 어디를 눌러도 그 줄을 연다(단추는 키보드용)
+for (const id of ['#hbChgFull', '#ckChgFull']) $(id).addEventListener('click', (e) => { if (e.target.closest('[data-chg]')) return; const tr = e.target.closest('tr[data-id]'); if (tr) openChange('#new=' + tr.dataset.id); });
+
+/** 오늘 이미 검진했으면 검진 화면 아래에 그 결과를 바로 — 진행 중인 작업을 보고 있으면 그대로 둔다 */
+async function showTodayCheckup() {
+  // 자정을 넘겨 화면을 그대로 두었을 수 있어 오늘인지 다시 본다
+  // 검진 중에 새로고침했으면 지난 결과가 아니라 진행 중인 검진을 보여 준다(30차)
+  if (runningCheckupId && $('#job').hidden) {
+    const id = runningCheckupId;
+    const j = await fetch(`/api/jobs/${id}`).then((r) => r.json()).catch(() => null);
+    if (j?.status && current === 'checkup' && $('#job').hidden) { viewing = id; showJob(j); }
+    return;
+  }
+  if (!lastCheckupId || !isToday(lastCheckupStarted) || !$('#job').hidden) return; // 아래 결과 칸에 무엇이든(진행 중·정비안·이미 오늘 검진) 보이면 그대로 둔다
+  const id = lastCheckupId;
+  const j = await fetch(`/api/jobs/${id}`).then((r) => r.json()).catch(() => null);
+  if (!j?.status || current !== 'checkup' || id !== lastCheckupId || !$('#job').hidden) return; // 받는 사이 다른 작업을 시작했으면 물러난다
+  viewing = id;
+  showJob(j);
+}
+
+/* ── 4. 위임사항 통보 ─────────────────────────────── */
+// 엑셀을 고르기 전엔 ‘확인 시작’을 끈다 — ③과 같게(24차 D22)
+$('#dgFile').addEventListener('change', () => setBusy(pollers.size > 0));
+$('#runDelegation').addEventListener('click', () => {
+  const f = $('#dgFile').files[0];
+  if (!f) { fieldError($('#runDelegation'), '위임사항 통보 목록(.xlsx)을 골라 주세요'); return; }
+  readThenStart($('#runDelegation'), async () => [{ path: f.name, data: await toBase64(f) }], (files) => startJob('위임사항 통보 검토', { type: 'delegation', params: {}, files }));
+});
+
+/** 결과 목록: 항목마다 판정 + 개정안·제정안으로 넘기는 단추 (넘기면 그 탭 칸을 미리 채운다) */
+let dgItems = [];
+const DG_TONE = { high: 'high', medium: 'mid', low: 'low', none: 'none' };
+function renderDelegation(items) {
+  const box = $('#dgList');
+  box.hidden = !items;
+  if (!items) { box.innerHTML = ''; return; }
+  dgItems = items;
+  const dd = (d) => (d == null ? '' : d > 0 ? `시행 D-${d}` : d === 0 ? '오늘 시행' : `시행 중(${-d}일 지남)`);
+  // 같은 조가 여러 번(같은 조의 다른 위임)이면 위임 문구 첫 구절로 구분하고, 같은 제정안 단추는 처음 한 번만(24차 D25)
+  const key = (x) => `${x.law}|${x.article}`;
+  const dup = (x) => items.filter((y) => key(y) === key(x)).length > 1;
+  const firstAct = new Map();
+  items.forEach((x, i) => { const k = x.action ? `${x.action.type}|${x.action.name}` : null; if (k && !firstAct.has(k)) firstAct.set(k, i); });
+  const act = (x, i) => {
+    if (!x.action) return '';
+    const first = firstAct.get(`${x.action.type}|${x.action.name}`);
+    if (first !== i) return `<p class="dg-same muted">→ ${esc(items[first].no)}번과 같은 ${x.action.type === 'enact' ? '제정안' : '개정안'}(「${esc(x.action.name)}」)</p>`;
+    return `<button type="button" class="dg-go" data-i="${i}">${x.action.type === 'enact' ? '제정안' : '개정안'} 만들기 → ${esc(x.action.name)}</button>`;
+  };
+  box.innerHTML = items.map((x, i) => `<div class="dg ${DG_TONE[x.level]}">
+    <div class="dg-head"><b>${esc(x.no)}. 「${esc(x.law)}」 ${esc(x.article)}</b><span class="dg-badge">${esc(x.verdict)}</span><small>${esc(dd(x.dday))}</small></div>
+    ${dup(x) && x.hint ? `<div class="dg-hint">“${esc(x.hint)}”</div>` : ''}
+    <div class="dg-why">${esc(x.why)}</div>
+    ${act(x, i)}
+  </div>`).join('');
+}
+$('#dgList').addEventListener('click', (e) => {
+  const b = e.target.closest('.dg-go');
+  if (!b) return;
+  const a = dgItems[+b.dataset.i].action;
+  if (a.type === 'amend') {
+    $('.tab[data-tab=amend]').click();
+    chosen = { mst: a.mst, name: a.name };
+    $('#ordChosen').hidden = false;
+    $('#ordChosen').innerHTML = `${esc(a.name)} <button type="button" aria-label="선택 취소">×</button>`;
+    $('#ordChosen button').onclick = unchoose;
+    $('#intent').value = a.intent;
+    showOrdinance(a.mst);
+  } else {
+    $('.tab[data-tab=enact]').click();
+    enactMode(false); // 초안 검사 화면이었으면 새로 만들기로
+    $('#enName').value = a.name;
+    $('#enPurpose').value = a.purpose;
+    setLaws(a.laws);
+  }
+  window.scrollTo({ top: 0, behavior: smooth() });
+});
+
+/* ── 예시 넣기: examples/README.md의 예시와 글자까지 같게 (AI 키 없는 PC는 이 입력의 저장된 AI 답으로 동작) ── */
+// 누를 때마다 다음 예시로 (예시 1: 별표 고치기·기존 주제 / 예시 2: 호 신설+부칙 경과조치·대전에 없는 주제)
+// 기관마다 — 키 없는 PC는 대전광역시·충청북도만 저장된 답이 있다. 예시가 없는 기관은 대전광역시 예시를 넣는다
+const EXAMPLES = {
+  대전광역시: {
+    amend: [
+      { query: '인재개발원', name: '대전광역시인재개발원 시설사용료 징수조례', intent: '별표 1의 대강당과 소강당 사용료를 각각 2만5천원으로 올린다' },
+      { query: '인재개발원', name: '대전광역시인재개발원 시설사용료 징수조례', intent: '다자녀가정이 시설을 사용하면 사용료의 30퍼센트를 감면하는 규정을 새로 두고, 이 조례 시행 전에 사용 허가를 받은 경우에는 종전 규정을 따르도록 경과조치를 둔다' },
+    ],
+    enact: [
+      { name: '대전광역시 분산에너지 활성화 지원 조례', purpose: '분산에너지 활성화를 통해 지역에서 에너지를 생산하고 소비하는 체계를 갖추어 에너지 자립과 전력계통 안정에 기여한다', laws: ['분산에너지 활성화 특별법', '분산에너지 활성화 특별법 시행령'] },
+      { name: '대전광역시 디지털 포용 촉진 조례', purpose: '고령자·장애인 등 디지털 취약계층이 디지털 기술을 쉽게 이용하도록 돕고 디지털 격차를 줄인다', laws: ['디지털포용법'] },
+    ],
+  },
+  // 두 번째 기관 — 호 신설(감경 대상 더하기) / 충북에 없는 조례(서울·부산·인천·대전·경기에는 있음)
+  충청북도: {
+    amend: [
+      { query: '자치연수원', name: '충청북도자치연수원 시설사용료 징수 조례', intent: '도내 대학이 교육·행사의 목적으로 직접 사용하는 경우에도 사용료의 100분의 50을 감경할 수 있도록 감경 대상에 추가한다' },
+    ],
+    enact: [
+      { name: '충청북도 노후계획도시 정비 및 지원에 관한 조례', purpose: '노후계획도시의 정비와 지원에 필요한 사항을 정하여 노후계획도시를 체계적으로 정비하고 도민의 주거환경을 개선한다', laws: ['노후계획도시 정비 및 지원에 관한 특별법', '노후계획도시 정비 및 지원에 관한 특별법 시행령'] },
+    ],
+  },
+};
+const examplesOf = (kind) => (EXAMPLES[status?.home?.org] ?? EXAMPLES.대전광역시)[kind];
+const exampleTurn = { amend: 0, enact: 0 };
+// 키 없는 체험에서 예시가 없는 기관이면 대전 예시를 끼워 넣지 않고 길만 알린다(25차 2-4)
+const KEYLESS_ONLY = '키 없이는 대전·충북 예시만 됩니다 — 처음 화면에서 기관을 바꾸세요';
+function nextExample(kind, button) {
+  const list = examplesOf(kind), i = exampleTurn[kind] % list.length;
+  exampleTurn[kind] = i + 1;
+  // 지금 넣은 번호와 다음 동작을 나눠 쓴다 — “다른 예시 (2/2)”가 “지금 2번”으로 읽히던 것(24차 D20)
+  button.textContent = list.length > 1 ? `예시 ${i + 1}/${list.length} 넣음 · 다음 예시 ›` : '예시 넣음 ✓';
+  return list[i];
+}
+// 고치면 칸 아래 빨간 줄을 지운다
+for (const id of ['intent', 'enName', 'enPurpose']) $('#' + id).addEventListener('input', (e) => fieldError(e.target, ''));
+$('#amExample').addEventListener('click', async () => {
+  if (keylessOther()) { fieldError($('#amExample'), KEYLESS_ONLY); return; }
+  const e = nextExample('amend', $('#amExample'));
+  const got = await fetch(`/api/ordinances?q=${encodeURIComponent(e.query)}`).then((r) => r.json()).catch(() => null);
+  const hit = Array.isArray(got) ? got.find((x) => x.name === e.name) : null;
+  if (!hit) { fieldError($('#amExample'), `예시 조례(${e.name})를 찾지 못했습니다${got?.error ? ` — ${got.error}` : ''}`); return; }
+  fieldError($('#amExample'), '');
+  chosen = hit;
+  $('#ordChosen').hidden = false;
+  $('#ordChosen').innerHTML = `${esc(hit.name)} <button type="button" aria-label="선택 취소">×</button>`;
+  $('#ordChosen button').onclick = unchoose;
+  $('#intent').value = e.intent;
+  showOrdinance(hit.mst);
+  setBusy(pollers.size > 0); // 서버 AI 꺼짐: 예시를 넣었으니 시작 단추를 켠다
+});
+$('#enExample').addEventListener('click', () => {
+  if (keylessOther()) { fieldError($('#enExample'), KEYLESS_ONLY); return; }
+  const e = nextExample('enact', $('#enExample'));
+  fieldError($('#enExample'), '');
+  $('#enName').value = e.name;
+  $('#enPurpose').value = e.purpose;
+  setLaws(e.laws);
+});
+
+/* ── 3. 조례 제정 ─────────────────────────────────── */
+// 상위법은 칸마다 하나 — 칸이 모자라면 더한다. 여러 줄을 붙여 넣으면 줄마다 칸으로 나눈다
+const lawInputs = () => $$('#enLaws input');
+function addLawRow(value = '') {
+  const el = document.createElement('input');
+  el.type = 'text'; el.value = value; el.setAttribute('aria-label', `상위법 ${lawInputs().length + 1}`);
+  $('#enLaws').append(el);
+  return el;
+}
+function setLaws(list) {
+  lawInputs().forEach((el, i) => { el.value = list[i] ?? ''; });
+  for (const v of list.slice(lawInputs().length)) addLawRow(v);
+}
+const getLaws = () => lawInputs().map((el) => el.value.trim()).filter(Boolean);
+$('#enLawAdd').addEventListener('click', () => addLawRow().focus());
+$('#enLaws').addEventListener('paste', (e) => {
+  const lines = (e.clipboardData?.getData('text') ?? '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  if (lines.length < 2) return;
+  e.preventDefault();
+  // 첫 줄은 붙여 넣은 칸에, 나머지는 그 뒤의 빈 칸부터 — 이미 적어 둔 칸은 덮지 않고 모자라면 칸을 더한다
+  const all = lawInputs(), at = all.indexOf(e.target);
+  e.target.value = lines[0];
+  const empty = all.slice(at + 1).filter((el) => !el.value.trim());
+  lines.slice(1).forEach((v) => { (empty.shift() ?? addLawRow()).value = v; });
+});
+// 초안 검사 — 같은 ② 화면에서 새로 만들기와 바꿔 보인다(새 작업 칸을 늘리지 않게)
+function enactMode(check) {
+  $('#enMake').hidden = check; $('#enCheck').hidden = !check; $('#enMode').hidden = !check;
+  (check ? $('#ckFile') : $('#enName')).focus();
+}
+$('#enToCheck').addEventListener('click', () => enactMode(true));
+$('#enToMake').addEventListener('click', () => enactMode(false));
+$('#ckFile').addEventListener('change', () => setBusy(pollers.size > 0));
+$('#runInspect').addEventListener('click', () => {
+  const f = $('#ckFile').files[0];
+  if (!f) { fieldError($('#runInspect'), '검사할 조례안 한글 파일(.hwpx·.hwp)을 골라 주세요'); return; }
+  readThenStart($('#runInspect'), async () => [{ path: f.name, data: await toBase64(f) }], (files) => startJob('초안 검사', { type: 'enact', params: { inspect: true }, files }));
+});
+$('#ckExample').addEventListener('click', () => startJob('초안 검사', { type: 'enact', example: true, params: { inspect: true } }));
+// 지금 자치법규 전체에 필수 위임조례 자가진단 — 후보 목록 보고서 (enact/selfcheck-all.js)
+$('#ckAll').addEventListener('click', () => startJob('위임조례 자가진단(조례 전체)', { type: 'enact', params: { selfcheckAll: true } }));
+$('#scRun').addEventListener('click', () => startJob('위임조례 자가진단(조례 전체)', { type: 'enact', params: { selfcheckAll: true } })); // 왼쪽 메뉴 ‘위임조례 자가진단’ 화면
+$('#runEnact').addEventListener('click', () => {
+  const name = $('#enName').value.trim(), purpose = $('#enPurpose').value.trim();
+  if (!name || !purpose) { const el = !name ? $('#enName') : $('#enPurpose'); fieldError(el, !name ? '조례 제명을 적어 주세요' : '제정 목적을 적어 주세요'); el.focus(); return; }
+  const laws = getLaws();
+  const regions = $$('#regions input:checked').map((c) => c.value);
+  startJob(`${name} 제정안`, { type: 'enact', params: { name, purpose, laws, regions, noticeDate: $('#enNotice').value || null, ...(aiOffNoKey() || exampleInput('runEnact') ? { demo: true } : {}) } });
+});
+
+/* ── 설정 ─────────────────────────────────────────── */
+$('#authorForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  // 담당자 정보는 사람마다 — 이 브라우저에만 둔다 (서버의 author.json은 명령줄용으로 그대로)
+  saveMe({ author: Object.fromEntries(new FormData(e.target)), home: me.home ?? status.home.org, authorSaved: true });
+  $('#authorSaved').textContent = '저장했습니다 — 이 브라우저에만, 남에게는 안 보입니다';
+  renderAuthorNote();
+  loadStatus();
+});
+
+/* ── 작업 진행·결과 ───────────────────────────────── */
+// 작업을 시작하는 단추만 끈다 (설정 저장 단추는 작업 중에도 쓸 수 있게). makeFix는 결과 화면에 그때그때 생긴다
+function setBusy(on) {
+  for (const id of START) {
+    const b = $('#' + id);
+    const need = NEEDS[id];
+    const keyOk = !status || !need || (need === 'llm' ? aiOk(id) : !!(status.lawOc || status.lawSnapshot));
+    const ready = id === 'runReview' ? reviewFiles.length > 0 : id === 'runDelegation' ? keyOk && !!$('#dgFile').files[0] : id === 'runInspect' ? keyOk && !!$('#ckFile').files[0] : keyOk;
+    b.disabled = on || !ready;
+  }
+  const mk = $('#makeFix'); if (mk) mk.disabled = on;
+  // 예시로 해 보기도 작업을 시작하는 단추 — 진행 중이면 끈다
+  for (const id of ['rvExample', 'dgExample', 'ckExample']) { const b = $('#' + id); if (b) b.disabled = on; }
+  // 지금 돌고 있는 일의 시작 단추에는 “진행 중…” — 끝나면 원래 글로
+  const busy = busyButtons();
+  for (const id of new Set(Object.values(KIND_BUTTONS).flat())) {
+    const b = $('#' + id); if (!b) continue;
+    if (busy.has(id)) { if (!b.dataset.label) b.dataset.label = b.textContent; b.textContent = '진행 중…'; b.setAttribute('aria-busy', 'true'); b.disabled = true; }
+    else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; b.removeAttribute('aria-busy'); }
+  }
+  updateRunning();
+}
+
+/** 보고서 틀의 주소를 바꾼다 — 브라우저 기록에 칸을 남기지 않게(남기면 ‘뒤로’가 화면이 아니라 보고서 틀만 되돌린다) */
+function setReport(url) {
+  const f = $('#report');
+  try { f.contentWindow.location.replace(new URL(url, location.href).href); } catch { f.src = url; }
+}
+function showRunning(title, kind = null) {
+  const job = $('#job');
+  job.hidden = false; job.className = 'job running';
+  resetProgress(kind);
+  $('#jobNow').textContent = '시작하는 중…';
+  $('#jobTitle').textContent = `${title} — 진행 중`;
+  $('#jobTime').textContent = ''; // 앞 작업의 걸린 시간이 남지 않게
+  $('#jobAi').hidden = true;
+  $('#result').hidden = true; setReport('about:blank');
+}
+
+// 걸린 시간: 저장된 답으로 금방 끝나면 “0초” 대신 “1초 미만”
+const secs = (ms) => { const s = Math.round(ms / 1000); return ms < 1000 ? '1초 미만' : s < 60 ? `${s}초` : `${Math.floor(s / 60)}분${s % 60 ? ` ${s % 60}초` : ''}`; };
+
+/* ── 진행 표시(오래 걸리는 작업) ─────────────────────
+   건강검진·위임조례 자가진단은 서버가 “어느 단계의 몇 번째”인지 알려 준다(작업 상태의 progress — { kind, stage, done, total }).
+   그 값으로만 막대를 채운다: 단계마다 막대의 구간을 정해 두고, 그 안에서는 실제로 끝낸 비율만큼.
+   세지 못하는 단계(목록 받기·보고서 쓰기)에서는 막대가 그 자리에 머문다 — 시간으로 채우는 가짜 진행은 없다.
+   남은 시간은 지금 단계에서 실제로 본 속도로만 어림한다(“이 단계 약 N초”). 다른 작업은 예전처럼 흐르는 막대. */
+const PROGRESS = {
+  checkup: {
+    steps: ['목록 받기', '조문 읽기', '현행 법령과 대조', '판정', '보고서'],
+    // 단계 → [막대 시작 %, 끝 %, 단계 줄의 몇 번째, 지금 하는 일, 세는 단위]
+    stages: {
+      list: [0, 4, 0, '자치법규 목록을 받는 중', '쪽'],
+      orgnames: [4, 13, 1, '행정기구 조례·규칙의 지난 판을 받는 중', '판'],
+      orgdict: [13, 14, 1, '지난 판의 부칙에서 옛 기관 이름을 가려내는 중', '판'],
+      read: [14, 46, 1, '자치법규 조문을 읽고 인용한 법령을 모으는 중', '건'],
+      directives: [46, 50, 1, '훈령·예규를 읽는 중', '건'],
+      laws: [50, 82, 2, '인용한 법령을 현행 법령과 맞대는 중', '종'],
+      judge: [82, 87, 3, '인용이 지금도 맞는지 판정하는 중', '곳'],
+      gaps: [87, 97, 3, '상위법이 조례로 정하라고 한 것이 빠졌는지 보는 중', '종'],
+      report: [97, 100, 4, '보고서를 쓰는 중', ''],
+    },
+    tips: [
+      '인용한 법령의 이름이 바뀌었거나 폐지됐는지 봅니다',
+      '인용한 조·항·호가 삭제되거나 번호가 바뀌었는지 봅니다',
+      '상위법이 조례로 정하라고 했는데 빠진 것(위임 공백)을 찾습니다',
+      '옛 기관 이름과 옛 중앙부처 이름이 조문에 남아 있는지도 봅니다',
+      '훈령·예규에서 나온 것은 숫자를 따로 셉니다',
+      '끝나면 고쳐야 할 곳·확인할 곳을 보고서로 보여 줍니다',
+      '다른 화면을 봐도 검진은 계속됩니다 — 끝나면 알려 드립니다',
+    ],
+  },
+  selfcheck: {
+    steps: ['목록 받기', '조례별 진단', '보고서'],
+    stages: {
+      list: [0, 6, 0, '자치법규 목록을 받는 중', ''],
+      check: [6, 96, 1, '자치법규를 하나씩 자가진단 기준에 맞대는 중', '건'],
+      report: [96, 100, 2, '보고서를 쓰는 중', ''],
+    },
+    tips: [
+      '상위법의 조례 위임 조항을 인용한 자치법규만 골라 봅니다',
+      '필수 위임조례 자가진단 기준의 항목별로 후보를 찾습니다',
+      '규칙으로만 봅니다(AI를 쓰지 않음) — 나온 것은 후보이니 원문으로 확인하세요',
+    ],
+  },
+};
+const TIP_EVERY = 9000; // 안내 한 줄을 바꾸는 간격
+/** 진행 칸을 처음 모양으로 — kind가 있으면 단계 줄을 미리 그려 둔다(첫 응답이 오기 전에도 무엇을 할지 보이게) */
+function resetProgress(kind = null) {
+  const plan = PROGRESS[kind];
+  const bar = $('#jobBar');
+  bar.classList.toggle('det', !!plan);
+  bar.firstElementChild.style.width = plan ? '0%' : '';
+  if (plan) { bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', '진행률'); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); bar.setAttribute('aria-valuenow', '0'); bar.removeAttribute('aria-hidden'); }
+  else { for (const a of ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow']) bar.removeAttribute(a); bar.setAttribute('aria-hidden', 'true'); }
+  const steps = $('#jobSteps');
+  steps.hidden = !plan;
+  steps.innerHTML = plan ? plan.steps.map((s, i) => `<li class="${i ? '' : 'now'}"${i ? '' : ' aria-current="step"'}><i aria-hidden="true"></i>${esc(s)}</li>`).join('') : '';
+  $('#jobCount').textContent = ''; $('#jobPct').textContent = plan ? '0%' : '';
+  const tip = $('#jobTip'); tip.hidden = !plan; tip.textContent = plan ? plan.tips[0] : ''; tip.dataset.i = '0';
+}
+/** 남은 시간 어림 — 10초 아래는 말하지 않는다(금방 끝남), 1분 아래는 10초 단위, 그 위는 분 단위 */
+const etaText = (ms) => (ms < 10000 ? '' : ms < 55000 ? `이 단계 약 ${Math.ceil(ms / 10000) * 10}초 남음` : `이 단계 약 ${Math.round(ms / 60000) || 1}분 남음`);
+/**
+ * 서버가 알려 준 진행으로 단계 줄·막대·한 줄을 그린다. p는 이 작업의 폴링 상태(막대가 뒤로 가지 않게 지난 값을 기억)
+ * @returns 그렸으면 true — 진행 정보가 없는 작업이면 false(부르는 쪽이 진행 문구 한 줄만 쓴다)
+ */
+function drawProgress(j, p) {
+  const g = j.progress, plan = PROGRESS[g?.kind], st = plan?.stages[g?.stage];
+  if (!st) return false;
+  const [from, to, step, label, unit] = st;
+  if (!$('#jobBar').classList.contains('det') || $('#jobSteps').children.length !== plan.steps.length) resetProgress(g.kind);
+  // 한 단계가 여러 묶음이면(part: [몇 번째, 묶음 수]) 묶음까지 넣어 그 단계의 몇 할인지
+  const one = g.total > 0 ? Math.min(1, g.done / g.total) : 0;
+  const frac = g.part?.[1] > 0 ? Math.min(1, (g.part[0] + one) / g.part[1]) : one;
+  p.pct = Math.max(p.pct ?? 0, from + (to - from) * frac); // 뒤로 가지 않는다
+  const pct = Math.floor(p.pct);
+  const bar = $('#jobBar');
+  bar.firstElementChild.style.width = `${p.pct.toFixed(1)}%`;
+  bar.setAttribute('aria-valuenow', String(pct));
+  $('#jobPct').textContent = `${pct}%`;
+  [...$('#jobSteps').children].forEach((li, i) => {
+    const cls = i < step ? 'done' : i === step ? 'now' : '';
+    if (li.className !== cls) li.className = cls;
+    if (i === step) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+  });
+  // 지금 하는 일 — 단계가 바뀔 때만 글이 바뀐다(화면 읽기 프로그램이 1초마다 읽지 않게, 숫자는 옆 칸에 따로)
+  if ($('#jobNow').textContent !== label) $('#jobNow').textContent = label;
+  // 이 단계에서 방금(지난 20초 안) 실제로 본 속도로만 남은 시간을 어림한다 — 5초 넘게 지켜본 뒤부터, 멈춰 있으면 말하지 않는다
+  const now = Date.now();
+  if (p.eta?.stage !== g.stage) p.eta = { stage: g.stage, seen: [] };
+  p.eta.seen.push([now, frac]);
+  while (p.eta.seen.length > 2 && now - p.eta.seen[0][0] > 20000) p.eta.seen.shift();
+  const [t0, f0] = p.eta.seen[0];
+  const eta = frac < 1 && now - t0 >= 5000 && frac > f0 ? etaText((1 - frac) * ((now - t0) / (frac - f0))) : '';
+  const count = g.total > 0 && unit ? `${g.total.toLocaleString()}${unit} 중 ${Math.min(g.done, g.total).toLocaleString()}${unit}` : '';
+  $('#jobCount').textContent = [count, eta].filter(Boolean).join(' · ');
+  // 안내 한 줄 — 걸린 시간으로 차례를 정해 천천히 바꾼다
+  const tip = $('#jobTip'), i = Math.floor(j.elapsed / TIP_EVERY) % plan.tips.length;
+  if (tip.dataset.i !== String(i) || !tip.textContent) { tip.dataset.i = String(i); tip.textContent = plan.tips[i]; tip.classList.remove('in'); void tip.offsetWidth; tip.classList.add('in'); }
+  tip.hidden = false;
+  return true;
+}
+/** 작업 중에 나온 알림(⚠·※·✗ 줄) — 결과 요약이 이미 보여 주는 것은 빼고 결과 아래에 적는다(예전 ‘진행 기록’에만 있던 것) */
+function drawNotes(j) {
+  const r = j.result ?? {};
+  const shown = [...(r.warnings ?? []), ...(r.bills ?? []).flatMap((b) => b.fail ?? []), ...(r.rejected ?? [])].map(String);
+  const notes = [...new Set((j.log ?? []).map((l) => String(l.m ?? '').trim()).filter((m) => /^[⚠※✗]/.test(m)))]
+    .map((m) => m.replace(/^[⚠※✗]\s*/, '')).filter((m) => !shown.some((s) => s && (m.includes(s) || s.includes(m))));
+  const box = $('#jobNotes');
+  box.hidden = !notes.length;
+  box.innerHTML = notes.map((m) => `<li>${esc(niceLog(m))}</li>`).join('');
+}
+
+// 작업을 시작한(또는 연) 화면 — 끝났을 때 사용자가 그 화면에 그대로 있으면 결과 요약으로 초점을 옮긴다
+let jobFrom = null;
+function focusResult(j) {
+  if (current !== jobFrom || $('#job').hidden) return;
+  const el = j.status === 'error' ? $('#jobNow') : $('#resultSummary');
+  el.setAttribute('tabindex', '-1');
+  el.focus({ preventScroll: false });
+}
+let starting = false;
+async function startJob(title, body) {
+  if (starting || pollers.size) return; // 이미 돌고 있는 작업이 있으면 다시 시작하지 않는다(단추가 꺼지기 전에 두 번 눌린 경우)
+  starting = true;
+  viewing = null;
+  jobFrom = current;
+  showRunning(title, body.type === 'checkup' ? 'checkup' : body.params?.selfcheckAll ? 'selfcheck' : null);
+  setBusy(true);
+  $('#job').scrollIntoView({ behavior: smooth(), block: 'start' });
+  // 서버가 요청을 끊으면(60MB 초과 등) 응답이 없다 — 진행 중에 멈추지 않고 실패로 보여 준다
+  const res = await fetch('/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    .then((r) => r.json()).catch((e) => ({ error: `보내지 못했습니다 — 서버가 꺼졌거나 파일이 60MB를 넘습니다 (${e.message})` }));
+  starting = false;
+  if (res.error) { setBusy(pollers.size > 0); finish({ status: 'error', error: res.error, log: [] }, title); focusResult({ status: 'error' }); return; }
+  viewing = res.id;
+  if (jobFrom && WORK_PANELS.includes(jobFrom)) rememberWork({ jobs: { ...(work.jobs ?? {}), [jobFrom]: res.id } });
+  poll(res.id, title, 0, body.type);
+}
+
+/** 작업 하나를 1초마다 확인 — 보고 있는 작업이면 화면에 진행을 그리고, 다른 화면에 있으면 끝났을 때 알림만 */
+function poll(id, title, shown, type) {
+  if (pollers.has(id)) { pollers.get(id).shown = shown; return; }
+  const p = { shown, misses: 0, type, title, pct: 0, eta: null };
+  pollers.set(id, p);
+  setBusy(true);
+  // 앞 요청이 끝난 뒤 1초 뒤에 다음 — 검진 중 서버가 몇 초씩 늦어도 요청이 겹치지 않게, 멈춘 뒤 온 응답은 버린다 (24차 K7)
+  const stop = () => { p.stopped = true; clearTimeout(p.timer); pollers.delete(id); setBusy(pollers.size > 0); };
+  const next = () => { if (!p.stopped) p.timer = setTimeout(tick, 1000); };
+  const tick = async () => {
+    let j;
+    try { j = await fetch(`/api/jobs/${id}`).then((r) => r.json()); p.misses = 0; } catch (e) {
+      if (p.stopped) return;
+      // 잠깐 끊긴 것은 기다리고, 10초 넘게 응답이 없으면 실패로
+      if (++p.misses >= 10) { stop(); if (viewing === id) finish({ status: 'error', error: `서버 응답 없음 — 서버 창이 켜져 있는지 보세요 (${e.message})`, log: [] }, title); return; }
+      return next();
+    }
+    if (p.stopped) return;
+    if (!j.status) { // 지워진 작업, 또는 우리 기관을 바꿔 다른 기관 작업이 됨
+      stop();
+      if (viewing === id && !$('#job').hidden) finish({ status: 'error', error: '이 작업을 볼 수 없습니다 — 지워졌거나 다른 기관의 작업입니다. 원래 기관으로 바꾸면 작업 기록에서 다시 봅니다.', log: [] }, title);
+      return;
+    }
+    const here = viewing === id && !$('#job').hidden;
+    if (here) {
+      // 단계·막대(건강검진·자가진단) — 진행 정보가 없는 작업은 지금 하는 일 한 줄만
+      if (j.status === 'running' && !drawProgress(j, p) && j.log.length) $('#jobNow').textContent = niceLog(j.log.at(-1).m.trim());
+      $('#jobTime').textContent = secs(j.elapsed);
+    }
+    p.shown = j.log.length;
+    if (j.status === 'running') return next();
+    stop();
+    if (j.type === 'checkup') loadStats();
+    if (here) { finish(j, title); focusResult(j); } else { notifyDone(j); loadHistory(); }
+  };
+  next();
+}
+
+/** 다른 화면에 있을 때 끝난 작업 — 아래에 작은 알림, 누르면 결과로 */
+function notifyDone(j) {
+  let t = $('#toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  t.innerHTML = `<span>${esc(j.title ?? '작업')} — ${j.status === 'done' ? '끝났습니다' : '실패했습니다'}</span><button type="button" class="go">결과 보기</button><button type="button" class="x" aria-label="닫기">×</button>`;
+  t.hidden = false;
+  t.querySelector('.go').onclick = () => { t.hidden = true; openJob(j.id); };
+  t.querySelector('.x').onclick = () => { t.hidden = true; };
+}
+
+/** 기록의 작업 하나를 연다 — 결과만 보이는 화면으로. 진행 중이면 폴링을 다시 붙인다 */
+async function openJob(id, fromHistory = false) {
+  const j = await fetch(`/api/jobs/${id}`).then((r) => r.json()).catch(() => null);
+  if (!j?.status) { alert('작업을 불러오지 못했습니다'); return; }
+  viewing = id; resultId = id;
+  openPanel('result', fromHistory); // 할 일 카드·기록 목록은 감추고 결과만 (‘처음으로’로 돌아감)
+  showJob(j);
+}
+/** 작업 하나를 아래 결과 칸에 그린다 (진행 중이면 폴링을 다시 붙임) */
+/**
+ * 의견·해제(/opinions.html) — 총괄이 ‘검토 완료(해당 없음)’로 옮긴 곳은 검진 결과 숫자 칸에서 빼고(원 판정은 보고서 아래 묶음에 그대로),
+ * 의견 검토·기록 화면으로 가는 줄을 단다. 받은 값은 숫자와 기관 이름뿐이다
+ */
+async function opinionLine(sum, jobId) {
+  const o = await fetch(`/api/opinions/summary?job=${encodeURIComponent(jobId)}`).then((r) => r.json()).catch(() => null);
+  if (!o || o.error || !sum.isConnected || viewing !== jobId || sum.querySelector('.op-line')) return;
+  const m = o.minus ?? {};
+  const cut = (b, n) => { if (b?.firstChild && n > 0) b.firstChild.nodeValue = Math.max(0, (parseInt(b.firstChild.nodeValue, 10) || 0) - n); };
+  const stats = sum.querySelectorAll('.tiles-row .stat b');
+  cut(stats[0], m.high ?? 0); cut(stats[1], m.medium ?? 0); cut(stats[2], (m.must ?? 0) + (m.alias ?? 0) + (m.ask ?? 0) + (m.other ?? 0) + (m.rest ?? 0));
+  const p = document.createElement('p');
+  p.className = 'sub-line op-line'; p.style.fontSize = '13px';
+  p.innerHTML = `의견·해제: ${o.done ? `검토 완료(해당 없음) <b>${Number(o.done)}</b>곳은 위 숫자에서 뺐습니다 <small>(보고서 아래 묶음에 사유와 함께 그대로 있음)</small> · ` : ''}${o.pending ? `검토를 기다리는 의견 <b>${Number(o.pending)}</b>건 · ` : ''}<a href="/opinions.html?org=${encodeURIComponent(o.org ?? '')}#review" target="_blank" rel="noopener">의견 검토·기록 열기</a>`;
+  const next = sum.querySelector('.next');
+  if (next) sum.insertBefore(p, next); else sum.append(p);
+}
+
+function showJob(j) {
+  const id = j.id;
+  const job = $('#job');
+  job.hidden = false;
+  $('#jobTime').textContent = `${when(j.started)} · ${secs(j.elapsed)}`;
+  if (j.status === 'running') {
+    job.className = 'job running';
+    $('#jobTitle').textContent = `${j.title} — 진행 중`;
+    resetProgress(j.progress?.kind);
+    if (!drawProgress(j, {})) $('#jobNow').textContent = niceLog(j.log.at(-1)?.m.trim() ?? '');
+    $('#result').hidden = true; setReport('about:blank');
+    jobFrom = current;
+    poll(id, j.title, j.log.length, j.type);
+  } else finish(j, j.title);
+  updateRunning();
+}
+
+const AI_USED = { mine: 'AI: 내 키', server: 'AI: 서버', saved: 'AI: 저장된 답(예시)' };
+function finish(j, title) {
+  const job = $('#job');
+  // 이 작업이 AI를 무엇으로 썼나 (키 글자는 어디에도 없다 — 내 키·서버·저장된 답만)
+  $('#jobAi').hidden = !AI_USED[j.ai];
+  $('#jobAi').textContent = AI_USED[j.ai] ?? '';
+  if (j.status === 'error') {
+    job.className = 'job error';
+    $('#jobNow').textContent = j.error ?? '';
+    $('#jobTitle').textContent = `${title} — 실패`;
+    return;
+  }
+  job.className = 'job done';
+  $('#jobNow').textContent = '';
+  drawNotes(j);
+  // 서버가 정한 제목(조례 이름·법안 이름이 든 것) — 작업 기록에서 다시 열 때와 같은 제목(24차 D35)
+  $('#jobTitle').textContent = `${j.title ?? title} — 완료`;
+  const r = j.result ?? {};
+  const sum = $('#resultSummary');
+  if (j.type === 'review') {
+    // 법안 수와 의견 수를 다른 말로 — “회신 필요 1건” 바로 밑 “회신 필요 5건”이 함께 나오던 것(24차 D31)
+    const bills = r.bills ?? [];
+    const opinions = (b) => +(String(b.verdict).match(/^회신 필요 (\d+)건$/)?.[1] ?? 0);
+    const reply = bills.filter((b) => b.verdict.startsWith('회신'));
+    const total = bills.reduce((n, b) => n + opinions(b), 0);
+    sum.className = `result-summary${reply.length ? ' warn' : ' none'}`;
+    // 영향 조회·의견 초안이 실패한 법안은 ‘의견 없음’으로 읽히지 않게 빨간 줄로(30차)
+    const failed = bills.filter((b) => b.fail?.length);
+    sum.innerHTML = `${failed.length ? `<p class="alert"><b><i aria-hidden="true">!</i> 일부 단계 실패</b>${failed.flatMap((b) => b.fail).map((f, i) => `${i ? '<br>' : ''}${esc(f)}`).join('')}</p>` : ''}법안 ${bills.length}건 검토 — 회신할 법안 ${reply.length}건${total ? ` · 회신 의견 ${total}건` : ''}<ul>${bills.map((b) => `<li>${esc(b.title)} · <b>${opinions(b) ? `회신 — 의견 ${opinions(b)}건` : esc(b.verdict)}</b>${b.ordinances ? ` · 인용 조례 ${b.ordinances}건` : ''}</li>`).join('')}</ul>`;
+  } else if (j.type === 'checkup') {
+    const c = r.checkup ?? {};
+    // 숫자 칸 셋 + 다음 할 일 단추 (자세한 건 아래 보고서)
+    sum.className = 'result-summary hero';
+    sum.innerHTML = `${heroTiles([
+      { label: '고쳐야 할 곳', value: c.high, unit: '곳', tone: 'red' },
+      { label: '확인할 곳', value: c.medium, unit: '곳', tone: c.medium ? 'orange' : '' },
+      // 큰 숫자는 보고서 칩과 같게 조건부를 빼고(의무+확인할 것+참고), 조건부는 따로 적는다
+      // 이름표는 짧게, 나눈 숫자는 칸 아래 작은 글씨로 — 카드 높이가 어긋나던 것(24차 D24)
+      { label: '위임 공백', value: gapSeen(c), unit: '건', tone: 'blue', note: `의무 ${c.gapsMust ?? 0} · 확인할 것 ${c.gapsAsk ?? 0}${c.gapsOtherName ? `(다른 이름 후보 ${c.gapsOtherName})` : ''} · 참고 ${c.gapsRest ?? 0}${gapOpt(c) ? ` · 나중에 ${gapOpt(c)}건 따로` : ''}` },
+    ])}
+      <p class="sub-line">자치법규 ${Number(c.ordinances ?? 0).toLocaleString()}건 살펴봄 <small>(인용 법령·자치법규 ${Number(c.laws ?? 0).toLocaleString()}종)</small> · <span class="chip orange"><i aria-hidden="true">!</i> 주황 = 담당자 판단</span></p>
+      ${c.terms || c.selfRefs || c.directives ? `<p class="sub-line" style="font-size:13px">따로 본 것: ${[c.terms ? `용어·충돌 ${c.terms}곳(바뀐 용어·약칭·조례↔규칙 숫자·위원회 중복·옛 중앙부처 이름)` : '', c.directives ? (c.directives.error ? '훈령·예규 읽지 못함' : `훈령·예규 ${c.directives.count}건 중 손볼 곳 ${c.directives.places}곳`) : '', c.selfRefs ? `조례 안 인용 ${c.selfRefs}곳(참고)` : ''].filter(Boolean).join(' · ')} — 보고서 맨 아래</p>` : ''}
+      ${c.partial || c.truncated ? callout(['법제처 자치법규 자료가 덜 들어왔을 수 있습니다 — 보고서 위쪽 안내를 보세요.'], '자료 안내') : ''}
+      ${(c.fixable ?? (c.renamed || c.notFound)) ? `<div class="next"><button class="primary" id="makeFix">정비안 만들기</button><span class="hint">문구만 고치면 되는 ${c.fixable ? `최대 ${c.fixable}곳` : '곳'} → 한글 개정안 <small>바뀐 법령 이름·약칭·오기${c.fixable ? ' · 조문에 글자로 없는 곳은 사람 몫' : ''}</small></span></div>` : ''}`;
+    setBusy(pollers.size > 0); // 진행 중인 작업이 있으면 새 단추도 꺼 둔다
+    $('#makeFix')?.addEventListener('click', () => startJob('조례 정비안', { type: 'fix', params: { from: j.id } }));
+    opinionLine(sum, j.id);
+  } else if (j.type === 'fix') {
+    const x = r.fix ?? {};
+    sum.className = 'result-summary hero';
+    const bulk = x.bulk ?? [];
+    const review = bulk.reduce((n, b) => n + (b.review ?? 0), 0);
+    sum.innerHTML = `${heroTiles([
+      ...(bulk.length ? [{ label: '일괄개정안', value: bulk.length, unit: '개', tone: 'blue' }] : []),
+      { label: '자치법규별 정비안', value: x.packages ?? 0, unit: '건' },
+      { label: '확인할 곳', note: bulk.length && x.councilReview ? `일괄개정안 · 의회 소관 따로 ${x.councilReview}곳` : '', value: bulk.length ? review : x.review ?? 0, unit: bulk.length ? '곳' : '건', tone: (bulk.length ? review : x.review) || x.councilReview ? 'orange' : '' },
+      { label: '사람이 고칠 인용', value: x.manual ?? 0, unit: '곳' }, // 보고서와 같은 이름(24차 D35)
+      ...(x.failed ? [{ label: '만들지 못한 것', value: x.failed, unit: '건', tone: 'red' }] : []),
+    ])}
+      <p class="sub-line">${bulk.length ? `${bulk.map((b) => `${b.kind} ${b.count}건`).join(' · ')}을 한 번에 올리는 일괄개정안입니다. ` : ''}${x.council ? `의회 소관 ${x.council}건은 단체장 일괄개정안에서 빼고 따로 정비합니다(보고서 “의회 소관이라 따로 정비”). ` : ''}${(bulk.length ? review : x.review) ? '확인이 필요한 줄은 한글 파일에서도 노란색·빨간 글씨로 표시했습니다.' : '모두 법제처 자료로 확인한 정비입니다.'}</p>
+      <p class="sub-line"><button type="button" class="link" id="backToCheckup">‹ 건강검진 결과로 돌아가기</button></p>`;
+    // 정비안을 만든 건강검진으로 — 예전 결과(from 없음)는 이 정비안보다 먼저 끝난 가장 최근 건강검진
+    $('#backToCheckup')?.addEventListener('click', async () => {
+      let from = r.from;
+      if (!from) {
+        const list = await fetch('/api/jobs').then((res) => res.json()).catch(() => []);
+        const jobs = Array.isArray(list) ? list : list.jobs ?? [];
+        from = jobs.filter((k) => k.type === 'checkup' && k.status === 'done' && (k.started ?? 0) < (j.started ?? Infinity)).sort((a, b) => (b.started ?? 0) - (a.started ?? 0))[0]?.id;
+      }
+      if (from) openJob(from); else alert('정비안을 만든 건강검진 결과를 찾지 못했습니다. 작업 기록에서 여세요.');
+    });
+  } else if (j.type === 'delegation') {
+    const items = r.delegation ?? [];
+    // 분류 이름·셈은 보고서와 같게(24차 D25): 제정 필요(필수) / 제정·개정 검토(제정 검토+관련 조례) / 확인 / 해당 없음
+    const n = (...v) => items.filter((x) => v.some((p) => x.verdict.startsWith(p))).length;
+    const must = n('제정 필요');
+    sum.className = `result-summary${must || n('제정 검토', '관련 조례') ? ' warn' : ''}`;
+    sum.innerHTML = `${r.failed ? `<p class="alert"><b><i aria-hidden="true">!</i> 법제처 조회 ${r.failed}건 실패</b>그 항목의 판정은 확인 필요 — 보고서의 ⚠ 표시</p>` : ''}${items.length}건 — 제정 필요(필수) ${must}건 · 제정·개정 검토 ${n('제정 검토', '관련 조례')}건 · 확인 ${n('반영', '해당 조례 없음')}건 · 해당 없음 ${n('해당 없음')}건`;
+  } else {
+    // 확인할 것이 있으면 주황(완료 초록으로 묻히지 않게 — 24차 D18), 개정 요약은 한 줄(보고서 ‘요약’과 같은 글을 두 번 보이지 않게 — D46)
+    const checks = r.checks ?? [];
+    const warn = !!(r.warnings?.length || r.existing || checks.length);
+    sum.className = `result-summary${r.noChange ? ' none' : warn ? ' warn' : ''}`;
+    const line = j.type === 'amend' ? firstSentence(r.summary) : r.summary;
+    sum.innerHTML = `${r.warnings?.length ? callout(r.warnings, '결재 전 확인 — 이대로 올리지 마세요') : ''}${r.noChange ? '고칠 조문이 없습니다 — ' : ''}${esc(line ?? '')}${r.existing ? `<ul><li>${esc(status.home.org)}에 ${r.existingSame ? '같은 이름의' : '비슷한'} 조례가 이미 있습니다: ${esc(r.existing.join(', '))}${r.existingSame ? ' — 새로 제정할 것이 아니라 개정·전부개정 대상입니다' : ''}</li></ul>` : ''}${checks.length ? `<ul class="checks">${checks.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.related ? `<ul><li>함께 고칠 곳 ${Number(r.related)}건 — 아래 보고서</li></ul>` : ''}${r.rejected?.length ? `<ul>${r.rejected.map((x) => `<li>거부된 지시: ${esc(x)}</li>`).join('')}</ul>` : ''}`;
+  }
+  renderDelegation(j.type === 'delegation' ? r.delegation ?? [] : null);
+  $('#procedure').hidden = !r.procedure?.length;
+  $('#procedure').innerHTML = r.procedure?.length ? `<b>이후 절차</b><ol>${r.procedure.map((s) => `<li class="${esc(s.need)}">${esc(s.title)}${s.need === 'must' ? '' : ` <small>${s.need === 'check' ? '해당 여부 확인' : '참고'}</small>`}</li>`).join('')}</ol><small>근거·산출물은 아래 보고서 “절차 안내”</small>` : '';
+  // 정비안은 파일이 많다 — 위에는 일괄개정안만, 자치법규별 파일은 보고서에서
+  const files = j.type === 'fix' ? (r.files ?? []).filter((f) => /일괄개정/.test(f.name)) : (r.files ?? []);
+  // 단추에는 짧은 이름(제목에 이미 조례 이름이 있으니 “개정안·입법예고문”만), 전체 이름은 title로. 내려받는 파일 이름은 그대로
+  // 한글 파일은 결과의 핵심이라 제목을 달고 눈에 띄는 단추로 (보기용 파일은 옆에 작게)
+  const hwp = files.filter((f) => f.kind === 'hwpx'), other = files.filter((f) => f.kind !== 'hwpx');
+  const hwpBtn = (f) => `<a class="dl-hwp" href="${esc(f.url)}" download title="${esc(f.name)}"><span class="dl-icon" aria-hidden="true">↓</span><span class="dl-name">${esc(fileLabel(j.type, f.name))}<small>한글(.hwpx)</small></span></a>`;
+  // 정비안 일괄개정안은 조례(안·예고문) / 규칙(안·예고문) 두 줄로 — 3+1로 줄바뀜하던 것(24차 D35)
+  const kindOf = (f) => (/\d+개_규칙_/.test(f.name) ? '규칙' : '조례');
+  const hwpHtml = j.type === 'fix' ? ['조례', '규칙'].map((k) => hwp.filter((f) => kindOf(f) === k)).filter((g) => g.length).map((g) => `<div class="dl-group">${g.map(hwpBtn).join('')}</div>`).join('') : hwp.map(hwpBtn).join('');
+  $('#downloads').innerHTML = (hwp.length ? `<p class="dl-title">한글 파일 내려받기 <span class="muted">— 내려받아 한글에서 열어 고쳐 쓰세요</span></p>` : '')
+    + hwpHtml
+    + other.map((f) => `<a href="${esc(f.url)}" target="_blank" title="${esc(f.name)}"><span class="ext">보기</span>${esc(fileLabel(j.type, f.name))}</a>`).join('');
+  if (r.report) { setReport(r.report); $('#reportOpen').href = r.report; }
+  $('.report-bar').hidden = !r.report; $('#report').hidden = !r.report;
+  $('#result').hidden = false;
+  loadHistory();
+}
+
+/** 내려받기 단추 이름 — 한 건짜리 작업(개정·제정·정비안)은 종류만, 여러 의안이 섞이는 의견조회는 전체 이름 */
+function fileLabel(type, name) {
+  const base = name.replace(/\.[a-z]+$/i, '').replace(/_/g, ' ');
+  // 검토의견서: 파일 이름(“[검토의견] … 대전광역시 ○○과”) 대신 종류 + 법안 이름 — 담당자 자리표시가 단추에 찍히지 않게(24차 D10)
+  if (type === 'review' && /^\[검토의견\]/.test(base)) {
+    const law = base.replace(/^\[검토의견\]\s*/, '').split(` ${status?.home?.org ?? '\u0000'}`)[0].trim();
+    return `검토의견서 · ${law}`;
+  }
+  if (!['amend', 'enact', 'fix'].includes(type)) return base;
+  const notice = /입법예고$/.test(base);
+  const bulk = base.match(/(\d+)개 (조례|규칙) 일괄개정(?:조례|규칙)안/);
+  if (bulk) return notice ? `입법예고문 (${bulk[2]})` : `일괄개정${bulk[2]}안 · ${bulk[2]} ${bulk[1]}개${/검토필요$/.test(base) ? ' (확인할 것)' : ''}`;
+  if (notice) return '입법예고문';
+  if (/검토필요$/.test(base)) return '개정안 (확인할 것)';
+  if (/일부개정(조례|규칙)안$/.test(base)) return '개정안';
+  if (type === 'enact' && /(조례|규칙)안$/.test(base)) return '제정안';
+  return base;
+}
+
+/* ── 기록: 지난 작업 다시 보기 ──────────────────────── */
+const TYPE_LABEL = { review: '의견조회', amend: '개정', enact: '제정', delegation: '위임사항', checkup: '건강검진', fix: '정비안', selfcheck: '자가진단', inspect: '초안 검사' };
+// 자가진단(조례 전체)·초안 검사는 서버에서 제정(enact) 작업으로 돌지만 기록에는 제 이름으로 (서버가 붙이는 제목 꼴로 가린다)
+const kindOf = (j) => (j.type !== 'enact' ? j.type : /위임조례 자가진단/.test(j.title ?? '') ? 'selfcheck' : /초안 검사/.test(j.title ?? '') ? 'inspect' : 'enact');
+const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}. ${d.getDate()}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+async function loadHistory() {
+  loadChanges(); // 검진이 끝났거나 기관을 바꿨으면 ‘바뀐 것’도 다시
+  const list = await fetch('/api/jobs').then((r) => r.json()).catch(() => []);
+  const q = $('#histQ').value.trim();
+  const type = $('#histType').value;
+  const rows = list.filter((j) => (!type || kindOf(j) === type) && (!q || (j.title ?? '').includes(q)));
+  $('#histCount').textContent = `${rows.length}건`;
+  // 알림판의 “최근 작업” — 최근 여섯 건을 표로 (나머지는 ‘모두 보기’ = 작업 기록). 없으면 빈 줄 안내
+  const recent = list.slice(0, 6);
+  $('#hbRcCount').textContent = list.length ? `전체 ${list.length}건` : '';
+  $('#recentAll').hidden = !list.length;
+  showLastCheckup(list);
+  const ST = { done: ['ok', '완료'], running: ['run', '진행 중'], error: ['fix', '실패'] };
+  $('#recentList').innerHTML = recent.length ? recent.map((j) => `<tr><td class="c"><span class="kind ${esc(j.type)}">${esc(TYPE_LABEL[kindOf(j)] ?? j.type)}</span></td><td><button type="button" class="recent-item" data-id="${esc(j.id)}"><span class="r-title">${esc(j.title ?? j.id)}</span></button></td><td class="c r-when">${esc(when(j.started))}</td><td class="c"><span class="st ${(ST[j.status] ?? ST.error)[0]}">${(ST[j.status] ?? ST.error)[1]}</span></td></tr>`).join('')
+    : '<tr><td colspan="4" class="empty">아직 작업 기록이 없습니다. 업무를 시작하면 여기에 쌓입니다.</td></tr>';
+  $('#history').innerHTML = rows.length ? rows.map((j) => `<li>
+      <button type="button" class="hist-open" data-id="${esc(j.id)}"><span class="kind ${esc(j.type)}">${esc(TYPE_LABEL[kindOf(j)] ?? j.type)}</span><span class="h-title">${esc(j.title ?? j.id)}</span>
+      <span class="h-meta">${esc(when(j.started))} · ${j.status === 'done' ? (j.files ? `파일 ${j.files}개` : '보고서') : j.status === 'running' ? '진행 중' : '실패'}${AI_USED[j.ai] ? ` · ${AI_USED[j.ai]}` : ''}</span></button>
+      <button type="button" class="hist-del" data-id="${esc(j.id)}" aria-label="지우기" title="기록과 결과 파일 지우기">×</button></li>`).join('')
+    : '<li class="muted empty">아직 기록이 없습니다. 작업을 하면 여기에 쌓입니다.</li>';
+}
+$('#history').addEventListener('click', async (e) => {
+  const open = e.target.closest('.hist-open'), del = e.target.closest('.hist-del');
+  if (del) {
+    if (!confirm('이 작업의 기록과 결과 파일(한글·보고서)을 지울까요?')) return;
+    const r = await fetch(`/api/jobs/${del.dataset.id}`, { method: 'DELETE' }).then((x) => x.json());
+    if (r.error) alert(r.error);
+    loadHistory();
+    return;
+  }
+  if (!open) return;
+  openJob(open.dataset.id);
+});
+// 줄 어디를 눌러도 열린다(줄 전체에 올림 표시가 있으니) — 키보드는 제목 단추로
+$('#recentList').addEventListener('click', (e) => { const b = e.target.closest('.recent-item') ?? e.target.closest('tr')?.querySelector('.recent-item'); if (b) openJob(b.dataset.id); });
+// ‘모두 보기’ — 위 시계 단추(작업 기록)와 같은 곳
+$('#recentAll').addEventListener('click', () => { document.querySelector('.tab[data-tab="history"]')?.click(); window.scrollTo(0, 0); });
+$('#histQ').addEventListener('input', loadHistory);
+$('#histType').addEventListener('change', loadHistory);
+$$('.tab[data-tab=history]').forEach((t) => t.addEventListener('click', loadHistory));
+
+// 기관을 안 뒤에 기록을 읽는다(처음 화면의 지난 검진 숫자는 우리 기관 것만). 새로고침해도 진행 중인 작업을 놓치지 않게 — 끝나면 알림
+/* ── 전국 현황 ─────────────────────────────────────── */
+// 건강검진한 지자체(기관마다 최근 검진 하나)를 모은 숫자 — 서버가 저장된 결과로 셈 (/api/stats)
+let stats = null, stPick = null, stAll = false; // stAll: 막대를 모두 보일지 (많으면 위 20곳만)
+const METRIC = {
+  per100: { label: '자치법규 100건당 고쳐야 할 곳', unit: '곳', fmt: (v) => v.toFixed(1) },
+  high: { label: '고쳐야 할 곳 수', unit: '곳', fmt: String },
+  medium: { label: '확인할 곳 수', unit: '곳', fmt: String },
+  gapsMust: { label: '의무 위임 공백 후보 수', unit: '건', fmt: String },
+  gapsAsk: { label: '위임 공백 중 확인할 것(우리 지역 해당·다른 조례에 맡김·다른 이름 후보) 수', unit: '건', fmt: String },
+};
+const shortOrg = (o) => o.replace(/^(서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|전남광주통합특별시|경상북도|경상남도|제주특별자치도) (?=\S)/, '');
+const isHome = (org) => status?.home?.org === org;
+/** 막대 한 줄: 이름 · 막대(최댓값 기준 길이) · 값. 우리 기관은 진한 색 + “우리 기관” */
+const barRow = ({ name, sub = '', value, max, label, title = '', mine = false, attrs = '', more = null, button = false, tone = '', pill = '' }) => `<li class="bar-row${mine ? ' mine' : ''}${tone ? ` ${tone}` : ''}"${title ? ` title="${esc(title)}"` : ''} ${attrs}>
+  <span class="bar-name">${button ? `<button type="button" class="bar-btn" aria-label="${esc(`${name}${mine ? ' (우리 기관)' : ''}${pill ? ` (${pill})` : ''} ${label}`)}">` : ''}${esc(name)}${mine ? ' <em>우리 기관</em>' : ''}${pill ? ` <em class="pill">${esc(pill)}</em>` : ''}${sub ? `<small>${esc(sub)}</small>` : ''}${button ? '</button>' : ''}${more ? `<details class="bar-more"><summary>지자체 ${more.length}곳 보기</summary>${esc(more.join(', '))}</details>` : ''}</span>
+  <span class="bar-track"><span class="bar-fill" style="width:${max ? Math.max(2, (value / max) * 100) : 0}%"></span></span>
+  <span class="bar-val">${esc(label)}</span></li>`;
+
+async function loadStats() {
+  stats = await fetch('/api/stats').then((r) => r.json()).catch(() => null);
+  const t = stats?.total;
+  // 알림판 ‘전국 현황’ 칸 — 검진한 지자체 수·100건당 평균·우리 기관 값과 순위(자료 부족 곳은 순위에서 뺌)
+  $('#statsStat').hidden = !t?.orgs;
+  $('#hbStEmpty').hidden = !!t?.orgs;
+  $('#hbStRank').hidden = true;
+  if (t?.orgs) {
+    const mine = stats.orgs.find((o) => isHome(o.org));
+    const ranked = stats.orgs.filter((o) => !o.partial);
+    $('#statsStat').innerHTML = `<div><span>검진한 지자체</span><b>${t.orgs.toLocaleString()}</b><small>곳</small></div><div><span>100건당 평균</span><b>${t.per100.toFixed(1)}</b><small>곳</small></div><div><span>우리 기관 100건당</span>${mine ? `<b>${mine.per100.toFixed(1)}</b><small>곳</small>` : '<b class="none">—</b>'}</div>`;
+    $('#hbStRank').hidden = false;
+    $('#hbStRank').innerHTML = !mine ? '<b>우리 기관</b><span>아직 검진 결과가 없어 비교에 들어가지 않았습니다</span>'
+      : mine.partial ? '<b>우리 기관</b><span>법제처 자료가 덜 들어와 순위에서는 뺐습니다</span>'
+      : `<b>우리 기관</b><span>자료 있는 ${ranked.length}곳 가운데 ${1 + ranked.filter((x) => x.per100 > mine.per100).length}번째로 많음 · 자치법규 100건당 고쳐야 할 곳 기준</span>`;
+  }
+  if ($('[data-panel=stats]').hidden) return;
+  $('#stEmpty').hidden = !!t?.orgs;
+  $('#stBody').hidden = !t?.orgs;
+  if (!t?.orgs) return;
+  // 법제처 자료 날짜: 지자체마다 주로 쓴 날 가운데 가장 많은 날, 섞인 날은 범위로 따로
+  const dates = [...new Set(stats.orgs.flatMap((o) => [o.dataFrom ?? o.date, o.dataTo ?? o.date]))].sort();
+  const mains = stats.orgs.map((o) => o.dataMain ?? o.date);
+  const mainDay = [...new Set(mains)].sort((a, b) => mains.filter((x) => x === b).length - mains.filter((x) => x === a).length)[0];
+  // 핵심만: 몇 곳의 결과인지(자료 날짜는 한 번), 100건당 비교, 이 PC의 저장본 검진은 표에 안 넣음
+  $('#stLead').textContent = `건강검진한 지자체 ${t.orgs}곳의 최근 결과입니다(법제처 자료 ${upDot(mainDay)} 기준${dates[0] !== dates.at(-1) ? `, 일부 ${upDot(dates[0])} ~ ${upDot(dates.at(-1))}` : ''}). 자치법규 수가 달라 100건당으로 비교합니다.${stats.offline ? ` 이 PC에서 저장본으로 한 ${stats.offlineOrgs?.length ? stats.offlineOrgs.join(', ') : `${stats.offline}곳의`} 검진은 자료 날짜가 달라 표에 넣지 않았습니다(작업 기록에서 보세요).` : ''}`;
+  $('#stTiles').innerHTML = heroTiles([
+    { label: '검진한 지자체', value: t.orgs, unit: '곳', tone: 'blue' },
+    { label: '살펴본 자치법규', value: t.ordinances.toLocaleString(), unit: '건' },
+    { label: '고쳐야 할 곳', value: t.high.toLocaleString(), unit: '곳', tone: 'red' },
+    { label: '100건당 평균', value: t.per100.toFixed(1), unit: '곳', note: t.partial ? `자료 부족 ${t.partial}곳 제외` : '' },
+  ]);
+  sidoOptions();
+  renderOrgBars();
+  // 여러 지자체가 함께 놓친 제명 변경 · 찾을 수 없는 법령: 막대 = 그 문제가 있는 지자체 수
+  const lawRows = (list, el, name) => {
+    $(el).innerHTML = list.length ? list.map((x) => barRow({ ...name(x), value: x.orgs, max: t.orgs, label: `지자체 ${x.orgs}곳`, more: x.list })).join('')
+      : '<li class="muted empty">아직 없습니다</li>';
+  };
+  lawRows(stats.renamed, '#stRenamed', (x) => ({ name: `「${x.from}」`, sub: `→ 「${x.to}」 · ${x.places.toLocaleString()}곳 인용` }));
+  lawRows(stats.notFound, '#stNotFound', (x) => ({ name: `「${x.law}」`, sub: `${x.places.toLocaleString()}곳 인용` }));
+  const maxType = Math.max(...stats.types.map((x) => x.places), 1);
+  // 막대 색은 보고서와 같게 — 고칠 것 빨강, 확인할 것 주황(24차 D33)
+  $('#stTypes').innerHTML = stats.types.map((x) => barRow({ name: x.title, sub: x.level === 'high' ? '고칠 것' : '확인할 것', value: x.places, max: maxType, label: `${x.places.toLocaleString()}곳`, title: `${x.orgs}개 지자체`, tone: x.level === 'high' ? 'red' : 'orange' })).join('');
+}
+
+function sidoOptions() {
+  const sel = $('#stSido'), keep = sel.value, lv = $('#stLevel').value;
+  const n = (sido) => stats.orgs.filter((o) => o.sido === sido && (!lv || o.level === lv)).length;
+  sel.innerHTML = '<option value="">전체 시·도</option>' + stats.bySido.map((s) => `<option value="${esc(s.sido)}">${esc(s.sido)} (${n(s.sido)}곳)</option>`).join('');
+  sel.value = stats.bySido.some((s) => s.sido === keep) ? keep : '';
+}
+function renderOrgBars() {
+  const m = $('#stMetric').value, M = METRIC[m];
+  const lv = $('#stLevel').value;
+  // 법제처 자료가 덜 들어온 곳은 100건당 값이 부풀 수 있어 순위 아래로 — 회색 막대에 “자료 부족”(24차 D26)
+  const rows = stats.orgs.filter((o) => (!$('#stSido').value || o.sido === $('#stSido').value) && (!lv || o.level === lv))
+    .sort((a, b) => (m === 'per100' ? (a.partial ? 1 : 0) - (b.partial ? 1 : 0) : 0) || (b[m] ?? 0) - (a[m] ?? 0));
+  const max = Math.max(...rows.map((o) => o[m] ?? 0), 1);
+  // 평균은 지금 보이는 묶음 기준 (100건당 = 고칠 곳 합 ÷ 자치법규 합)
+  const full = rows.filter((o) => !o.partial), sumOrd = full.reduce((n, o) => n + o.ordinances, 0);
+  const avg = m === 'per100' && sumOrd ? Math.round((full.reduce((n, o) => n + o.high, 0) / sumOrd) * 1000) / 10 : null;
+  // 많으면 위 20곳만 — 우리 기관·고른 곳은 늘 보이게 끝에 붙인다
+  const many = rows.length > 25 && !stAll;
+  const shown = many ? [...rows.slice(0, 20), ...rows.slice(20).filter((o) => isHome(o.org) || o.org === stPick)] : rows;
+  $('#stMore').hidden = rows.length <= 25;
+  $('#stMore').textContent = stAll ? '위 20곳만 보기' : `${rows.length}곳 모두 보기`;
+  const partialN = rows.filter((o) => o.partial).length;
+  $('#stMetricNote').textContent = `${M.label}${avg != null ? ` — 평균 ${avg.toFixed(1)}곳` : ''}${m === 'per100' && partialN ? ` (자료 부족 ${partialN}곳은 평균에서 빼고 아래에)` : ''} · 막대를 누르면 그 지자체를 자세히 봅니다`;
+  // 위 20곳 밖에서 끝에 붙인 곳(우리 기관·고른 곳)은 21위처럼 보이지 않게 — 사이에 ‘⋯’, 이름 밑에 실제 순위(같은 값은 같은 순위)
+  // 100건당은 자료 부족 곳을 맨 아래로 보내므로 순위도 자료 있는 곳끼리 — 자료 부족 곳에는 순위를 달지 않는다(27차 3-1)
+  const ranked = m === 'per100' ? rows.filter((x) => !x.partial) : rows;
+  const rankOf = (o) => 1 + ranked.filter((x) => (x[m] ?? 0) > (o[m] ?? 0)).length;
+  const rankText = (o) => (m === 'per100' && o.partial ? '' : `${ranked.length !== rows.length ? '자료 있는 ' : ''}${ranked.length}곳 중 ${rankOf(o)}번째로 많음`);
+  $('#stOrgs').innerHTML = shown.map((o, i) => (many && i === 20 ? '<li class="bar-gap" aria-hidden="true">⋯</li>' : '') + barRow({
+    name: shortOrg(o.org), sub: [o.org !== shortOrg(o.org) ? o.sido : '', many && i >= 20 ? rankText(o) : ''].filter(Boolean).join(' · '), value: o[m] ?? 0, max, label: `${M.fmt(o[m] ?? 0)}${M.unit}`,
+    pill: o.partial ? '자료 부족' : '', tone: o.partial ? 'partial' : '',
+    title: `${o.org} · 자치법규 ${o.ordinances.toLocaleString()}건 · 고칠 곳 ${o.high.toLocaleString()} · 확인 ${o.medium.toLocaleString()} · ${upDot(o.date)} 검진${o.partial ? ' · 법제처 자료가 덜 들어와 평균에서 뺌' : ''}`, mine: isHome(o.org),
+    attrs: `data-org="${esc(o.org)}"`, button: true,
+  })).join('');
+  $('#stTable').innerHTML = `<tr><th>지자체</th><th>검진일</th><th>자치법규</th><th>고칠 곳</th><th>100건당</th><th>확인할 곳</th><th>위임 공백(의무·확인할 것·참고)</th></tr>`
+    + rows.map((o) => `<tr><td>${esc(o.org)}${o.partial ? ' <small>(자료 부족)</small>' : ''}</td><td>${esc(upDot(o.date))}</td><td>${o.ordinances.toLocaleString()}</td><td>${o.high.toLocaleString()}</td><td>${o.per100.toFixed(1)}</td><td>${o.medium}</td><td>${gapSeen(o)}(${o.gapsMust ?? 0}·${o.gapsAsk ?? 0}·${o.gapsRest ?? 0})${gapOpt(o) ? ` · 나중에 ${gapOpt(o)}` : ''}</td></tr>`).join('');
+  if (stPick && !rows.some((o) => o.org === stPick)) stPick = null;
+  renderOrgDetail();
+}
+
+/** 고른 지자체 한 곳: 숫자 칸 + 문제 종류 + 보고서 */
+function renderOrgDetail() {
+  const box = $('#stDetail');
+  const o = stats.orgs.find((x) => x.org === stPick);
+  $$('#stOrgs .bar-row').forEach((r) => r.classList.toggle('on', r.dataset.org === stPick));
+  box.hidden = !o;
+  if (!o) return;
+  const types = stats.types.map((x) => ({ ...x, n: o.byType?.[x.type] ?? 0 })).filter((x) => x.n);
+  const maxN = Math.max(...types.map((x) => x.n), 1);
+  box.innerHTML = `<div class="od-head"><b>${esc(o.org)}</b><span class="muted">${esc(upDot(o.date))} 검진</span>
+      ${o.report ? `<a class="od-open" href="${esc(o.report)}" target="_blank" rel="noopener">보고서 열기 ↗</a>` : ''}
+      <button type="button" class="od-close" aria-label="닫기">×</button></div>
+    ${heroTiles([
+      { label: '자치법규', value: o.ordinances, unit: '건' },
+      { label: '고쳐야 할 곳', value: o.high, unit: '곳', tone: 'red' },
+      { label: '확인할 곳', value: o.medium, unit: '곳', tone: o.medium ? 'orange' : '' },
+      { label: `100건당 (평균 ${stats.total.per100.toFixed(1)})`, value: o.per100.toFixed(1), unit: '곳' },
+    ])}
+    <ol class="bars compact">${types.map((x) => barRow({ name: x.title, value: x.n, max: maxN, label: `${x.n}곳` })).join('')}</ol>
+    ${o.partial ? '<p class="muted">이 지자체는 법제처 자치법규 자료가 덜 들어왔을 수 있습니다.</p>' : ''}`;
+  box.querySelector('.od-close').onclick = () => { stPick = null; renderOrgDetail(); };
+}
+const pickOrg = (e) => {
+  const r = e.target.closest('.bar-row[data-org]');
+  if (!r) return;
+  stPick = stPick === r.dataset.org ? null : r.dataset.org;
+  renderOrgDetail();
+  if (stPick) $('#stDetail').scrollIntoView({ behavior: smooth(), block: 'nearest' });
+};
+$('#stOrgs').addEventListener('click', pickOrg);
+$('#stMetric').addEventListener('change', renderOrgBars);
+$('#stSido').addEventListener('change', renderOrgBars);
+$('#stLevel').addEventListener('change', () => { sidoOptions(); renderOrgBars(); });
+$('#stMore').addEventListener('click', () => { stAll = !stAll; renderOrgBars(); });
+
+/* ── 기관 설정 (법제 담당자) ─────────────────────────
+   보기는 누구나 — 고치기는 관리자 암호를 맞힌 사람만 (열쇠는 이 탭에만 두고 닫으면 사라짐) */
+const AD_KEY = 'adminToken';
+const adToken = () => { try { return sessionStorage.getItem(AD_KEY); } catch { return null; } };
+const adSetToken = (t) => { try { t ? sessionStorage.setItem(AD_KEY, t) : sessionStorage.removeItem(AD_KEY); } catch { /* 저장 못 해도 이번 화면에서는 동작 */ } };
+let adMem = null; // sessionStorage를 못 쓰는 환경용
+async function adApi(p, body) {
+  const r = await fetch(p, body === undefined ? { headers: { 'x-admin-token': adToken() ?? adMem ?? '' } }
+    : { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': adToken() ?? adMem ?? '' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `서버 응답을 읽지 못했습니다 (${r.status})` }));
+  if (r.status === 401 && p !== '/api/admin/login') { adSetToken(null); adMem = null; $('#adminPanel').hidden = true; $('#adminLogin').hidden = false; }
+  // 저장에 성공하면 고치던 표시를 지운다 (다시 그려 서버 값을 보이게) — 연결 시험은 저장이 아니다
+  if (body !== undefined && r.ok && !j.error && !/login|logout|llm-test/.test(p)) adDirty = false;
+  return { ok: r.ok && !j.error, ...j };
+}
+const adWhen = (iso) => { const d = new Date(iso); return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+async function loadAdmin() {
+  const a = await fetch('/api/admin').then((r) => r.json()).catch(() => null);
+  if (!a) return;
+  const proc = a.procedure ? `${a.procedure.source} — ${a.procedure.stages}단계, 심의회 ${a.procedure.rows}차례${a.procedure.edited ? ' (화면에서 고침)' : ''}` : '없음 — 법률에 따른 일반 절차로 안내';
+  $('#adminSummary').innerHTML = `
+    <dt>우리 기관</dt><dd><b>${esc(a.org)}</b> · ${a.single ? '이 서버는 이 기관만 씀(단독 설치)' : '여러 기관이 함께 쓰는 서버'}</dd>
+    <dt>관리자 암호</dt><dd>${a.hasOrgKey ? '발급됨 — 이 기관 법제 담당자가 고칠 수 있음' : '아직 없음 — 서비스 운영자가 발급'}</dd>
+    <dt>법제심사 부서</dt><dd>${esc(a.legalReviewer ?? '기관 규정에서 찾은 부서')}</dd>
+    <dt>공고번호 앞부분</dt><dd>${esc(a.noticeHead ?? '기본값')}</dd>
+    <dt>절차·심의회 일정</dt><dd>${esc(proc)}</dd>
+    <dt>AI 모델</dt><dd>${a.aiOff ? `<b>서버 AI 꺼짐</b> — 자기 키를 연결한 사람만 AI 기능을 씀${a.aiOff === 'env' ? ' (.env AI_MODE=off)' : ''}` : a.llm ? esc(`${a.llm.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${a.llm.model || '기본 모델'}`) : '서버 .env 설정'}</dd>
+    ${a.updated ? `<dt>이 기관 마지막 수정</dt><dd>${esc(adWhen(a.updated.at))} · ${esc(a.updated.who)} · ${esc(a.updated.what)}</dd>` : ''}`;
+  $('#adminOff').hidden = a.enabled;
+  const open = a.enabled && !!(adToken() ?? adMem);
+  $('#adminLogin').hidden = !a.enabled || open;
+  // 고치던 내용이 있으면 다른 화면에 갔다 와도 폼을 다시 그리지 않는다 (요약만 새로)
+  if (open && !adDirty) adOpen(a); else if (!open) $('#adminPanel').hidden = true;
+}
+
+$('#adminLogin').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#adLoginMsg').textContent = '';
+  const r = await adApi('/api/admin/login', { key: $('#adKey').value, who: $('#adWho').value });
+  $('#adKey').value = '';
+  if (!r.ok) { $('#adLoginMsg').textContent = r.error; return; }
+  adSetToken(r.token); adMem = r.token;
+  loadAdmin();
+});
+$('#adLogout').addEventListener('click', async () => { await adApi('/api/admin/logout', {}); adSetToken(null); adMem = null; loadAdmin(); });
+
+let adDetail = null;
+// 기관 설정 폼에서 고친 것이 있는지 — 저장하면 지운다
+let adDirty = false;
+$('#adminPanel').addEventListener('input', () => { adDirty = true; });
+$('#adminPanel').addEventListener('click', (e) => { if (e.target.closest('.ad-del, #adAddStage, #adAddRow')) adDirty = true; });
+async function adOpen(a) {
+  adDirty = false;
+  const d = await adApi('/api/admin/detail');
+  if (!d.ok) return;
+  adDetail = d;
+  $('#adminLogin').hidden = true;
+  $('#adminPanel').hidden = false;
+  const op = d.role === 'operator';
+  $('#adWhoNow').textContent = op ? `${d.who} — 서비스 운영자. 지금 고치는 기관: ${d.home} (다른 기관은 위 ‘우리 기관’을 바꿔서)`
+    : d.canEdit ? `${d.who} — ${d.org} 법제 담당자. 고친 내용은 수정 기록에 남습니다.`
+    : `${d.who} — 이 암호는 ${d.org} 기관 것이라, 지금 고른 ${d.home} 설정은 볼 수만 있습니다. 위 ‘우리 기관’을 ${d.org}(으)로 두세요.`;
+  // 운영자만 보이는 칸, 고칠 수 없는 기관이면 기관 칸을 잠근다
+  $$('#adminBox .op-only').forEach((el) => { el.hidden = !op; });
+  $$('#adBasics input, #adBasics button, #adStages input, #adStages textarea, #adStages button, #adRows input, #adRows button, #adSource, #adAddStage, #adAddRow, #adProcSave, #adProcReset').forEach((el) => { el.disabled = !d.canEdit; });
+  if (op) {
+    $$('input[name=adMode]').forEach((r) => { r.checked = r.value === (a.single ? 'single' : 'shared'); });
+    $('#adSingleOrg').textContent = a.single ?? d.home;
+    $('#adKeyOrg').value = d.home;
+    $('#adKeyed').textContent = d.keyedOrgs?.length ? `관리자 암호가 있는 기관 ${d.keyedOrgs.length}곳: ${d.keyedOrgs.join(', ')}` : '아직 관리자 암호를 발급한 기관이 없습니다.';
+  }
+  // 기관 기본값
+  $('#adLegal').value = a.legalReviewer ?? '';
+  $('#adNotice').value = a.noticeHead ?? '';
+  $('#adAddr').value = a.officeAddress ?? '';
+  // 절차·심의회 일정
+  $('#adSource').value = d.procedure.source ?? '';
+  $('#adStages tbody').innerHTML = (d.procedure.stages ?? []).map(stageRow).join('');
+  $('#adRows tbody').innerHTML = (d.procedure.schedule?.rows ?? []).map(schedRow).join('');
+  // 서버 AI 끄기 — .env의 AI_MODE=off로 껐으면 화면에서는 바꿀 수 없다
+  $('#adAiOff').checked = !!a.aiOff;
+  $('#adAiOff').disabled = a.aiOff === 'env';
+  $('#adAiOffSave').disabled = a.aiOff === 'env';
+  $('#adAiOffMsg').textContent = a.aiOff === 'env' ? '.env의 AI_MODE=off로 꺼져 있습니다 — 켜려면 .env에서 그 줄을 지우고 서버를 다시 켭니다' : '';
+  // AI 모델
+  const l = a.llm;
+  $$('input[name=adProv]').forEach((r) => { r.checked = r.value === (l?.provider ?? 'anthropic'); });
+  $('#adModel').value = l?.model ?? '';
+  $('#adBase').value = l?.baseURL ?? '';
+  $('#adApiKey').value = '';
+  $('#adKeyNote').textContent = l?.hasKey ? '저장된 키가 있습니다 — 비워 두면 그대로 씁니다' : '비워 두면 서버 .env의 키를 씁니다';
+  adProvChanged();
+  // 사용 현황·수정 기록
+  adUsage(d);
+  $('#adAudit').innerHTML = d.audit.length ? d.audit.map((x) => `<li><span class="muted">${esc(adWhen(x.at))}</span> <b>${esc(x.who)}</b> — ${esc(x.what)}</li>`).join('') : '<li class="muted">아직 없습니다</li>';
+}
+
+/* 서비스 운영 (운영자) */
+$('#adModeSave').addEventListener('click', async () => {
+  const single = $('input[name=adMode]:checked')?.value === 'single';
+  if (single && !confirm(`이 서버를 ${$('#adSingleOrg').textContent}만 쓰게 할까요? 다른 기관 사람이 접속해도 이 기관으로 작업하게 됩니다.`)) return;
+  const r = await adApi('/api/admin/single', { single: single ? $('#adSingleOrg').textContent : null });
+  $('#adModeMsg').textContent = r.ok ? '저장했습니다' : r.error;
+  if (r.ok) { await loadStatus(); loadAdmin(); }
+});
+$('#adKeySave').addEventListener('click', async () => {
+  const pw = $('#adKeyPw').value;
+  if (!pw && !confirm(`${$('#adKeyOrg').value}의 관리자 암호를 지울까요? 그 기관 법제 담당자는 더 이상 고칠 수 없게 됩니다.`)) return;
+  const r = await adApi('/api/admin/orgkey', { org: $('#adKeyOrg').value, password: pw });
+  $('#adKeyPw').value = '';
+  $('#adKeyMsg').textContent = r.ok ? (pw ? `${r.org} 관리자 암호를 정했습니다 — 그 기관 법제 담당자에게 따로 알려 주세요` : `${r.org} 관리자 암호를 지웠습니다`) : r.error;
+  if (r.ok) loadAdmin();
+});
+
+/* 기관 기본값 */
+$('#adBasics').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await adApi('/api/admin/basics', { legalReviewer: $('#adLegal').value, noticeHead: $('#adNotice').value, officeAddress: $('#adAddr').value });
+  $('#adBasicsMsg').textContent = r.ok ? '저장했습니다' : r.error;
+  if (r.ok) { await loadStatus(); loadAdmin(); }
+});
+
+/* 절차·심의회 일정 — 표에서 바로 고친다 */
+const adVal = (v) => esc(v ?? '');
+const stageRow = (s = {}) => `<tr data-id="${adVal(s.id)}"${s.ordinanceOnly ? ' data-ord="1"' : ''}>
+  <td><input data-k="title" value="${adVal(s.title)}" aria-label="단계"></td><td><input data-k="owner" value="${adVal(s.owner)}" aria-label="담당"></td>
+  <td><input data-k="council" type="number" min="0" max="400" value="${adVal(s.council)}" aria-label="의회 며칠 전"></td><td><input data-k="board" type="number" min="0" max="400" value="${adVal(s.board)}" aria-label="심의회 며칠 전"></td>
+  <td><input data-k="period" value="${adVal(s.period)}" aria-label="처리 기간"></td><td><textarea data-k="items" rows="2" aria-label="할 일">${adVal((s.items ?? []).join('\n'))}</textarea></td>
+  <td><button type="button" class="link ad-del" aria-label="이 줄 지우기">×</button></td></tr>`;
+const schedRow = (r = {}) => `<tr>${['board', 'pre', 'review1', 'notice', 'review2'].map((k) => `<td><input data-k="${k}" type="date" value="${adVal(r[k])}"></td>`).join('')}
+  <td><input data-k="session" value="${adVal(r.session)}" placeholder="제○회 임시회" aria-label="의회 회기"></td><td><button type="button" class="link ad-del" aria-label="이 줄 지우기">×</button></td></tr>`;
+$('#adAddStage').addEventListener('click', () => $('#adStages tbody').insertAdjacentHTML('beforeend', stageRow()));
+$('#adAddRow').addEventListener('click', () => $('#adRows tbody').insertAdjacentHTML('beforeend', schedRow()));
+['#adStages', '#adRows'].forEach((t) => $(t).addEventListener('click', (e) => { if (e.target.closest('.ad-del')) e.target.closest('tr').remove(); }));
+const rowVals = (tr) => Object.fromEntries([...tr.querySelectorAll('[data-k]')].map((x) => [x.dataset.k, x.value]));
+$('#adProcSave').addEventListener('click', async () => {
+  const procedure = {
+    ...adDetail?.procedure, source: $('#adSource').value,
+    stages: $$('#adStages tbody tr').map((tr) => ({ ...rowVals(tr), id: tr.dataset.id || undefined, ordinanceOnly: !!tr.dataset.ord })),
+    schedule: { rows: $$('#adRows tbody tr').map(rowVals) },
+  };
+  const r = await adApi('/api/admin/procedure', { procedure });
+  $('#adProcMsg').innerHTML = r.ok ? '저장했습니다 — 다음 개정안·제정안부터 이 절차로 안내합니다' : `<span class="err">${esc(r.error)}</span>${r.errors?.length > 1 ? ` <small>(그 밖에 ${r.errors.length - 1}건)</small>` : ''}`;
+  if (r.ok) loadAdmin();
+});
+$('#adProcReset').addEventListener('click', async () => {
+  if (!confirm('화면에서 고친 절차·심의회 일정을 지우고 기본값(기관 절차 파일)으로 되돌릴까요?')) return;
+  const r = await adApi('/api/admin/procedure', { reset: true });
+  $('#adProcMsg').textContent = r.ok ? '기본값으로 되돌렸습니다' : r.error;
+  loadAdmin();
+});
+
+/* AI 모델 */
+function adProvChanged() {
+  const openai = $('input[name=adProv]:checked')?.value === 'openai';
+  $('#adBaseWrap').hidden = !openai;
+  $('#adModel').placeholder = openai ? 'gemma3:12b' : 'claude-opus-5-5 (비우면 기본)';
+}
+$$('input[name=adProv]').forEach((r) => r.addEventListener('change', adProvChanged));
+$('#adAiOffSave').addEventListener('click', async () => {
+  const off = $('#adAiOff').checked;
+  const r = await adApi('/api/admin/ai-mode', { off });
+  if (r.ok) { await loadStatus(); await loadAdmin(); }
+  $('#adAiOffMsg').textContent = r.ok ? (off ? '서버 AI를 껐습니다 — 다음 작업부터 서버 키를 쓰지 않습니다' : '서버 AI를 켰습니다') : r.error;
+});
+const llmBody = () => ({ provider: $('input[name=adProv]:checked')?.value, model: $('#adModel').value, baseURL: $('#adBase').value, apiKey: $('#adApiKey').value });
+$('#adLlmTest').addEventListener('click', async () => {
+  $('#adLlmMsg').textContent = '시험하는 중… (최대 1분)';
+  const r = await adApi('/api/admin/llm-test', llmBody());
+  // 서버 AI를 꺼 둔 동안에는 서버가 시험하지 않는다(r.off) — ‘연결 안 됨’이 아니라 까닭을 그대로 보인다
+  $('#adLlmMsg').innerHTML = r.ok ? `연결됨 — ${esc(r.model)} · ${(r.ms / 1000).toFixed(1)}초` : r.off ? esc(r.error) : `<span class="err">연결 안 됨: ${esc(r.error)}</span>`;
+});
+$('#adLlmSave').addEventListener('click', async () => {
+  const r = await adApi('/api/admin/llm', llmBody());
+  $('#adLlmMsg').textContent = r.ok ? (status.llm?.provider === 'replay' ? '저장했습니다 — 단, 지금은 저장된 AI 답만 쓰는 상태(LLM_REPLAY)라 서버를 그냥 다시 켜야 이 모델을 씁니다' : '저장했습니다 — 다음 작업부터 이 모델을 씁니다') : r.error;
+  if (r.ok) { await loadStatus(); loadAdmin(); }
+});
+$('#adLlmReset').addEventListener('click', async () => {
+  const r = await adApi('/api/admin/llm', { reset: true });
+  $('#adLlmMsg').textContent = r.ok ? '서버 .env 설정으로 되돌렸습니다' : r.error;
+  if (r.ok) { await loadStatus(); loadAdmin(); }
+});
+
+/* 사용 현황 */
+function adUsage(d) {
+  const all = d.usageAll;
+  $('#adUsageAll').innerHTML = all ? `<p class="muted">서버 전체 — 작업한 기관 ${d.orgsUsing}곳</p>${heroTiles([
+    { label: '전체 완료 (이번 달)', value: all.rows.reduce((n, r) => n + r.month, 0), unit: '건', tone: 'blue' },
+    { label: '전체 줄인 시간 — 이번 달(추정)', value: all.savedHoursMonth.toLocaleString(), unit: '시간' },
+    { label: '전체 줄인 시간 — 누적(추정)', value: all.savedHours.toLocaleString(), unit: '시간' },
+  ])}<p class="muted">아래는 우리 기관(${esc(d.home)})</p>` : `<p class="muted">${esc(d.usageOrg ?? d.home)} 사용 현황</p>`;
+  const u = d.usage;
+  $('#adUsageTiles').innerHTML = heroTiles([
+    { label: `이번 달(${u.month.slice(5)}월) 완료`, value: u.rows.reduce((n, r) => n + r.month, 0), unit: '건', tone: 'blue' },
+    { label: '줄인 시간 — 이번 달(추정)', value: u.savedHoursMonth.toLocaleString(), unit: '시간' },
+    { label: '줄인 시간 — 전체(추정)', value: u.savedHours.toLocaleString(), unit: '시간' },
+  ]);
+  $('#adUsage tbody').innerHTML = u.rows.map((r) => `<tr><td>${esc(r.label)}${r.type === 'fix' ? ' <small class="muted">(자치법규 수)</small>' : ''}</td><td>${r.type === 'fix' ? r.monthUnits : r.month}</td><td>${r.type === 'fix' ? r.units : r.done}</td><td>${r.failed}</td><td>${r.mine ?? 0}</td>
+    <td><input data-h="${esc(r.type)}" type="number" min="0" max="100" step="0.5" value="${r.hours}" aria-label="${esc(r.label)} 1건당 시간"> 시간</td><td>${Math.round(r.units * r.hours * 10) / 10}시간</td></tr>`).join('');
+}
+$('#adHoursSave').addEventListener('click', async () => {
+  const hours = Object.fromEntries($$('#adUsage [data-h]').map((x) => [x.dataset.h, x.value]));
+  const r = await adApi('/api/admin/hours', { hours });
+  $('#adHoursMsg').textContent = r.ok ? '저장했습니다' : r.error;
+  if (r.ok) loadAdmin();
+});
+
+
+/* ── 하던 일 이어 하기 (2026. 11. 22.) ───────────────
+ * 처음 화면에 다녀오거나 새로고침해도 하던 일이 남게 — 보던 화면, 할 일 화면의 입력(글·날짜·체크), 고른 조례,
+ * 할 일 화면마다 마지막 작업(결과는 서버에 있어 번호만)을 이 탭(sessionStorage)에 둔다. 탭을 닫으면 지워진다.
+ * 고른 파일(의견조회 폴더·엑셀·한글)은 브라우저가 새로고침 뒤로 넘겨주지 않아 다시 골라야 한다 */
+const WORK_KEY = 'regagent.work.v1';
+const WORK_PANELS = ['amend', 'enact', 'review', 'delegation', 'checkup', 'selfcheck'];
+const SKIP_FIELDS = new Set(['ordQ', 'ovFind']); // 검색칸은 남기지 않는다
+var work = (() => { try { return JSON.parse(sessionStorage.getItem(WORK_KEY) || '{}') || {}; } catch { return {}; } })();
+function rememberWork(patch) {
+  work = { ...work, ...patch };
+  try { sessionStorage.setItem(WORK_KEY, JSON.stringify(work)); } catch { /* 저장 못 하는 브라우저는 이번 화면에서만 */ }
+}
+/** 할 일 화면의 입력 칸 — [열쇠, 칸] (id 없는 칸은 화면·순번으로) */
+function workFields() {
+  const out = [];
+  for (const name of ['amend', 'enact', 'review', 'delegation']) {
+    const panel = document.querySelector(`.panel[data-panel="${name}"]`);
+    if (!panel) continue;
+    panel.querySelectorAll('input, textarea, select').forEach((el, i) => {
+      if (el.type === 'file' || el.type === 'search' || el.type === 'hidden' || SKIP_FIELDS.has(el.id)) return;
+      out.push([el.id || `${name}:${el.closest('#enLaws') ? 'law' : 'f'}:${i}`, el]);
+    });
+  }
+  return out;
+}
+function snapshotWork() {
+  const fields = {};
+  for (const [k, el] of workFields()) fields[k] = el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value;
+  rememberWork({ fields, chosen: chosen ? { ...chosen } : null, laws: $$('#enLaws input').length });
+}
+document.addEventListener('input', (e) => { if (e.target.closest?.('.panel')) snapshotWork(); });
+document.addEventListener('change', (e) => { if (e.target.closest?.('.panel')) snapshotWork(); });
+document.addEventListener('click', (e) => { if (e.target.closest?.('.panel')) setTimeout(snapshotWork, 0); }); // 조례 고르기·취소, 칸 더하기
+window.addEventListener('pagehide', snapshotWork);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') snapshotWork(); });
+for (const id of ['amExample', 'enExample']) document.getElementById(id)?.addEventListener('click', () => setTimeout(snapshotWork, 1500));
+
+/** 할 일 화면에 들어올 때 그 화면의 마지막 작업 결과를 다시 보인다 (결과 칸이 비어 있을 때만) */
+async function showPanelJob(name) {
+  const id = work.jobs?.[name];
+  if (!id || !$('#job').hidden) return;
+  const j = await fetch(`/api/jobs/${id}`).then((r) => r.json()).catch(() => null);
+  if (!j?.status) { const jobs = { ...(work.jobs ?? {}) }; delete jobs[name]; rememberWork({ jobs }); return; } // 지운 작업
+  if (current !== name || !$('#job').hidden) return; // 받는 사이 다른 화면으로 갔거나 새 작업을 시작했으면 물러난다
+  viewing = id;
+  showJob(j);
+}
+
+/** 새로고침 뒤: 입력·고른 조례를 되살리고 보던 화면으로 */
+function restoreWork() {
+  const f = work.fields ?? {};
+  const need = work.laws ?? 0;
+  for (let n = $$('#enLaws input').length; n < need; n++) $('#enLawAdd')?.click();
+  for (const [k, el] of workFields()) {
+    if (!(k in f)) continue;
+    if (el.type === 'checkbox' || el.type === 'radio') el.checked = !!f[k]; else el.value = f[k];
+  }
+  if (work.chosen?.mst) { suggestions = [work.chosen]; chooseOrd(0); }
+  openTabs = (work.tabs ?? []).filter((n) => TAB_NAMES[n] && (n !== 'result' || work.viewing));
+  if (work.viewing) resultId = work.viewing;
+  renderTabs();
+  if (work.panel === 'result' && work.viewing) openJob(work.viewing);
+  else if (work.panel) openPanel(work.panel);
+}
+
+/* ── 초기화 (2026. 11. 23.) ───────────────────────────
+ * 조례 고치기·만들기·의견조회 화면의 입력·고른 조례·올린 파일·예시 순번·결과를 지우고 처음 상태로.
+ * ‘하던 일 이어 하기’로 새로고침해도 남는 것을 직접 비우는 단추. 돌고 있는 작업은 건드리지 않는다 */
+function resetPanel(name) {
+  const panel = document.querySelector(`.panel[data-panel="${name}"]`);
+  if (!panel) return;
+  if (name === 'enact') $$('#enLaws input').slice(3).forEach((el) => el.remove()); // ‘칸 더하기’로 늘린 상위법 칸
+  panel.querySelectorAll('input, textarea, select').forEach((el) => {
+    if (el.type === 'file') { if (el.value) { el.value = ''; el.dispatchEvent(new Event('change', { bubbles: true })); } return; }
+    if (el.type === 'checkbox' || el.type === 'radio') el.checked = el.defaultChecked;
+    else if (el.tagName === 'SELECT') [...el.options].forEach((o) => { o.selected = o.defaultSelected; });
+    else el.value = el.defaultValue;
+  });
+  panel.querySelectorAll('.field-err').forEach((el) => el.remove());
+  if (name === 'amend') { unchoose(); exampleTurn.amend = 0; $('#amExample').textContent = '예시 넣기'; }
+  if (name === 'enact') { exampleTurn.enact = 0; $('#enExample').textContent = '예시 넣기'; }
+  if (name === 'review') setReviewFiles([]);
+  const jobs = { ...(work.jobs ?? {}) }; delete jobs[name]; rememberWork({ jobs });
+  if (!$('#job').classList.contains('running')) { $('#job').hidden = true; viewing = null; }
+  setBusy(pollers.size > 0);
+  snapshotWork();
+  window.scrollTo({ top: 0 });
+}
+$$('[data-reset]').forEach((b) => b.addEventListener('click', () => resetPanel(b.dataset.reset)));
+
+const restorePollers = () => fetch('/api/jobs').then((r) => r.json()).then((list) => { for (const j of list ?? []) if (j.status === 'running') poll(j.id, j.title, 0, j.type); }).catch(() => {});
+loadStatus().catch(() => {}).then(restorePollers).then(restoreWork).then(loadHistory).then(loadStats).catch(() => {});

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정 — 법제비서 사용자 매뉴얼</title>
+<meta name="theme-color" content="#16294d">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<header class="m-bar">
+  <a class="m-brand" href="index.html">법제비서 <small>사용자 매뉴얼</small></a>
+  <nav class="m-tools" aria-label="매뉴얼 도구">
+    <a class="btn" href="index.html">목차</a>
+    <button type="button" class="btn" onclick="window.print()">인쇄 / PDF로 저장</button>
+    <a class="btn dl" href="manual.pdf" download="법제비서_사용자매뉴얼.pdf">전체 매뉴얼 내려받기 (PDF)</a>
+  </nav>
+</header>
+<main class="m-page">
+<article class="m-screen" id="settings">
+  <h1 class="m-band"><span class="g">관리</span><span class="t">10. 설정</span></h1>
+  <table class="m-info"><tbody><tr><th scope="row">화면위치</th><td>관리 → 설정 (오른쪽 위 톱니 모양 단추)</td></tr><tr><th scope="row">선행업무</th><td>없음</td></tr><tr><th scope="row">작업시기</th><td>처음 쓸 때. 기관이나 담당자가 바뀌었을 때</td></tr><tr><th scope="row">후속업무</th><td>업무 화면 사용</td></tr><tr><th scope="row">작업내용</th><td><ol><li>우리 기관을 고른다.</li><li>담당자 정보를 저장한다.</li><li>AI 기능을 쓰려면 내 AI 키를 연결한다.</li><li>법제처 자료와 AI 연결 상태를 확인한다.</li><li>법제 담당자는 기관 설정(절차와 심의회 일정 등)을 고친다.</li></ol></td></tr></tbody></table>
+  <section class="m-how" id="settings-s1">
+    <h2><span aria-hidden="true">●</span> 우리 기관과 담당자 저장하는 방법</h2>
+    <figure class="shot"><div class="shot-in"><img src="img/settings.png" width="1366" height="1220" alt="설정 화면 — 우리 기관과 담당자 저장하는 방법"><span class="bx" style="left:17.28%;top:13.56%;width:80.38%;height:3.28%"><i>1</i></span><span class="bx" style="left:17.28%;top:21.87%;width:80.38%;height:6.38%"><i>2</i></span><span class="bx" style="left:17.28%;top:28.98%;width:11.2%;height:2.26%"><i>3</i></span><span class="bx" style="left:17.28%;top:31.74%;width:5.23%;height:3.11%"><i>4</i></span><span class="bx" style="left:17.28%;top:35.83%;width:80.38%;height:32.89%"><i>5</i></span><span class="bx" style="left:17.28%;top:71.19%;width:5.91%;height:2.26%"><i>6</i></span><span class="bx" style="left:17.28%;top:74.43%;width:80.38%;height:22.95%"><i>7</i></span></div><figcaption>설정 화면. 빨간 번호는 아래 설명의 번호와 같다.</figcaption></figure>
+    <div class="m-cols">
+      <ol class="steps red"><li><b>우리 기관</b>에서 시·도와 시·군·구(본청이면 그대로)를 고르고 ‘저장’을 누른다. 모든 작업이 이 기관을 기준으로 돌아간다.</li><li><b>담당자</b>의 기관, 부서, 직급, 이름, 전화를 적는다. 검토의견서의 담당자 칸과 입법예고문에 들어간다.</li><li><b>입법예고문에 쓸 정보</b>를 펼치면 팩스, 전자우편, 의견 제출할 곳 주소를 적을 수 있다.</li><li><b>저장</b>을 누른다.</li><li><b>내 AI 키</b>는 서버 AI가 꺼진 서버에서 초안 쓰기 기능을 쓰려는 사람만 넣는다. 넣는 순서는 <a href="aikey.html">AI 연결하기(내 키)</a>에 적었다.</li><li><b>연결 상태</b>를 펼치면 법제처 자료와 AI가 연결되어 있는지 볼 수 있다.</li><li><b>기관 설정</b>은 법제심사 부서, 입법예고 공고번호 앞부분, 절차와 조례규칙심의회 일정 등이다. 보기는 누구나 되고, 고치려면 이름과 관리자 암호를 넣고 ‘고치기’를 누른다.</li></ol>
+      <aside class="cp"><h3>Check Point!</h3><ul><li>우리 기관과 담당자 정보는 <b>이 브라우저에만</b> 저장된다. 다른 PC나 다른 브라우저에서는 다시 저장한다.</li><li>여럿이 함께 쓰는 PC에서는 담당자 정보가 남아 있으니 쓰기 전에 확인한다.</li><li>기관을 바꾸면 업무 화면에 적어 둔 내용과 고른 조례가 비워진다.</li><li>관리자 암호는 서비스 운영자가 기관마다 발급한다. 암호가 없으면 기관 설정은 보기만 된다.</li><li>서버 AI를 끄고 켜는 일은 서비스 운영자가 한다(기관 설정의 AI 모델 칸 또는 서버 설정 파일의 AI_MODE=off).</li></ul></aside>
+    </div>
+  </section>
+</article>
+<nav class="m-nav" aria-label="앞뒤 화면"><a href="history.html">‹ 9. 작업 기록</a><a href="index.html">목차</a><a href="aikey.html">11. AI 연결하기(내 키) ›</a></nav>
+</main>
+<footer class="m-foot">법제비서 사용자 매뉴얼 · 2026. 11. 30. 기준 화면</footer>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전국 현황 — 법제비서 사용자 매뉴얼</title>
+<meta name="theme-color" content="#16294d">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<header class="m-bar">
+  <a class="m-brand" href="index.html">법제비서 <small>사용자 매뉴얼</small></a>
+  <nav class="m-tools" aria-label="매뉴얼 도구">
+    <a class="btn" href="index.html">목차</a>
+    <button type="button" class="btn" onclick="window.print()">인쇄 / PDF로 저장</button>
+    <a class="btn dl" href="manual.pdf" download="법제비서_사용자매뉴얼.pdf">전체 매뉴얼 내려받기 (PDF)</a>
+  </nav>
+</header>
+<main class="m-page">
+<article class="m-screen" id="stats">
+  <h1 class="m-band"><span class="g">점검·통계</span><span class="t">8. 전국 현황</span></h1>
+  <table class="m-info"><tbody><tr><th scope="row">화면위치</th><td>점검·통계 → 전국 현황</td></tr><tr><th scope="row">선행업무</th><td>없음</td></tr><tr><th scope="row">작업시기</th><td>우리 기관을 다른 지자체와 비교할 때. 여러 지자체가 함께 놓친 법령 변경을 볼 때</td></tr><tr><th scope="row">후속업무</th><td>필요하면 조례 건강검진에서 우리 기관 결과를 자세히 확인</td></tr><tr><th scope="row">작업내용</th><td><ol><li>전국 요약 숫자를 확인한다.</li><li>지자체별 막대를 기준을 바꿔 가며 비교한다.</li><li>지자체를 눌러 상세와 보고서를 본다.</li><li>전국에서 많이 놓친 법령 제명 변경과 찾을 수 없는 법령을 확인한다.</li></ol></td></tr></tbody></table>
+  <section class="m-how" id="stats-s1">
+    <h2><span aria-hidden="true">●</span> 지자체끼리 비교하는 방법</h2>
+    <figure class="shot"><div class="shot-in"><img src="img/stats.png" width="1366" height="768" alt="전국 현황 화면 — 지자체끼리 비교하는 방법"><span class="bx" style="left:17.28%;top:21.95%;width:80.38%;height:14.17%"><i>1</i></span><span class="bx" style="left:59.66%;top:38.59%;width:36.9%;height:4.56%"><i>2</i></span><span class="bx" style="left:18.37%;top:42.76%;width:78.18%;height:4.56%"><i>3</i></span><span class="bx" style="left:18.37%;top:47.84%;width:78.18%;height:7.29%"><i>4</i></span></div><figcaption>전국 현황 화면. 빨간 번호는 아래 설명의 번호와 같다.</figcaption></figure>
+    <div class="m-cols">
+      <ol class="steps red"><li>검진한 지자체 수, 살펴본 자치법규 수, 고쳐야 할 곳 합계, 자치법규 100건당 평균이 나온다.</li><li>거르는 칸이다. 본청과 시·군·구를 나눠 보거나, 시·도 하나만 보거나, <b>비교 기준</b>을 바꾼다. 기준은 자치법규 100건당, 고칠 곳 수, 확인할 곳, 의무 위임 공백, 위임 중 확인할 것이다.</li><li>지금 고른 기준의 설명과 평균이 나온다.</li><li>막대를 누르면 그 지자체의 상세가 목록 아래에 열린다. 우리 기관은 ‘우리 기관’ 표시와 함께 순위가 나온다.</li></ol>
+      <aside class="cp"><h3>Check Point!</h3><ul><li>지자체마다 자치법규 수가 달라 100건당으로 비교하는 것이 기본이다.</li><li>자료가 부족한 지자체는 평균에서 빼고 화면에 그 수를 적어 둔다.</li><li>목록 아래 ‘○곳 모두 보기’를 누르면 전체 지자체가 나오고, ‘표로 보기’를 펼치면 표로 볼 수 있다.</li></ul></aside>
+    </div>
+  </section>
+  <section class="m-how" id="stats-s2">
+    <h2><span aria-hidden="true">●</span> 지자체 상세 보는 방법</h2>
+    <figure class="shot"><div class="shot-in"><img src="img/stats-detail.png" width="1366" height="768" alt="전국 현황 화면 — 지자체 상세 보는 방법"><span class="bx" style="left:19.47%;top:25.35%;width:75.99%;height:10.03%"><i>1</i></span><span class="bx" style="left:19.47%;top:36.16%;width:75.99%;height:49.05%"><i>2</i></span><span class="bx" style="left:86.05%;top:20.74%;width:6.77%;height:3.49%"><i>3</i></span><span class="bx" style="left:93.12%;top:20.4%;width:2.34%;height:4.17%"><i>4</i></span></div><figcaption>전국 현황 화면. 빨간 번호는 아래 설명의 번호와 같다.</figcaption></figure>
+    <div class="m-cols">
+      <ol class="steps red"><li>그 지자체의 자치법규 수, 고쳐야 할 곳, 확인할 곳, 100건당 수치가 나온다.</li><li>문제 종류별 건수이다. 법령 이름이 바뀜, 없는 자치법규를 인용, 삭제된 조문을 인용 등으로 나뉜다.</li><li><b>보고서 열기</b>를 누르면 그 지자체의 건강검진 보고서가 새 창으로 열린다.</li><li>×를 누르면 상세가 닫힌다.</li></ol>
+      <aside class="cp"><h3>Check Point!</h3><ul><li>화면 아래쪽에는 ‘전국에서 많이 놓친 법령 제명 변경’, ‘문제 종류’, ‘찾을 수 없는 법령’이 이어진다. 여러 지자체가 함께 고치면 좋은 것부터 나온다.</li></ul></aside>
+    </div>
+  </section>
+</article>
+<nav class="m-nav" aria-label="앞뒤 화면"><a href="selfcheck.html">‹ 7. 위임조례 자가진단</a><a href="index.html">목차</a><a href="history.html">9. 작업 기록 ›</a></nav>
+</main>
+<footer class="m-foot">법제비서 사용자 매뉴얼 · 2026. 11. 30. 기준 화면</footer>
+</body>
+</html>

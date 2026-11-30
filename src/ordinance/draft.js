@@ -1,0 +1,148 @@
+/**
+ * 조례 정비안 초안 (LLM) — 현행 조례(위치 표시) + 개정 요청(+ 상위법 개정 내용) → 수정 지시(JSON).
+ * 수정 지시는 코드가 검증하고(edits.js), 거부된 지시가 있으면 이유를 붙여 한 번 다시 쓰게 한다.
+ * 개정문·대비표는 LLM이 아니라 코드가 만든다 — 법제 문형과 대조 일치를 보장하기 위해.
+ */
+import { checkRequired } from '../llm/index.js';
+import { llmCacheDir, llmCacheKey, readLlmCache, writeLlmCache } from '../llm/cache.js';
+import { renderStructure } from './structure.js';
+import { validateEdits } from './edits.js';
+import { isAnnexEdit, validateAnnexEdits, renderAnnexes } from './annex.js';
+import { resolveHome } from '../home.js';
+
+export const EDIT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['no_change_needed', 'summary', 'reason', 'main_points', 'edits', 'addenda'],
+  properties: {
+    no_change_needed: { type: 'boolean', description: '고칠 필요가 없으면 true (edits는 빈 배열)' },
+    summary: { type: 'string', description: '담당자용 한두 문장: 무엇을 왜 고치는지, 또는 고칠 필요가 없는 이유' },
+    reason: { type: 'string', description: '제·개정 이유 — 조례안 문체(“~하려는 것임”) 2~4문장' },
+    main_points: { type: 'array', items: { type: 'string' }, description: '주요내용 — 입법예고문·제안설명용. 한 줄씩, 가. 나. 없이, 끝에 (안 제N조) 식으로 위치 표시' },
+    edits: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'target', 'find', 'replace', 'title', 'text', 'why'],
+        properties: {
+          type: { type: 'string', enum: ['replace', 'rewrite', 'insert', 'delete', 'title'] },
+          target: { type: 'string', description: '현행 조문 목록의 [ ] 안 위치 그대로. 예: 제8조제4호, 제5조제1항제3호, 신설 시 새 위치' },
+          find: { type: 'string', description: 'replace: 현행 문구에 그대로 있는 바꿀 부분 (짧게, 한 번만 나오게). 그 밖에는 빈 문자열' },
+          replace: { type: 'string', description: 'replace: 바뀐 문구 / title: 새 제목(괄호 없이). 그 밖에는 빈 문자열' },
+          title: { type: 'string', description: '새 조를 신설할 때 조 제목. 그 밖에는 빈 문자열' },
+          text: { type: 'string', description: 'insert·rewrite: 새 문구 (번호 머리 없이 본문만. 새 조는 ①② 항 포함 가능). 그 밖에는 빈 문자열' },
+          why: { type: 'string', description: '이 수정이 필요한 이유 한 문장' },
+        },
+      },
+    },
+    addenda: { type: 'array', items: { type: 'string' }, description: '부칙 문장. 기본 “이 조례는 공포한 날부터 시행한다.” 경과조치가 필요하면 추가' },
+  },
+};
+
+export const systemFor = (home) => `당신은 ${home.legalOffice}에서 자치법규 입안을 맡은 주무관입니다.
+현행 조례(조문마다 [위치] 표시)와 개정 요청을 보고, 필요한 최소한의 수정 지시를 씁니다.
+개정문과 신·구조문대비표는 프로그램이 수정 지시로부터 만들므로, 수정 지시만 정확하면 됩니다.
+
+수정 지시 규칙
+- target은 현행 조문 목록의 [ ] 안 위치를 그대로 씁니다.
+- 문구 일부만 바꿀 때는 replace. find는 현행 문구에 글자 그대로 있는 부분이어야 하고, 그 조문 안에서 한 번만 나오도록 짧게 잡습니다.
+- 항·호 전체를 새로 쓸 때는 rewrite (text에는 번호 머리 없이 본문만).
+- 새 항·호는 insert. 맨 뒤 번호로만 넣을 수 있습니다. 중간에 넣어야 하면 가지번호(예: 제4호의2, 제8조의2)를 씁니다. 기존 번호를 밀어내지 않습니다.
+- 새 조는 insert로 target에 제N조의M, title에 조 제목, text에 본문(①② 항 포함 가능).
+- 조 제목만 바꿀 때는 title (replace에 새 제목).
+- 삭제는 delete.
+
+입안 원칙
+- 요청에 없는 수정은 하지 않습니다. 관련 없는 문구 다듬기도 하지 않습니다.
+- 상위법 개정에 따른 정비라면, 상위법에서 바뀐 조문 번호·용어·기준을 정확히 반영합니다. 조례가 영향을 받지 않으면 no_change_needed를 true로 하고 이유를 summary에 씁니다.
+- 조례 문체(“~할 수 있다”, “~하여야 한다”)와 이 조례의 기존 용어를 따릅니다.
+- 재정 부담이 생기거나 주민 권리를 제한하는 수정이면 summary에 그 점을 적습니다.`;
+
+
+/**
+ * 별표가 있는 조례용 스키마 — 별표 수정 종류(annex_replace·annex_rewrite)와 란 이름(row)을 더한다.
+ * 별표가 없는 조례는 EDIT_SCHEMA 그대로 (지시문·스키마가 같아야 저장된 결과를 다시 쓴다)
+ */
+export const EDIT_SCHEMA_ANNEX = (() => {
+  const s = structuredClone(EDIT_SCHEMA);
+  const item = s.properties.edits.items;
+  item.properties.type.enum.push('annex_replace', 'annex_rewrite');
+  item.properties.target.description += ' / 별표: “별표 1”';
+  item.properties.title.description += ' / annex_rewrite: 새 별표 제목';
+  item.properties.text.description += ' / annex_rewrite: 새 표 전체 — 한 줄에 한 행, 칸은 “ | ”로 나눔(머리 행 포함)';
+  item.properties.row = { type: 'string', description: 'annex_replace: 바꿀 행의 란 이름(현행 별표의 〔 〕 안 글자). 표 전체에서 바꾸거나 조문 수정이면 빈 문자열' };
+  item.required.push('row');
+  return s;
+})();
+
+const ANNEX_RULES = `## 별표 수정 지시 규칙
+- 별표 칸의 글자(금액·기준 등)만 바꿀 때는 annex_replace: target “별표 1”, row에 그 행의 〔 〕 란 이름(표 전체에서 같은 글자를 모두 바꿀 때는 빈 문자열), find에 그 칸에 실제로 있는 글자, replace에 새 글자.
+- 행을 더하거나 빼는 등 표의 짜임이 바뀌면 annex_rewrite: target “별표 1”, title에 별표 제목, text에 새 표 전체.
+- 조문 수정에서는 row를 빈 문자열로 둡니다. 별표를 바꾸면서 조문의 “별표 N”을 가리키는 문구가 달라지면 그 조문도 고칩니다.`;
+
+function userMessage(st, intent, context, annexes = []) {
+  const parts = [`# 조례: ${st.name}${st.effective ? ` (시행 ${st.effective})` : ''}`, '', '## 현행 조문', renderStructure(st)];
+  if (annexes.length) parts.push('', '## 현행 별표 (표의 행마다 〔○○란〕)', renderAnnexes(annexes, 4000, intent), '', ANNEX_RULES);
+  parts.push('', '## 개정 요청', intent || '(요청 없음 — 아래 상위법 개정에 맞춰 정비가 필요한지 판단)');
+  if (context) parts.push('', '## 상위법 개정 내용', context);
+  return parts.join('\n');
+}
+
+async function call(llm, system, user, schema = EDIT_SCHEMA) {
+  const dir = llmCacheDir('llm-amend');
+  const key = llmCacheKey([llm.name, llm.model, system, user, schema]);
+  const saved = readLlmCache(dir, key);
+  if (saved) return saved;
+  const res = await llm.generateJson({ system, user, schema, name: 'ordinance_edits' });
+  const problems = checkRequired(res.data, schema);
+  if (problems.length) throw new Error(`LLM 응답 형식 오류: ${problems.slice(0, 3).join('; ')}`);
+  writeLlmCache(dir, key, res);
+  return res;
+}
+
+const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
+
+/** 조문 지시와 별표 지시를 나눠 각각 검증 */
+export function validateAll(st, annexes, edits) {
+  const a = validateEdits(st, edits.filter((e) => !isAnnexEdit(e)));
+  const b = validateAnnexEdits(annexes, edits.filter(isAnnexEdit));
+  return { ok: [...a.ok, ...b.ok], errors: [...a.errors, ...b.errors] };
+}
+
+/**
+ * @param opts { intent, context, annexes: loadAnnexTables 결과 (있으면 별표도 고칠 수 있다) }
+ * @returns { summary, reason, addenda, edits(검증 통과), rejected, noChange, model, usage, attempts }
+ */
+export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', annexes = [] } = {}) {
+  const user = userMessage(st, intent, context, annexes);
+  const schema = annexes.length ? EDIT_SCHEMA_ANNEX : EDIT_SCHEMA;
+  const SYSTEM = systemFor(resolveHome(st.org));
+  let res = await call(llm, SYSTEM, user, schema);
+  let data = res.data;
+  let { ok, errors } = validateAll(st, annexes, data.edits.map(toEdit));
+  let attempts = 1;
+  const usage = [res.usage];
+  let firstRejected = []; // 첫 답에서 코드 검증이 거부한 지시와 사유 — 진행 기록에 보여 준다 (AI에 보내는 글과는 상관없음)
+  if (errors.length && !data.no_change_needed) {
+    firstRejected = errors.map((e) => ({ type: e.edit.type, target: e.edit.target, row: e.edit.row, message: e.message }));
+    const retry = `${user}\n\n## 앞서 쓴 수정 지시\n${JSON.stringify(data.edits, null, 1)}\n\n## 프로그램 검증에서 거부된 지시\n${errors.map((e) => `- ${e.edit.type} ${e.edit.target}: ${e.message}`).join('\n')}\n\n거부 사유를 고쳐 전체 수정 지시를 다시 쓰세요.`;
+    res = await call(llm, SYSTEM, retry, schema);
+    data = res.data;
+    ({ ok, errors } = validateAll(st, annexes, data.edits.map(toEdit)));
+    attempts = 2;
+    usage.push(res.usage);
+  }
+  return {
+    // 지시가 모두 거부되면 “고칠 곳 없음”이 아니라 실패다 (AI는 고치려 했다)
+    noChange: data.no_change_needed || (!ok.length && !errors.length),
+    failed: !data.no_change_needed && !ok.length && errors.length > 0,
+    summary: data.summary,
+    reason: data.reason,
+    mainPoints: data.main_points ?? [],
+    addenda: data.addenda?.length ? data.addenda : ['이 조례는 공포한 날부터 시행한다.'],
+    edits: ok,
+    rejected: errors,
+    model: res.model, provider: res.provider, cached: !!res.cached, usage, attempts, firstRejected,
+  };
+}

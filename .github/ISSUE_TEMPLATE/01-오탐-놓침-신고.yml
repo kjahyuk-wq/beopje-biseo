@@ -1,0 +1,84 @@
+name: 틀리게 짚었거나 놓친 곳 알리기
+description: 건강검진이나 자가진단 등이 틀리게 짚은 곳(오탐), 찾아야 하는데 놓친 곳을 알려 주세요.
+title: "[오탐/놓침] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        알려 주셔서 고맙습니다. 아래 칸을 아는 만큼만 채워 주세요.
+
+        **개인정보는 적지 마세요.** 이 글은 누구나 볼 수 있습니다. 이름, 전화번호, 전자우편, 내부 문서 내용, 공개되지 않은 조례안은 넣지 않습니다. 공개된 조례와 법령의 이름과 조문만으로 충분합니다.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 어떤 경우인가요
+      options:
+        - 틀리게 짚음 (고칠 곳이 아닌데 고치라고 함)
+        - 놓침 (고칠 곳인데 나오지 않음)
+        - 내용이 다름 (짚기는 했는데 설명이나 고칠 문구가 틀림)
+    validations:
+      required: true
+  - type: dropdown
+    id: screen
+    attributes:
+      label: 어느 화면인가요
+      options:
+        - 조례 건강검진
+        - 위임조례 자가진단
+        - 위임사항 확인
+        - 의견조회 회신
+        - 조례 고치기
+        - 조례 만들기 (초안 검사 포함)
+        - 전국 현황
+        - 그 밖
+    validations:
+      required: true
+  - type: input
+    id: org
+    attributes:
+      label: 기관명
+      description: 설정의 '우리 기관'에 고른 지자체
+      placeholder: 예) ○○광역시, ○○도 ○○군
+    validations:
+      required: true
+  - type: input
+    id: ordinance
+    attributes:
+      label: 조례(자치법규) 이름
+      placeholder: 예) ○○시 주차장 설치 및 관리 조례
+    validations:
+      required: true
+  - type: input
+    id: article
+    attributes:
+      label: 조문
+      placeholder: 예) 제5조제2항제3호, 별표 1
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 법제비서가 보여 준 결과
+      description: 화면이나 보고서에 나온 문장을 그대로 옮겨 주세요. 놓친 경우에는 "나오지 않음"이라고 적으면 됩니다.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 결과
+      description: 어떻게 나와야 맞는지와 그 근거(법령 이름과 조문)를 적어 주세요.
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: 검진한 날짜
+      description: 키 없이 저장본으로 본 것이면 그렇게 적어 주세요.
+      placeholder: 예) 2026. 12. 1. / 저장본
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 확인
+      options:
+        - label: 이 글에 개인정보와 공개되지 않은 자료를 넣지 않았습니다.
+          required: true

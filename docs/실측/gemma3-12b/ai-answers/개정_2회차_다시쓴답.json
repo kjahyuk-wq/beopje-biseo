@@ -1,0 +1,1 @@
+{"data":{"no_change_needed":true,"summary":"별표 1의 대강당과 소강당 란에 각각 '20,000원'을 '25,000원'으로 수정하는 작업은, 해당 란이 존재하지 않아 수정 지시를 수행할 수 없습니다. 별표 1을 확인하여 란 이름을 정확하게 표기해야 합니다.","reason":"별표 1의 란 이름 오류","main_points":["별표 1의 란 이름을 확인"],"edits":[],"addenda":[]},"model":"gemma-run2","provider":"openai","usage":{"input":4073,"output":157}}

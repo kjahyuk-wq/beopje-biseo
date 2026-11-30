@@ -1,0 +1,24 @@
+name: 기능 제안과 그 밖의 문의
+description: 있으면 좋을 기능, 설치가 안 되는 문제, 쓰다가 막힌 곳을 알려 주세요.
+title: "[제안] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **개인정보는 적지 마세요.** 이 글은 누구나 볼 수 있습니다. 화면 그림을 붙일 때는 이름이나 전화번호, 인증키가 보이지 않는지 확인해 주세요.
+  - type: textarea
+    id: what
+    attributes:
+      label: 무엇을 하려고 하셨나요
+      description: 업무에서 어떤 일을 하다가 필요했는지 적어 주시면 도움이 됩니다.
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: 지금은 어떻게 되나요, 어떻게 되면 좋을까요
+  - type: input
+    id: env
+    attributes:
+      label: 쓰는 환경
+      placeholder: 예) 윈도우 11, 행정망 PC, 키 없이 사용

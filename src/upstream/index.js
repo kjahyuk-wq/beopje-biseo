@@ -1,0 +1,103 @@
+/**
+ * 상위법 확인 — 조례 하나를 고르면, 그 조례가 인용한 법령이 조례 시행일 뒤에 바뀌었는지 본다.
+ *
+ *   인용 법령    조례 조문에서 「…법」·같은 법 시행령·약칭으로 인용한 법률·대통령령·부령 (자치법규·고시는 뺀다)
+ *   현행 이름    이름이 바뀐 법령은 법제처 연혁으로 현행 이름을 찾는다 (건강검진과 같은 규칙)
+ *   바뀐 조문    법제처 신구법 비교 — 가장 최근 개정의 전·후 조문
+ *   인용 조문    조례가 인용한 조가 그 개정에서 바뀌었는지, 번호가 옮겨 갔는지(“제4조의3(온라인 공연예술의 지원)” → 지금은 제4조의5)
+ *
+ * 결과는 화면의 ‘상위법 확인’ 상자와, ‘이 개정에 맞춰 고치기’로 개정안을 만들 때 AI에 주는 근거(upstreamContext)에 쓴다.
+ * 판정은 규칙(AI 없음). 신구법 비교는 가장 최근 개정 하나라, 그 사이 여러 번 바뀌었으면 횟수만 알린다.
+ */
+import { getOrdinance, findLaw, getOldAndNew, revisionsSince } from '../law/api.js';
+import { citedLaws } from '../impact/citations.js';
+import { isLocalName, locText, checkLoc } from '../checkup/index.js';
+import { kstToday } from '../config.js';
+import { clip } from '../bill/text.js';
+
+const STATUTE = /(법|법률|령|시행규칙|규칙)$/;
+const NOT_LAW = /(방법|기법|용법|수법|해법|편법|요법|어법|문법|비법|화법|배열법|^특별법)$/;
+const joKey = (l) => `${l.jo}-${l.joSub || 0}`;
+const MAX_LAWS = 25; // 인용 법령이 아주 많은 조례(행정기구 설치 조례 등)는 앞에서부터
+
+/**
+ * @returns {
+ *   ordinance: { mst, name, effective },
+ *   laws: [{ name: 현행 이름, cited: 조례에 적힌 이름, link, status: 'cited'|'changed'|'same'|'notFound'|'error',
+ *            renamedFrom, revision: { effective, kind, future }, since: 조례 이후 개정 수,
+ *            changes: [{ label, title, old, new, cited, movedTo }], places: [{ article, where, context }] }]
+ * }
+ */
+export async function upstreamCheck(mst, { log = () => {} } = {}) {
+  const ord = await getOrdinance(mst);
+  const today = kstToday();
+  // 인용을 법령별로 모은다 (조례에 적힌 표기 그대로 → 현행 이름은 아래에서)
+  const groups = new Map();
+  for (const c of citedLaws(ord)) {
+    if (!STATUTE.test(c.name) || NOT_LAW.test(c.name) || isLocalName(c.display)) continue;
+    const g = groups.get(c.name) ?? { display: c.display, locs: new Map(), places: [] };
+    for (const l of c.locs) if (l.jo && !l.annex) g.locs.set(joKey(l), l);
+    g.places.push({ article: `${c.article.label}${c.article.title ? `(${c.article.title})` : ''}`, where: c.locs.filter((l) => l.jo).map(locText).join(', '), context: c.context });
+    groups.set(c.name, g);
+  }
+  // 법령마다 따로라 4개씩 함께 (법제처 호출 자체는 api.js가 0.3초 간격으로 줄 세운다)
+  const list = [...groups.values()].slice(0, MAX_LAWS);
+  const laws = [];
+  for (let i = 0; i < list.length; i += 4) laws.push(...await Promise.all(list.slice(i, i + 4).map((g) => checkLaw(g, ord, today, log))));
+  // 인용한 조가 현행에 없음(broken)·인용 조문이 바뀜(cited) → 조례 뒤 개정(changed) → 이름만 바뀜(renamed) → …
+  const rank = { broken: 0, cited: 0, changed: 1, renamed: 2, notFound: 3, error: 4, same: 5 };
+  laws.sort((a, b) => rank[a.status] - rank[b.status] || (b.revision?.effective ?? '').localeCompare(a.revision?.effective ?? ''));
+  return { ordinance: { mst: ord.mst, name: ord.name, effective: ord.effective }, laws, more: Math.max(0, groups.size - MAX_LAWS) };
+}
+
+async function checkLaw(g, ord, today, log) {
+  log(`  「${g.display}」 확인 중`);
+  try {
+      const found = await findLaw(g.display);
+      if (!found) return { name: g.display, cited: g.display, status: 'notFound', changes: [], places: g.places };
+      const law = found.law;
+      // 날짜와 상관없이: 인용한 조·항·호가 지금 법에 있는지 (조례가 그 뒤 다른 이유로 개정돼 시행일이 늦어진 경우도 잡는다)
+      const broken = [...g.locs.values()].map((l) => ({ where: locText(l), why: checkLoc(law, l) })).filter((x) => x.why)
+        .map((x) => ({ where: x.where, why: { missingArticle: '없는 조', deletedArticle: '삭제된 조', missingPart: '없는 항·호', deletedPart: '삭제된 항·호' }[x.why] }));
+      const oan = await getOldAndNew(law.name, law.lawId).catch(() => null);
+      const changedAfter = !!oan && oan.after.effective > ord.effective;
+      // 같은 번호에 다른 조가 들어선 경우: 옛 조 제목이 다른 번호의 새 조 제목으로 나오면 그리로 옮긴 것
+      const titleOf = (t) => t.match(/^제\d+조(?:의\d+)?\s*\(([^)]*)\)/)?.[1] ?? null;
+      const changes = (oan?.articles ?? []).map((a) => {
+        const oldTitle = titleOf(a.old), newTitle = titleOf(a.new);
+        const moved = oldTitle && newTitle && oldTitle !== newTitle ? oan.articles.find((b) => b !== a && titleOf(b.new) === oldTitle) : null;
+        return { label: a.label, title: a.title, old: a.old, new: a.new, cited: g.locs.has(`${a.jo}-${a.joSub || 0}`), movedTo: moved ? `${moved.label}(${oldTitle})` : null };
+      });
+      const cited = changedAfter && changes.some((c) => c.cited);
+      return {
+        name: law.name, cited: g.display, link: law.link, renamedFrom: found.renamedFrom ?? null, lawId: law.lawId,
+        status: broken.length ? 'broken' : cited ? 'cited' : changedAfter ? 'changed' : found.renamedFrom ? 'renamed' : 'same',
+        broken,
+        revision: oan ? { effective: oan.after.effective, kind: oan.after.kind, before: oan.before.effective, future: oan.after.effective > today, overlap: oan.overlap } : null,
+        since: changedAfter ? await revisionsSince(law.name, law.lawId, ord.effective).catch(() => null) : 0,
+        changes: changedAfter ? changes : [], places: g.places, citedLocs: [...g.locs.values()].map(locText),
+      };
+  } catch (e) { return { name: g.display, cited: g.display, status: 'error', error: e.message, changes: [], places: g.places }; }
+}
+
+/**
+ * ‘이 개정에 맞춰 고치기’ — AI에 줄 상위법 개정 내용 (의안원문을 올렸을 때와 같은 꼴)
+ * 조례가 인용한 조를 먼저, 나머지 바뀐 조는 15개까지, 한 조는 1,500자까지
+ */
+export function upstreamContext(entry, ordName) {
+  const r = entry.revision;
+  const ordered = [...entry.changes.filter((c) => c.cited), ...entry.changes.filter((c) => !c.cited)];
+  const shown = ordered.slice(0, 15);
+  const lines = [`상위법 개정: 「${entry.name}」 (${r.kind ?? '개정'}, ${r.effective} 시행 — 법제처 신구법 비교, 비교한 앞 판 ${r.before} 시행)`];
+  if (r.overlap) lines.push('주의: 시행 예정 개정이 겹쳐, 아래 “개정 전”이 지금 시행 중인 판이 아니라 더 늦게 시행될 판일 수 있음');
+  if (entry.broken?.length) lines.push(`이 조례가 인용한 곳 중 지금 법에 없는 것: ${entry.broken.map((b) => `${b.where}(${b.why})`).join(', ')}`);
+  if (entry.renamedFrom) lines.push(`이 조례는 옛 이름 「${entry.renamedFrom}」으로 인용하고 있음`);
+  if (entry.since > 1) lines.push(`이 조례 시행 뒤 이 법령은 ${entry.since}번 개정됨 — 아래는 가장 최근 개정만`);
+  for (const c of shown) {
+    lines.push(`- ${c.label}${c.title ? `(${c.title})` : ''}${c.cited ? ' ← 이 조례가 인용한 조' : ''}${c.movedTo ? ` — 옛 조는 ${c.movedTo}로 옮겨짐` : ''}`);
+    lines.push(`  개정 전: ${c.old ? clip(c.old, 1500) : '(신설)'}`, `  개정 후: ${c.new ? clip(c.new, 1500) : '(삭제)'}`);
+  }
+  if (ordered.length > shown.length) lines.push(`(그 밖에 ${ordered.length - shown.length}개 조가 바뀜)`);
+  lines.push('', `이 조례(${ordName})가 「${entry.cited}」을(를) 인용한 곳:`, ...entry.places.map((p) => `- ${p.article}${p.where ? ` — ${p.where}` : ''}: ${p.context}`));
+  return lines.join('\n');
+}

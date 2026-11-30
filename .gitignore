@@ -1,0 +1,10 @@
+node_modules/
+samples/
+out/
+.env
+author.json
+*.log
+!docs/실측/**/*.log
+org-settings.json
+org-settings.json.tmp
+release/

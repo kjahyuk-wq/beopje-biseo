@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>법령안 검토 보고서</title>
+<style>
+:root{--bg:#f6f5f1;--panel:#fff;--fg:#1c1c1a;--sub:#6a6963;--line:#e4e2db;--soft:#f1efe9;
+--high:#b3261e;--high-bg:#fbe9e7;--medium:#8a5300;--medium-bg:#fcf0d6;--low:#2f5d8a;--low-bg:#e5eef8;--ok:#1b6e45;--ok-bg:#e2f3e9;--none:#7a7973;--none-bg:#efeee9;
+--mark:#ffe98a;--ins:#c6efd2;--del:#f7cfca;--accent:#1f4e79}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--panel:#1d1d1b;--fg:#ecebe5;--sub:#a09f98;--line:#33322e;--soft:#252523;
+--high:#ff8b80;--high-bg:#3b1a17;--medium:#f0c264;--medium-bg:#352a12;--low:#8fb8e8;--low-bg:#1a2a3b;--ok:#71d39f;--ok-bg:#16301f;--none:#a09f98;--none-bg:#2a2a27;
+--mark:#5d4f0f;--ins:#1c4a2b;--del:#5c2320;--accent:#8fb8e8}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:15.5px/1.7 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+code{font:12.5px ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+a{color:var(--accent)}
+.sub{color:var(--sub);font-size:13px;font-weight:400}
+.top{padding:22px 24px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.top h1{margin:0;font-size:21px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:10px;font-size:14px;color:var(--sub)}.stats b{color:var(--fg);font-size:18px;margin-right:3px}
+.layout{display:grid;grid-template-columns:280px minmax(0,1fr);max-width:1320px;margin:0 auto}
+.side{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:16px 12px;border-right:1px solid var(--line)}
+.side-item{display:block;padding:10px 12px;border-radius:10px;color:inherit;text-decoration:none;margin-bottom:4px}
+.side-item:hover{background:var(--soft)}.side-item.on{background:var(--panel);box-shadow:0 0 0 1px var(--line)}
+.side-title{display:block;font-weight:600;line-height:1.45}.side-meta{display:flex;gap:8px;align-items:center;margin-top:4px}
+main{padding:22px 28px 80px;min-width:0}
+.bill-head h2{margin:6px 0 2px;font-size:22px;line-height:1.4}
+.badge{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12.5px;font-weight:600;white-space:nowrap;background:var(--none-bg);color:var(--none)}
+.badge.high{background:var(--high-bg);color:var(--high)}.badge.medium,.badge.reply{background:var(--medium-bg);color:var(--medium)}.badge.low{background:var(--low-bg);color:var(--low)}.badge.ok,.badge.none{background:var(--ok-bg);color:var(--ok)}
+.badge.done,.badge.guide,.badge.todo{background:var(--none-bg);color:var(--none)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:18px 0 20px;overflow-x:auto}
+.tab{appearance:none;border:0;background:none;color:var(--sub);font:inherit;font-weight:600;padding:10px 14px;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+.tab span{font-size:12px;background:var(--soft);border-radius:999px;padding:0 7px;margin-left:4px}
+.tab.on{color:var(--fg);border-bottom-color:var(--fg)}
+.panel{max-width:920px}
+.verdict{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:14px 16px;border-radius:12px;margin-bottom:16px;background:var(--none-bg)}
+.verdict b{font-size:16px}.verdict.reply{background:var(--medium-bg)}.verdict.reply b{color:var(--medium)}.verdict.none{background:var(--ok-bg)}.verdict.none b{color:var(--ok)}
+.callout{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:14px 18px;margin-bottom:18px}
+.callout.soft{border-left-color:var(--low)}.callout p{margin:6px 0}.callout-title{font-weight:700;font-size:14px}
+.op-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin-bottom:14px}
+.op-card header{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--fg);color:var(--panel);font-size:12.5px;font-weight:700}
+.op-card dl{display:grid;grid-template-columns:64px 1fr;gap:8px 14px;margin:0}.op-card dt{color:var(--sub);font-size:13px;font-weight:600;padding-top:2px}.op-card dd{margin:0}
+.fold{margin-top:18px}.fold summary{cursor:pointer;font-weight:600;color:var(--sub)}
+ul.plain{list-style:none;padding:0;margin:8px 0}ul.plain>li{padding:10px 0;border-top:1px solid var(--line)}ul.plain>li:first-child{border-top:0}
+.quote{color:var(--sub);font-size:13.5px;margin-top:4px;padding-left:10px;border-left:2px solid var(--line)}
+.lead{margin:0 0 14px}.t-medium{color:var(--medium)}.t-high{color:var(--high)}
+.empty{color:var(--sub);padding:14px 16px;background:var(--soft);border-radius:10px}.empty.small{padding:8px 12px;font-size:13.5px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}thead th{background:var(--soft);font-size:13px}
+.org-sum{width:auto;min-width:360px;margin:6px 0 16px}.org-sum td{text-align:center;font-weight:700;font-variant-numeric:tabular-nums;min-width:56px}
+.org-sum td.high{color:var(--high)}.org-sum td.medium{color:var(--medium)}.org-sum td.low{color:var(--low)}.org-sum td.none,.org-sum td.zero{color:var(--sub);font-weight:400}
+.filters{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-bottom:12px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--fg);font:inherit;font-size:13.5px;padding:4px 12px;border-radius:999px;cursor:pointer}
+.chip span{color:var(--sub);font-size:12px}.chip.on{background:var(--fg);color:var(--panel);border-color:var(--fg)}.chip.on span{color:inherit;opacity:.75}
+.toggle{font-size:13.5px;color:var(--sub);cursor:pointer}
+.org-group{margin:20px 0}.org-group h4{margin:0 0 8px;font-size:16px;padding-bottom:6px;border-bottom:2px solid var(--fg)}
+.ord{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.ord summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:baseline;padding:10px 14px;cursor:pointer;list-style:none}
+.ord summary::-webkit-details-marker{display:none}
+.ord-name{font-weight:600}.ord-why{grid-column:2;color:var(--sub);font-size:13.5px}
+.tag{grid-column:2;justify-self:start;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--sub)}
+.ord-body{padding:0 14px 10px}
+.tag.ok{color:var(--ok);border-color:var(--ok)}.tag.warn{color:var(--medium);border-color:var(--medium)}
+.amend-box{margin:6px 0 4px;padding:10px 12px;border-radius:8px;background:var(--soft);font-size:14px}.amend-box.ok{background:var(--ok-bg)}.amend-box.warn{background:var(--medium-bg)}
+.ord[data-level="high"]{border-left:4px solid var(--high)}.ord[data-level="medium"]{border-left:4px solid var(--medium)}
+h4{font-size:15px;margin:22px 0 8px}.prose p{margin:4px 0}ol.ops{padding-left:22px}ol.ops li{margin:6px 0}
+.scroll{overflow-x:auto}.cmp td{width:50%}.cmp tr.chg td{background:color-mix(in srgb,var(--mark) 22%,transparent)}.cmp tr.heading td{color:var(--sub)}.cmp tr.dochead td{background:var(--soft);font-weight:600}
+mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 2px}.dash{color:var(--sub);letter-spacing:1px}
+.grid td:first-child{width:36px;color:var(--sub)}.grid td:last-child{width:220px}
+.issues .issue{padding:10px 14px;border-radius:0 8px 8px 0;border-left:4px solid;margin-bottom:8px;border-top:0}
+.issue.high{border-color:var(--high);background:var(--high-bg)}.issue.medium{border-color:var(--medium);background:var(--medium-bg)}
+.diff{margin-top:8px;display:grid;gap:4px;font-size:14px}.diff>div{background:var(--panel);border-radius:6px;padding:6px 10px}.lab{display:inline-block;min-width:52px;color:var(--sub);font-size:12px;font-weight:700;margin-right:6px}
+ins{background:var(--ins);text-decoration:none;border-radius:3px;padding:0 2px}del{background:var(--del);border-radius:3px;padding:0 2px}
+.ok-line{color:var(--ok);font-weight:600}
+.side-select{display:none}
+@media (max-width:860px){.layout{grid-template-columns:1fr}.side{display:none}.side-select{display:block;width:100%;margin:12px 0 0;padding:10px;font:inherit;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+main{padding:16px 16px 60px}.op-card dl{grid-template-columns:1fr}.op-card dt{padding-top:6px}.org-sum{min-width:0}}
+</style></head><body>
+<header class="top">
+  <h1>법령 제·개정안 검토 보고서</h1>
+  <div class="stats"><span><b>1</b>건 검토</span><span><b style="color:var(--medium)">1</b>회신 필요</span><span><b style="color:var(--ok)">0</b>의견 없음</span><span>2026. 10. 26. 작성</span></div>
+  <select class="side-select" aria-label="의안 선택"><option value="0">[회신 필요 3건] 재한외국인 처우 기본법</option></select>
+</header>
+<div class="layout">
+  <nav class="side" aria-label="의안 목록"><a class="side-item" href="#bill-0" data-idx="0">
+      <span class="side-title">재한외국인 처우 기본법</span>
+      <span class="side-meta"><span class="badge reply">회신 필요 3건</span></span></a></nav>
+  <main><article class="bill" id="bill-0" data-idx="0" hidden>
+    <header class="bill-head">
+      <div class="bill-verdict"><span class="badge reply">회신 필요 3건</span></div>
+      <h2>재한외국인 처우 기본법 일부개정법률안</h2>
+      <p class="sub">서영교의원 대표발의 · 발의 2026. 9. 11 · <code>재한외국인처우기본법_일부개정법률안_의안원문.hwpx</code></p>
+    </header>
+    <nav class="tabs" role="tablist"><button role="tab" class="tab on" data-tab="opinion">검토의견 <span>3</span></button><button role="tab" class="tab" data-tab="impact">자치법규 영향 <span>7</span></button><button role="tab" class="tab" data-tab="content">개정 내용</button><button role="tab" class="tab" data-tab="check">대조 점검 <span>오류 2</span></button></nav>
+    <section class="panel" data-panel="opinion"><div class="verdict reply"><b>회신 필요 · 의견 3건</b><span>검토의견서: <a href="/jobs/da7b99fc9a/opinions/%5B%EA%B2%80%ED%86%A0%EC%9D%98%EA%B2%AC%5D_%EC%9E%AC%ED%95%9C%EC%99%B8%EA%B5%AD%EC%9D%B8_%EC%B2%98%EC%9A%B0_%EA%B8%B0%EB%B3%B8%EB%B2%95_%EB%8C%80%EC%A0%84%EA%B4%91%EC%97%AD%EC%8B%9C_%E2%97%8B%E2%97%8B%EA%B3%BC.hwpx" download>[검토의견]_재한외국인_처우_기본법_대전광역시_○○과.hwpx</a> (서식 검토의견_양식.hwpx)</span></div><section class="callout">
+      <div class="callout-title">AI 검토 요약</div>
+      <p>재한외국인 처우 기본법 일부개정안은 대전광역시의 기존 조례 및 사업과 관련성이 높아 검토가 필요하며, 특히 재정 지원 및 센터 운영과 관련된 사항에 대한 구체적인 실행 방안 마련이 요구됨.</p>
+      <p class="sub">검토 분야 · 법무담당관실</p>
+      <p class="sub">openai gemma3-12b-32k · 저장된 결과 · 참고 자료: 개정 조항 1개, 대전시 자치법규 조문 9개 · 근거가 맞지 않아 뺀 의견 1건</p>
+    </section>
+    <article class="op-card">
+      <header><span class="num">1</span><span class="badge medium">재정 부담</span><span class="sub">확신 중간</span></header>
+      <dl>
+        <dt>개정안</dt><dd>제11조의2 제5항<br>국가 및 지방자치단체는 제1항 및 제2항에 따라 업무를 수행하는 센터에 대하여 예산의 범위에서 그 운영에 필요한 비용의 전부 또는 일부를 보조할 수 있다.</dd>
+        <dt>수정안</dt><dd>센터 운영에 필요한 비용 보조</dd>
+        <dt>사유</dt><dd>개정안은 센터 운영에 대한 지방자치단체의 예산 보조 근거를 마련하고 있으나, 구체적인 보조 비율 및 지원 기준 등에 대한 규정이 없어 대전광역시에 지방비 부담이 발생할 수 있음. 이에 국비 지원 근거 및 비율에 대한 검토가 필요함.<br>(근거: 부칙, 안 제11조의2)</dd>
+      </dl>
+    </article>
+    <article class="op-card">
+      <header><span class="num">2</span><span class="badge medium">자치법규 정합성</span><span class="sub">확신 중간</span></header>
+      <dl>
+        <dt>개정안</dt><dd>제11조의2 제1항 제4호<br>지방자치단체가 재한외국인 등의 정착지원을 위해 필요하다고 인정하는 사무</dd>
+        <dt>수정안</dt><dd>지방자치단체의 사무 범위</dd>
+        <dt>사유</dt><dd>개정안은 지방자치단체장에 재한외국인 등의 정착 지원을 위해 필요하다고 인정하는 사무를 위임하고 있으나, 구체적인 범위 및 내용이 불명확하여 지방자치단체의 자율성이 침해될 수 있음. 또한, 해당 사무 수행을 위한 인력 및 예산 확보 방안 마련이 필요함.<br>(근거: 안 제11조의2)</dd>
+      </dl>
+    </article>
+    <article class="op-card">
+      <header><span class="num">3</span><span class="badge medium">자치법규 정합성</span><span class="sub">확신 중간</span></header>
+      <dl>
+        <dt>개정안</dt><dd>제11조의2 제7항<br>그 밖에 센터의 설치ㆍ지정 기준, 운영 방법 등에 관하여 필요한 사항은 대통령령으로 정한다.</dd>
+        <dt>수정안</dt><dd>센터 설치·지정 기준</dd>
+        <dt>사유</dt><dd>센터의 설치 및 운영과 관련된 세부 사항이 대통령령으로 정하도록 위임되어 있어, 지방자치단체의 자율성이 제한될 우려가 있음. 헌법에 위배될 가능성을 검토해야함<br>(근거: 안 제11조의2)</dd>
+      </dl>
+    </article><details class="fold"><summary>회신서에 넣지 않은 참고 사항 4건 <span class="sub">부처에 보낼 의견은 아니지만 담당자가 알아 두면 좋은 것</span></summary>
+      <p class="sub">문구 오류: 개정문과 신·구조문대비표가 서로 다르거나 글자가 틀린 곳 — 부처 법제 심사에서 고칠 몫이라 회신하지 않습니다 · 지자체 언급 조항: “지방자치단체는 …”처럼 우리 업무가 생길 수 있는 조항 · 확신 낮은 의견: AI가 근거가 약하다고 본 의견</p>
+      <ul class="plain"><li><span class="badge none">지자체 언급 조항</span> <b>제11조의2</b><div>지방자치단체를 직접 언급(지방자치단체) — 사무·재정 부담이 생기는지 소관 부서가 판단</div><div class="quote">제11조의2(이주민 정착지원센터) ① 국가 및 지방자치단체는 다음 각 호의 업무를 수행하는 이주민 정착지원센터(이하 “센터”라 한다)를 설치 또는 지정ㆍ운영할 수 있다. 1. 「출입국관리법」 제39조에 따른 …</div></li><li><span class="badge none">문구 오류</span> <b>제11조의2제3항</b><div>개정문(‘…하는 경우에는 지정 취소…’)과 신·구조문대비표(‘…하는 경우에 지정 취소…’)의 문구가 서로 다름 — 하나로 일치시킬 필요</div><div class="quote">안 제11조의2제3항<br>③ 법무부장관은 센터가 각 호의 어느 하나에 해당하는 경우에 지정 취소, 시정 명령 또는 경고를 할 수 있다. 다만 제1호에 해당하는 경우에는 지정을 취소하여야 한다.</div></li><li><span class="badge none">문구 오류</span> <b>제11조의2제4항</b><div>신·구조문대비표에 깨진 글자(‘ᄅᆞ’)가 있음 — 개정문(‘…제3항에 따라 센터의 지…’)에 맞춰 정정 필요</div><div class="quote">안 제11조의2제4항<br>④ 법무부장관은 제3항에 따ᄅᆞ 센터의 지정을 취소할 경우에는 청문을 실시하여야 한다.</div></li><li><span class="badge none">문구 오류</span> <b>제11조의2제1항제5호</b><div>“대통령으로 정하는” — 하위법령 위임 문구이므로 “대통령령으로 정하는”의 오기로 보임</div><div class="quote">안 제11조의2제1항제5호<br>5. 그 밖에 재한외국인 등의 처우개선을 위하여 대통령으로 정하는 사항</div></li></ul></details></section>
+    <section class="panel" data-panel="impact" hidden><p class="lead">「재한외국인 처우 기본법」을(를) 인용한 대전광역시·자치구 조례·규칙 <b>7건</b> <span class="sub">(본문 검색 후보 7건 중 조문에서 실제 인용을 확인한 것)</span></p><section class="callout soft"><div class="callout-title">지자체를 직접 언급하는 개정 조항</div>
+      <ul class="plain"><li><b>안 제11조의2</b> <span class="sub">지방자치단체</span><div class="quote">제11조의2(이주민 정착지원센터) ① 국가 및 지방자치단체는 다음 각 호의 업무를 수행하는 이주민 정착지원센터(이하 “센터”라 한다)를 설치 또는 지정ㆍ운영할 수 있다. 1. 「출입국관리법」 제39조에 따른 …</div></li></ul></section><table class="org-sum"><thead><tr><th>기관</th><th>높음</th><th>중간</th><th>낮음</th><th>무관</th></tr></thead><tbody>
+      <tr><th>본청</th><td class="zero">·</td><td class="zero">·</td><td class="zero">·</td><td class="none">2</td></tr><tr><th>대덕구</th><td class="zero">·</td><td class="zero">·</td><td class="zero">·</td><td class="none">1</td></tr><tr><th>서구</th><td class="zero">·</td><td class="zero">·</td><td class="zero">·</td><td class="none">1</td></tr><tr><th>유성구</th><td class="zero">·</td><td class="zero">·</td><td class="zero">·</td><td class="none">2</td></tr><tr><th>중구</th><td class="zero">·</td><td class="zero">·</td><td class="zero">·</td><td class="none">1</td></tr>
+    </tbody></table><div class="filters" data-bill="0">
+      <div class="chips" role="group" aria-label="기관">
+        <button class="chip on" data-org="*">전체 <span>7</span></button>
+        <button class="chip" data-org="대전광역시">본청 <span>2</span></button><button class="chip" data-org="대전광역시 대덕구">대덕구 <span>1</span></button><button class="chip" data-org="대전광역시 서구">서구 <span>1</span></button><button class="chip" data-org="대전광역시 유성구">유성구 <span>2</span></button><button class="chip" data-org="대전광역시 중구">중구 <span>1</span></button>
+      </div>
+      <label class="toggle"><input type="checkbox" class="show-none"> 무관한 인용도 보기</label>
+    </div><section class="org-group" data-org="대전광역시">
+        <h4>본청 <span class="sub">2건 (무관 2)</span></h4>
+        <p class="empty small only-none">이번 개정과 무관한 인용만 있습니다.</p>
+        <details class="ord" data-level="none" data-org="대전광역시" hidden>
+        <summary><span class="badge none">무관</span><span class="ord-name">외국인주민 지원 조례</span><span class="ord-why">제13조 · 인용한 제19조은(는) 이번 개정과 무관</span></summary>
+        <div class="ord-body"><p class="sub"><a href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2000971" target="_blank" rel="noopener">대전광역시 외국인주민 지원 조례 ↗</a> · 시행 2024-12-27</p><ul class="plain"><li>
+        <div><span class="badge none">무관</span> <b>제13조</b>(세계인의 날 기념) · 인용 제19조</div>
+        <div>인용한 제19조은(는) 이번 개정과 무관</div>
+        <div class="quote">① 시장은 「재한외국인 처우 기본법」 제19조에 따른 세계인의 날 및 세계인 주간을 기념하기 위하여 다음 각 호의 행사를 실시할 수 있다.</div></li></ul></div>
+      </details><details class="ord" data-level="none" data-org="대전광역시" hidden>
+        <summary><span class="badge none">무관</span><span class="ord-name">폭력 피해 이주여성 지원 조례</span><span class="ord-why">제2조 · 인용한 제2조제1호, 제2조제3호은(는) 이번 개정과 무관</span></summary>
+        <div class="ord-body"><p class="sub"><a href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2046907" target="_blank" rel="noopener">대전광역시 폭력 피해 이주여성 지원 조례 ↗</a> · 시행 2025-06-27</p><ul class="plain"><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제1호, 제2조제3호</div>
+        <div>인용한 제2조제1호, 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">2. “이주여성”이란 「재한외국인 처우 기본법」 제2조제1호 및 제3호의 재한외국인과 결혼이민자 및 「국적법」 제4조에 따라 귀화 허가를 받은 사람 중 성별에 기반한 여성을 말한다.</div></li></ul></div>
+      </details>
+      </section><section class="org-group" data-org="대전광역시 대덕구">
+        <h4>대덕구 <span class="sub">1건 (무관 1)</span></h4>
+        <p class="empty small only-none">이번 개정과 무관한 인용만 있습니다.</p>
+        <details class="ord" data-level="none" data-org="대전광역시 대덕구" hidden>
+        <summary><span class="badge none">무관</span><span class="ord-name">다문화가족 지원에 관한 조례</span><span class="ord-why">제2조 · 인용한 제2조제3호은(는) 이번 개정과 무관</span></summary>
+        <div class="ord-body"><p class="sub"><a href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2046251" target="_blank" rel="noopener">대전광역시 대덕구 다문화가족 지원에 관한 조례 ↗</a> · 가족친화과 · 시행 2025-07-01</p><ul class="plain"><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가. 「재한외국인 처우 기본법」 제2조제3호의 결혼이민자와 「국적법」 제2조부터 제4조까지의 규정에 따라 대한민국 국적을 취득한 자로 이루어진 가족</div></li><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가. 「재한외국인 처우 기본법」제2조제3호의 결혼이민자</div></li></ul></div>
+      </details>
+      </section><section class="org-group" data-org="대전광역시 서구">
+        <h4>서구 <span class="sub">1건 (무관 1)</span></h4>
+        <p class="empty small only-none">이번 개정과 무관한 인용만 있습니다.</p>
+        <details class="ord" data-level="none" data-org="대전광역시 서구" hidden>
+        <summary><span class="badge none">무관</span><span class="ord-name">다문화가족 지원에 관한 조례</span><span class="ord-why">제2조 · 인용한 제2조제3호은(는) 이번 개정과 무관</span></summary>
+        <div class="ord-body"><p class="sub"><a href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2166965" target="_blank" rel="noopener">대전광역시 서구 다문화가족 지원에 관한 조례 ↗</a> · 성평등가족과 · 시행 2026-10-01</p><ul class="plain"><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가.「재한외국인 처우 기본법」 제2조제3호의 결혼이민자와 「국적법」 제2조에 따라 출생 시부터 대한민국 국적을 취득한 자로 이루어진 가족나.「국적법」 제4조에 따라 귀화허가를 받은 자와 같은 법 제2조에 따라 출생 시부터 대한민국 국적을 취득한 자로 이루어진 가족</div></li><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가. 「재한외국인 처우 기본법」 제2조제3호의 결혼이민자</div></li></ul></div>
+      </details>
+      </section><section class="org-group" data-org="대전광역시 유성구">
+        <h4>유성구 <span class="sub">2건 (무관 2)</span></h4>
+        <p class="empty small only-none">이번 개정과 무관한 인용만 있습니다.</p>
+        <details class="ord" data-level="none" data-org="대전광역시 유성구" hidden>
+        <summary><span class="badge none">무관</span><span class="ord-name">다문화가족 지원에 관한 조례</span><span class="ord-why">제2조 · 인용한 제2조제3호은(는) 이번 개정과 무관</span></summary>
+        <div class="ord-body"><p class="sub"><a href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2169261" target="_blank" rel="noopener">대전광역시 유성구 다문화가족 지원에 관한 조례 ↗</a> · 사회돌봄과 · 시행 2026-09-23</p><ul class="plain"><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가.「재한외국인 처우 기본법」제2조제3호의 결혼이민자와 「국적법」제2조부터 제4조까지에 따라 대한민국 국적을 취득한 자로 이루어진 가족나.「국적법」제3조 및 제4조에 따라 대한민국 국적을 취득한 자와 같은 법 제2조부터 제4조까지의 규정에 따라 대한민국 국적을 취득한 자로 이루어진 가족</div></li><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가.「재한외국인 처우 기본법」제2조제3호의 결혼이민자나.「국적법」제4조에 따라 귀화허가를 받은 자</div></li></ul></div>
+      </details><details class="ord" data-level="none" data-org="대전광역시 유성구" hidden>
+        <summary><span class="badge none">무관</span><span class="ord-name">외국인주민 지원 조례</span><span class="ord-why">제7조의2 · 인용한 제19조은(는) 이번 개정과 무관</span></summary>
+        <div class="ord-body"><p class="sub"><a href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2056605" target="_blank" rel="noopener">대전광역시 유성구 외국인주민 지원 조례 ↗</a> · 기획예산과 · 시행 2025-07-14</p><ul class="plain"><li>
+        <div><span class="badge none">무관</span> <b>제7조의2</b>(세계인의 날 기념) · 인용 제19조</div>
+        <div>인용한 제19조은(는) 이번 개정과 무관</div>
+        <div class="quote">① 구청장은 「재한외국인 처우 기본법」 제19조에 따른 세계인의 날 및 세계인 주간을 기념하기 위하여 다음 각 호의 행사를 실시할 수 있다.</div></li></ul></div>
+      </details>
+      </section><section class="org-group" data-org="대전광역시 중구">
+        <h4>중구 <span class="sub">1건 (무관 1)</span></h4>
+        <p class="empty small only-none">이번 개정과 무관한 인용만 있습니다.</p>
+        <details class="ord" data-level="none" data-org="대전광역시 중구" hidden>
+        <summary><span class="badge none">무관</span><span class="ord-name">다문화가족 지원에 관한 조례</span><span class="ord-why">제2조 · 인용한 제2조제3호은(는) 이번 개정과 무관</span></summary>
+        <div class="ord-body"><p class="sub"><a href="https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2096071" target="_blank" rel="noopener">대전광역시 중구 다문화가족 지원에 관한 조례 ↗</a> · 여성아동과 · 시행 2025-12-23</p><ul class="plain"><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가.「재한외국인 처우 기본법」제2조제3호의 결혼이민자와 「국적법」제2조부터 제4조까지에 따라 대한민국 국적을 취득한 자로 이루어진 가족나.「국적법」제3조 및 제4조에 따라 대한민국 국적을 취득한 자와 같은 법 제2조부터 제4조까지의 규정에 따라 대한민국 국적을 취득한 자로 이루어진 가족</div></li><li>
+        <div><span class="badge none">무관</span> <b>제2조</b>(정의) · 인용 제2조제3호</div>
+        <div>인용한 제2조제3호은(는) 이번 개정과 무관</div>
+        <div class="quote">가.「재한외국인 처우 기본법」제2조제3호의 결혼이민자나.「국적법」제4조에 따라 귀화허가를 받은 자</div></li></ul></div>
+      </details>
+      </section></section>
+    <section class="panel" data-panel="content" hidden><h4>제안이유</h4><div class="prose"><p>2026년 7월 기준 국내 체류 외국인은 290만 명에 달하고 있으며, 이주민의 안정적인 사회 정착 및 국민과 재한외국인 등의 사회통합이 국가 미래의 중요 과제로 부각되고 있음.</p><p>현재 일부 지방자치단체에서 조례를 통해 재한외국인 등을 위한 지원시설을 운영하고 있으나, 법령의 명시적 근거가 미비하여 안정적인 국고 지원이 어렵고 종사자들의 경력 불인정 처우 또한 열악한 실정임.</p><p>한편 재한외국인 등 지원시설의 수행업무는 유사하나, 외국인 복지센터 등 다양한 명칭을 사용하고 있어 혼돈을 야기하고 있음.</p><p>이에 법무부 소관의 이주민 정착지원센터 설치 근거를 마련하여 국가 및 지방정부차원의 체계적인 재한외국인 등 정착 지원 체계를 구축하려는 것임(안 제11조의2 신설).</p></div><h4>개정 지시</h4><ol class="ops"><li>제11조의2 신설<div class="quote">제11조의2(이주민 정착지원센터) ① 국가 및 지방자치단체는 다음 각 호의 업무를 수행하는 이주민 정착지원센터(이하 “센터”라 한다)를 설치 또는 지정ㆍ운영할 수 있다.<br>1. 「출입국관리법」 제39조에 따른 사회통합 프로그램 운영<br>2. 「출입국관리법」, 「난민법」, 「국적법」, 「재외동포의 출입국과 법적 지위에 관한 법률」에 따른 체류자격에 관한 상담 및 정보의 제공<br>3. 국내 체류 재한외국인 등의 인권 침해에 관한 상담 및 권리구제 지원<br>4. 지방자치단체가 재한외국인 등의 정착지원을 위해 필요하다고 인정하는 사무<br>5. 그 밖에 재한외국인 등의 처우개선을 위하여 대통령으로 정하는 사항<br>② 국가 및 지방자치단체는 센터의 효율적인 운영을 위하여 필요한 경우 그 운영의 전부 또는 일부를 대통령령으로 정하는 법인이나 단체에 위탁할 수 있다.<br>③ 법무부장관은 센터가 각 호의 어느 하나에 해당하는 경우에는 지정 취소, 시정 명령 또는 경고를 할 수 있다. 다만 제1호에 해당하는 경우에는 지정을 취소하여야 한다.<br>1. 거짓이나 부정한 방법으로 지정받거나 운영한 경우<br>2. 정당한 사유 없이 1년 이상 계속하여 제1항의 업무를 수행하지 아니한 경우<br>3. 제1항에 따른 지정기준에 적합하지 아니하게 된 경우<br>④ 법무부장관은 제3항에 따라 센터의 지정을 취소할 경우에는 청문을 실시하여야 한다.<br>⑤ 국가 및 지방자치단체는 제1항 및 제2항에 따라 업무를 수행하는 센터에 대하여 예산의 범위에서 그 운영에 필요한 비용의 전부 또는 일부를 보조할 수 있다.<br>⑥ 센터는 제1항 각 호의 업무를 수행하기 위하여 법무부장관이 정하는 바에 따라 관련 분야에 대한 학식과 경험을 가진 전문인력을 두어야 한다.<br>⑦ 그 밖에 센터의 설치ㆍ지정 기준, 운영 방법 등에 관하여 필요한 사항은 대통령령으로 정한다.</div></li></ol><h4>부칙</h4><div class="prose"><p>이 법은 공포 후 6개월이 경과한 날부터 시행한다.</p></div><h4>신·구조문대비표 <span class="sub">1행 · 노란 줄이 바뀐 곳, ⋯ 는 현행과 같은 부분</span></h4>
+    <div class="scroll"><table class="cmp"><thead><tr><th>현행</th><th>개정안</th></tr></thead><tbody><tr class="chg"><td>&lt;신  설&gt;</td><td>제11조의2(이주민 정착지원센터)  ① 국가 및 지방자치단체는 다음 각 호의 업무를 수행하는 이주민 정착지원센터(이하 “센터”라 한다)를 설치 또는 지정ㆍ운영할 수 있다.<br>  1. 「출입국관리법」 제39조에 따른 사회통합 프로그램 운영<br>  2. 「출입국관리법」, 「난민법」, 「국적법」, 「재외동포의 출입국과 법적 지위에 관한 법률」에 따른 체류자격에 관한 상담 및 정보의 제공<br>  3. 국내 체류 재한외국인 등의 인권 침해에 관한 상담 및 권리구제 지원<br>  4. 지방자치단체가 재한외국인 등의 정착지원을 위해 필요하다고 인정하는 사무<br>  5. 그 밖에 재한외국인 등의 처우개선을 위하여 대통령으로 정하는 사항<br>  ② 국가 및 지방자치단체는 센터의 효율적인 운영을 위하여 필요한 경우 그 운영의 전부 또는 일부를 대통령령으로 정하는 법인이나 단체에 위탁할 수 있다.<br>  ③ 법무부장관은 센터가 각 호의 어느 하나에 해당하는 경우에 지정 취소, 시정 명령 또는 경고를 할 수 있다. 다만 제1호에 해당하는 경우에는 지정을 취소하여야 한다.<br>  1. 거짓이나 부정한 방법으로 지정받거나 운영한 경우<br>  2. 정당한 사유 없이 1년 이상 계속하여 제1항의 업무를 수행하지 아니한 경우<br>  3. 제1항에 따른 지정기준에 적합하지 아니하게 된 경우<br>  ④ 법무부장관은 제3항에 따ᄅᆞ 센터의 지정을 취소할 경우에는 청문을 실시하여야 한다.<br>  ⑤ 국가 및 지방자치단체는 제1항 및 제2항에 따라 업무를 수행하는 센터에 대하여 예산의 범위에서 그 운영에 필요한 비용의 전부 또는 일부를 보조할 수 있다.<br>  ⑥ 센터는 제1항 각 호의 업무를 수행하기 위하여 법무부장관이 정하는 바에 따라 관련 분야에 대한 학식과 경험을 가진 전문인력을 두어야 한다.<br>  ⑦ 그 밖에 센터의 설치ㆍ지정 기준, 운영 방법 등에 관하여 필요한 사항은 대통령령으로 정한다.</td></tr></tbody></table></div></section>
+    <section class="panel" data-panel="check" hidden><p class="lead">개정문과 신·구조문대비표를 따로 해석해 규칙으로 맞춰 봤습니다. 개정 지시 1건 중 <b>0건 일치</b> · 오류 <b class="t-high">2</b> · 경고 2 <span class="sub">(자구 오류는 부처 법제 심사 몫이라 회신 의견에 넣지 않음)</span></p>
+    <ul class="plain issues"><li class="issue high">
+      <b>오류</b> 제11조의2: 개정문 본문과 대비표 개정안 문구가 다릅니다<div class="diff"><div><span class="lab">개정문</span>… 가 각 호의 어느 하나에 해당하는 경우에<del>는</del> 지정 취소, 시정 명령 또는 경고를 할 … 게 된 경우 ④ 법무부장관은 제3항에 따<del>라</del> 센터의 지정을 취소할 경우에는 청문을  …</div><div><span class="lab">대비표</span>… 가 각 호의 어느 하나에 해당하는 경우에 지정 취소, 시정 명령 또는 경고를 할 … 게 된 경우 ④ 법무부장관은 제3항에 따<ins>ᄅᆞ</ins> 센터의 지정을 취소할 경우에는 청문을  …</div></div></li><li class="issue medium">
+      <b>경고</b> “대통령령으로”의 오기로 보입니다 — 개정문 제11조의2 신설<div class="sub">처우개선을 위하여 대통령으로 정하는 사항</div></li><li class="issue medium">
+      <b>경고</b> “대통령령으로”의 오기로 보입니다 — 대비표 제11조의2제1항제5호<div class="sub">처우개선을 위하여 대통령으로 정하는 사항</div></li><li class="issue high">
+      <b>오류</b> 깨진 글자(옛한글 자모)가 있습니다 — 대비표 제11조의2제4항<div class="sub">은 제3항에 따ᄅᆞ 센터의 지정을</div></li></ul>
+    <div class="scroll"><table class="grid"><thead><tr><th>#</th><th>개정 지시 (해석)</th><th>대비표</th></tr></thead><tbody><tr><td>1</td><td>제11조의2 신설</td><td><span class="badge high">불일치</span><div class="sub">신설 본문과 대비표 문구가 다름</div></td></tr></tbody></table></div></section>
+  </article></main>
+</div>
+<script>
+(() => {
+  const bills = [...document.querySelectorAll('.bill')];
+  const links = [...document.querySelectorAll('.side-item')];
+  const select = document.querySelector('.side-select');
+  const first = links[0]?.dataset.idx ?? '0';
+  function show(idx) {
+    bills.forEach((b) => { b.hidden = b.dataset.idx !== String(idx); });
+    links.forEach((a) => a.classList.toggle('on', a.dataset.idx === String(idx)));
+    if (select) select.value = String(idx);
+    window.scrollTo({ top: 0 });
+  }
+  function fromHash() { const m = location.hash.match(/bill-(\d+)/); show(m ? m[1] : first); }
+  window.addEventListener('hashchange', fromHash);
+  select?.addEventListener('change', () => { location.hash = 'bill-' + select.value; });
+  fromHash();
+
+  document.querySelectorAll('.bill').forEach((bill) => {
+    const tabs = bill.querySelectorAll('.tab');
+    tabs.forEach((t) => t.addEventListener('click', () => {
+      tabs.forEach((x) => x.classList.toggle('on', x === t));
+      bill.querySelectorAll('.panel').forEach((p) => { p.hidden = p.dataset.panel !== t.dataset.tab; });
+    }));
+    const box = bill.querySelector('.filters');
+    if (!box) return;
+    let org = '*';
+    const noneBox = box.querySelector('.show-none');
+    function apply() {
+      const showNone = noneBox.checked;
+      bill.querySelectorAll('.org-group').forEach((g) => {
+        const inOrg = org === '*' || g.dataset.org === org;
+        let visible = 0;
+        g.querySelectorAll('.ord').forEach((o) => { const v = inOrg && (showNone || o.dataset.level !== 'none'); o.hidden = !v; if (v) visible++; });
+        const msg = g.querySelector('.only-none'); if (msg) msg.hidden = showNone;
+        g.hidden = !inOrg || (!visible && !msg);
+      });
+    }
+    box.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
+      org = c.dataset.org;
+      box.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+      apply();
+    }));
+    noneBox.addEventListener('change', apply);
+    apply();
+  });
+})();
+</script>
+</body></html>

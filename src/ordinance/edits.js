@@ -1,0 +1,413 @@
+/**
+ * 조례 수정 지시(edit) 검증·적용.
+ *
+ *   { type: 'replace', target: '제8조제4호', find: '80퍼센트', replace: '90퍼센트' }
+ *   { type: 'title',   target: '제8조', replace: '사용료의 감면 등' }
+ *   { type: 'insert',  target: '제8조제5호', text: '대전광역시 출자ㆍ출연기관이 주관하는 교육 : 50퍼센트 경감' }
+ *   { type: 'insert',  target: '제12조의3', title: '…', text: '① … ② …' }     (새 조)
+ *   { type: 'delete',  target: '제8조제2호' }
+ *   { type: 'rewrite', target: '제8조제3호', text: '…' }
+ *
+ * 규칙 (법제 관행)
+ *   - 중간에 끼워 넣는 신설은 번호를 밀지 않고 가지번호(제4호의2, 제8조의2)를 쓴다 — 밀어내기는 거부
+ *   - 바꿀 문구(find)는 대상 조문에 실제로 있어야 한다
+ */
+import { CIRCLED, MOK, escRe as esc } from '../bill/text.js';
+import { locKey, parseRel, levelOf } from '../bill/location.js';
+import { parseArticle } from './structure.js';
+import { finalConsonant, iGa, eulReul } from './josa.js';
+
+const loose = (s) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[·‧∙・]/g, 'ㆍ');
+
+/** a가 나오는 곳 모두 (띄어쓰기·가운뎃점 모양 무시) [{ index, len }] */
+export function findAll(text, a) {
+  const chars = [...loose(a)].filter((c) => !/\s/.test(c));
+  if (!chars.length) return [];
+  return [...loose(text).matchAll(new RegExp(chars.map(esc).join('\\s*'), 'g'))].map((m) => ({ index: m.index, len: m[0].length }));
+}
+
+/**
+ * 개정문 “A”를 “B”로 한다는 그 조문의 A를 모두 바꾼다는 뜻이다 — 그래서 모두 바꾼다 (여러 곳이면 개정문에 “각각”).
+ * 못 찾으면 null
+ */
+function replaceLoose(text, a, b) {
+  const hits = findAll(text, a);
+  if (!hits.length) return null;
+  let out = '', pos = 0;
+  for (const h of hits) { out += text.slice(pos, h.index) + b; pos = h.index + h.len; }
+  return out + text.slice(pos);
+}
+
+/** 찾은 곳이 들어 있는 어절 (거부 사유에 보여 줄 것) */
+const wordAt = (text, h) => {
+  const s = text.lastIndexOf(' ', h.index) + 1, e = text.indexOf(' ', h.index + h.len);
+  return text.slice(s, e < 0 ? text.length : e);
+};
+
+/** 숫자 중간에서 찾았는가 — “150퍼센트” 안의 “50퍼센트”, “12,000원” 안의 “2,000원”, “500” 안의 “50” */
+export function insideNumber(text, h, find) {
+  const f = loose(find).replace(/\s+/g, '');
+  const before = text.slice(0, h.index).replace(/\s+$/, ''), after = text.slice(h.index + h.len).replace(/^\s+/, '');
+  return (/^\d/.test(f) && /\d[,.]?$/.test(before)) || (/\d$/.test(f) && /^[,.]?\d/.test(after));
+}
+
+/** 다른 낱말 중간에서 찾았는가 — “전통시장” 안의 “시장” (뒤에 붙는 조사는 괜찮다) */
+const insideWord = (text, h, find) => /^[가-힣A-Za-z0-9]/.test(loose(find).trim()) && /[가-힣A-Za-z0-9]$/.test(text.slice(0, h.index));
+
+/**
+ * replace 지시의 find 검사 — 없음, 숫자 중간, 여러 곳인데 그중 다른 낱말 중간에 걸린 곳이 있음 → 거부.
+ * 개정문 “A”를 “B”로는 A를 모두 바꾸므로, 뜻하지 않은 곳까지 바뀌는 find를 막는다.
+ * @returns { times } 또는 { error }
+ */
+function checkFind(text, find) {
+  const hits = findAll(text, find);
+  if (!hits.length) return { error: 'missing' };
+  const num = hits.find((h) => insideNumber(text, h, find));
+  if (num) return { error: `“${find}”이(가) 다른 숫자 “${wordAt(text, num)}”의 일부로도 나옵니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
+  // “제5조”는 “제5조의2”(다른 조) 안에도 있다 — 조·항·호 번호로 끝나는 find 바로 뒤에 “의N”이 붙은 곳
+  const sub = /\d\s*(?:조|항|호)$/.test(loose(find).trim()) && hits.find((h) => /^\s*의\s*\d/.test(text.slice(h.index + h.len)));
+  if (sub) return { error: `“${find}”이(가) 다른 조문 번호 “${wordAt(text, sub)}”의 일부로도 나옵니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
+  const word = hits.length > 1 && hits.find((h) => insideWord(text, h, find));
+  if (word) return { error: `“${find}”이(가) ${hits.length}곳에 있고, 그중 “${wordAt(text, word)}”은(는) 다른 낱말의 일부입니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
+  return { times: hits.length };
+}
+
+/**
+ * 찾은 곳마다 바로 뒤에 조사(을/를·이/가·은/는·과/와·으로/로)가 붙어 있으면, 바꿀 말의 받침에 맞는지 본다.
+ * @returns { josa, want } | null — 맞지 않는 첫 곳
+ */
+function josaMismatch(text, hits, replace) {
+  const rep = replace.trim();
+  if (!rep || !/[가-힣]$/.test(rep)) return null; // 숫자·영문 단위(10kg 등)는 읽는 법이 달라 건너뜀
+  const fc = finalConsonant(rep);
+  const PAIRS = { 을: ['을', '를'], 를: ['을', '를'], 이: ['이', '가'], 가: ['이', '가'], 은: ['은', '는'], 는: ['은', '는'], 과: ['과', '와'], 와: ['과', '와'] };
+  for (const h of hits) {
+    const after = text.slice(h.index + h.len);
+    const ro = after.match(/^(으로|로)(?=[\s,.“”」)]|$)/);
+    if (ro) { const want = fc && fc !== 'ㄹ' ? '으로' : '로'; if (ro[1] !== want) return { josa: ro[1], want }; continue; }
+    const m = after.match(/^([을를이가은는과와])(?=[\s,.“”」)]|$)/);
+    if (!m) continue;
+    const want = PAIRS[m[1]][fc ? 0 : 1];
+    if (m[1] !== want) return { josa: m[1], want };
+  }
+  return null;
+}
+
+export const leadOf = (loc, level) =>
+  level === 'hang' ? CIRCLED[loc.hang - 1]
+    : level === 'ho' ? `${loc.ho}${loc.hoSub ? '의' + loc.hoSub : ''}.`
+      : level === 'mok' ? `${MOK[loc.mok - 1]}.` : '';
+const joKey = (loc) => locKey({ jo: loc.jo, joSub: loc.joSub });
+
+/** 위치 순서 비교 (같은 조 안) */
+export function unitOrder(a, b) {
+  return (a.jo - b.jo) || ((a.joSub || 0) - (b.joSub || 0)) || (a.hang - b.hang) || (a.ho - b.ho) || ((a.hoSub || 0) - (b.hoSub || 0)) || (a.mok - b.mok);
+}
+
+const LEAD_RE = /^([①-⑳㉑-㉟㊱-㊿]|\d+(?:의\d+)?\.|[가나다라마바사아자차카타파하]\.)\s*/;
+const oneLine = (s) => String(s).replace(/\s*\n\s*/g, ' ').trim();
+
+/**
+ * 항·호를 고쳐 쓰거나(rewrite) 신설하는(insert) 글을 그 단위의 본문과 딸린 호·목으로 나눈다.
+ *   “위원은 다음 각 호의 사람 중에서 위촉한다.\n1. 관계 공무원\n2. 법률 전문가”
+ *   → { text: '위원은 … 위촉한다.', subs: [제N항제1호, 제N항제2호] }
+ * 줄바꿈 없이 한 줄로 온 글은 확실할 때만 나눈다 — 번호가 둘 이상 1.(가.)부터 차례로 이어지고, 첫 번호 앞 글이
+ * 문장 끝·콜론으로 끝나거나 “다음 각 호(목)”로 목록을 열 때(“100분의 1. 다만, … 100분의 2.”, “야간은 2. 5배”는 그대로).
+ * 목 단위나 나눌 것이 없는 글은 한 줄로.
+ * @returns { text, subs: [{ key, loc, level, lead, text }] }
+ */
+export function splitUnitText(loc, level, raw) {
+  const body = String(raw ?? '').trim().replace(LEAD_RE, '');
+  const flat = { text: oneLine(body), subs: [] };
+  if (level !== 'hang' && level !== 'ho') return flat;
+  const L = `제${loc.jo}조${loc.joSub ? '의' + loc.joSub : ''}`;
+  // 항은 “제N조() 본문 1. … 2. …”, 호는 “제N조() 1. 본문 가. … 나. …”로 읽어 나눈다 (빈 제목 “()”은 본문 첫 괄호를 제목으로 읽지 않게)
+  const art = parseArticle({ jo: loc.jo, joSub: loc.joSub, text: level === 'hang' ? `${L}() ${body}` : `${L}() 1. ${body}` });
+  if (art.units.some((u) => u.level === 'hang')) return flat;
+  const hos = art.units.filter((u) => u.level === 'ho');
+  if (level === 'ho' && hos.length !== 1) return flat;
+  const kids = level === 'hang' ? hos : art.units.filter((u) => u.level === 'mok');
+  const head = level === 'hang' ? art.units[0] : hos[0];
+  // 한 줄에 호(목)를 하나만 붙인 글(“… 사람으로 한다. 1. 공무원”)은 머리 글이 “다음 각 호(목)”를 말하고 문장으로 끝날 때만 나눈다
+  const oneKid = kids.length === 1 && head && /다음\s*(?:의\s*)?각\s*(?:호|목)/.test(head.text) && /다\.$/.test(String(head.text).trim());
+  if (!kids.length || (!/\n/.test(body) && kids.length < 2 && !oneKid)) return flat;
+  if (!/\n/.test(body)) {
+    // 한 줄 글은 확실할 때만 — 번호가 1.(가.)부터 차례로, 첫 번호 앞 글이 문장 끝·콜론이거나 “다음 각 호(목)”로 목록을 열 때
+    const nums = kids.map((u) => (level === 'hang' ? (u.loc.hoSub ? -1 : u.loc.ho) : u.loc.mok));
+    if (nums.some((n, x) => n !== x + 1)) return flat;
+    if (!/[.:：]$/.test(String(head.text).trim()) && !/다음\s*각\s*(?:호|목)/.test(head.text)) return flat;
+  }
+  const subs = art.units.filter((u) => (level === 'hang' ? u.level === 'ho' || u.level === 'mok' : u.level === 'mok')).map((u) => {
+    const l = level === 'hang' ? { ...loc, ho: u.loc.ho, hoSub: u.loc.hoSub, mok: u.loc.mok } : { ...loc, mok: u.loc.mok };
+    return { key: locKey(l), loc: l, level: u.level, lead: u.lead, text: oneLine(u.text) };
+  });
+  return { text: oneLine(head.text), subs };
+}
+
+/**
+ * 항·호를 머리 글만 주고 고쳐 쓰면(“위원은 다음 각 호의 사람 중에서 시장이 위촉한다.”) 딸린 호·목이 모두 없어진다 — 거부 사유.
+ * 새 글에 딸린 호·목이 하나라도 있으면(짝 없는 옛 호·목만 삭제, 한 줄에 붙인 “… 한다. 1. 공무원”도) 또는 새 글이
+ * 호·목을 가리키는 말(“다음(의) 각 호”, “다음과 같다”, “아래와 같다”) 없이 문장으로 끝나면(마침표 — 뒤 닫는 따옴표·괄호는 넘김,
+ * 마침표 없는 “…위촉한다”도; “위원은 시장이 위촉한다.” — 호를 정말 없애는 것) null.
+ */
+function lostSubs(st, loc, level, text) {
+  if (level !== 'hang' && level !== 'ho') return null;
+  const kids = st.units.filter((u) => !u.deleted && u.level === (level === 'hang' ? 'ho' : 'mok') && locKey(u.loc) !== locKey(loc) && isUnder(u.loc, loc));
+  if (!kids.length) return null;
+  if (splitUnitText(loc, level, text).subs.length) return null;
+  const body = String(text).trim().replace(LEAD_RE, '');
+  const w = level === 'hang' ? '호' : '목';
+  // 딸린 호·목을 가리키는 말 — “다음 각 호”, “다음의 각 호”, “다음과 같다”, “아래와 같다”
+  const said = body.match(new RegExp(`(?:다음|아래)\\s*(?:의\\s*)?각\\s*${w}|(?:다음|아래)\\s*(?:과|와)\\s*같[가-힣]*`));
+  const says = !!said;
+  // 문장 끝 — 마침표(뒤에 닫는 따옴표·괄호가 붙어도), 마침표 없이 “…한다”로 끝난 글
+  const end = body.replace(/[\s”"’'」』)）\]]+$/, '');
+  if (!says && /(?:[.。]|다)$/.test(end)) return null;
+  // 안내문에 옮길 말 — 기존 “다음 각 호(목)”는 그대로, 다른 꼴은 새 글의 말 그대로(“아래와 같다”)
+  const sayText = !said ? '' : /^다음\s*각/.test(said[0]) ? `다음 각 ${w}”를` : `${said[0].replace(/\s+/g, ' ')}”${eulReul(said[0])}`;
+  kids.sort((a, b) => unitOrder(a.loc, b.loc));
+  const name = (u) => (level === 'hang' ? `제${u.loc.ho}호${u.loc.hoSub ? '의' + u.loc.hoSub : ''}` : `${MOK[u.loc.mok - 1]}목`);
+  const range = kids.length > 1 ? `${name(kids[0])}부터 ${name(kids.at(-1))}까지가` : `${name(kids[0])}${level === 'hang' ? iGa(name(kids[0])) : '이'}`;
+  const key = locKey(loc);
+  return `${key}${eulReul(key)} 다음과 같이 고쳐 쓰면 딸린 ${range} 모두 없어집니다${says ? ` — 새 글은 “${sayText} 말하지만 가리킬 ${w}${w === '호' ? '가' : '이'} 없습니다` : ''}. ${w}${w === '호' ? '를' : '을'} 그대로 두려면 고칠 글만 find·replace로 바꾸고, ${w}까지 새로 쓰려면 text에 ${w}${w === '호' ? '를' : '을'} 함께 쓰세요`;
+}
+
+/** 제명(자치법규 이름)을 가리키는 target — AI가 “제명”·“조례명” 등으로 준다 */
+export const NAME_TARGET = /^(?:제명|조례명|규칙명|자치법규명|조례의제명|조례제명|명칭)$/;
+export const isNameTarget = (target) => NAME_TARGET.test(String(target ?? '').replace(/\s+/g, ''));
+
+/**
+ * 제명 바꾸기 지시 — replace(제명 안의 글자 바꾸기) 또는 title·rewrite(새 제명 전체).
+ * 개정문 “제명 “A”를 “B”로 한다.”와 대비표 첫 행(제명)은 render.js가 만든다.
+ * @param cur 앞선 제명 지시를 반영한 지금 제명
+ * @returns { newName } 또는 { error }
+ */
+function nameEditOf(st, e, cur) {
+  let next;
+  if (e.type === 'replace') {
+    if (!e.find) return { error: '제명: 바꿀 문구(find)가 비어 있습니다' };
+    const hits = findAll(cur, e.find);
+    if (!hits.length) return { error: `제명 “${cur}”에 “${e.find}”이(가) 없습니다` };
+    next = replaceLoose(cur, cur.slice(hits[0].index, hits[0].index + hits[0].len), e.replace ?? '');
+  } else if (e.type === 'title' || e.type === 'rewrite') {
+    next = String(e.replace || e.text || '');
+  } else return { error: '제명은 바꿀 수만 있습니다(삭제·신설 없음) — replace로 바꿀 글자를, 또는 title로 새 제명 전체를 주세요' };
+  next = next.replace(/\s+/g, ' ').trim().replace(/^「\s*|\s*」$/g, '');
+  if (!next) return { error: '제명: 새 제명이 비어 있습니다' };
+  // 조례 ↔ 규칙처럼 자치법규의 종류가 바뀌는 이름은 받지 않는다 (일부개정으로 할 수 없음)
+  const kindOf = (s) => (/규칙$/.test(s) ? '규칙' : /조례$/.test(s) ? '조례' : null);
+  if (kindOf(st.name) && kindOf(next) !== kindOf(st.name)) return { error: `새 제명 “${next}”은(는) “${kindOf(st.name)}”로 끝나야 합니다 — 자치법규의 종류는 일부개정으로 바꿀 수 없습니다` };
+  return { newName: next };
+}
+
+function parseTarget(target) {
+  const t = String(target ?? '').replace(/\s+/g, '').replace(/^안/, '');
+  return parseRel(t, { doc: null, jo: 0, joSub: 0 });
+}
+
+/**
+ * @returns { ok: [정규화된 edit], errors: [{ edit, message }] }
+ *   정규화된 edit = { ...edit, loc, level, unit(현행 단위|null), parentKey? }
+ */
+export function validateEdits(st, edits) {
+  const ok = [], errors = [];
+  const pendingText = new Map(); // 같은 단위에 여러 replace가 올 때 앞선 치환을 반영해 검사
+  const newKeys = new Set();
+  let nameEdit = null; // 제명 지시는 하나로 모은다 (여러 replace면 차례로 반영)
+  for (const e of edits) {
+    const fail = (message) => errors.push({ edit: e, message });
+    if (isNameTarget(e.target)) {
+      const r = nameEditOf(st, e, nameEdit?.newName ?? st.name);
+      if (r.error) { fail(r.error); continue; }
+      if (nameEdit) { nameEdit.newName = r.newName; if (e.why && !nameEdit.why) nameEdit.why = e.why; continue; }
+      nameEdit = { type: 'name', target: '제명', key: '제명', level: 'name', loc: null, unit: null, given: e.type, oldName: st.name, newName: r.newName, ...(e.why ? { why: e.why } : {}) };
+      ok.push(nameEdit);
+      continue;
+    }
+    const loc = parseTarget(e.target);
+    if (!loc) { fail(`대상 위치를 읽지 못함: “${e.target}”`); continue; }
+    const key = locKey(loc);
+    const level = levelOf(loc);
+    const unit = st.byKey.get(key) ?? null;
+    const article = st.articles.find((a) => a.jo === loc.jo && (a.joSub || 0) === (loc.joSub || 0));
+
+    if (e.type === 'insert') {
+      if (unit && !unit.deleted) { fail(`${key}은(는) 이미 있습니다 — 신설이 아니라 replace·rewrite를 쓰세요`); continue; }
+      if (level === 'jo') {
+        if (!loc.joSub && st.articles.some((a) => a.jo > loc.jo)) { fail(`${key} 뒤에 조가 이미 있어 번호를 밀어야 합니다 — 가지번호(예: 제${loc.jo - 1 || loc.jo}조의2)를 쓰세요`); continue; }
+        // 제8조의2의 앞은 제8조, 제8조의3의 앞은 제8조의2 (“제8조의1”은 없다)
+        const prevSub = loc.joSub === 2 ? 0 : loc.joSub - 1;
+        if (loc.joSub === 1) { fail(`${key}은(는) 쓰지 않는 번호입니다 — 제${loc.jo}조의2부터 씁니다`); continue; }
+        if (loc.joSub && ![...st.articles, ...ok.filter((x) => x.level === 'jo').map((x) => x.loc)].some((a) => a.jo === loc.jo && (a.joSub || 0) === prevSub)) { fail(`${key}의 앞 조(제${loc.jo}조${prevSub ? '의' + prevSub : ''})가 없습니다`); continue; }
+        if (loc.joSub && st.articles.some((a) => a.jo === loc.jo && (a.joSub || 0) >= loc.joSub)) { fail(`${key}은(는) 이미 있거나 뒤 가지번호가 있습니다`); continue; }
+        ok.push({ ...e, loc, level, key, unit: null });
+        newKeys.add(key);
+        continue;
+      }
+      if (!article) { fail(`${joKey(loc)}이(가) 없습니다`); continue; }
+      const parentLoc = level === 'hang' ? { ...loc, hang: 0 } : level === 'ho' ? { ...loc, ho: 0, hoSub: 0, mok: 0 } : { ...loc, mok: 0 };
+      const parentKey = locKey(parentLoc);
+      if (!st.byKey.has(parentKey) && !newKeys.has(parentKey)) { fail(`${key}을(를) 넣을 상위 조문 ${parentKey}이(가) 없습니다`); continue; }
+      const siblings = [...st.units, ...ok.filter((x) => x.type === 'insert').map((x) => ({ loc: x.loc, level: x.level }))]
+        .filter((u) => u.level === level && locKey({ ...u.loc, ...(level === 'hang' ? { hang: 0 } : level === 'ho' ? { ho: 0, hoSub: 0, mok: 0 } : { mok: 0 }) }) === parentKey);
+      if (level === 'ho' && loc.hoSub) {
+        const base = siblings.filter((u) => u.loc.ho === loc.ho);
+        const maxSub = Math.max(1, ...base.map((u) => u.loc.hoSub || 1));
+        if (!base.length) { fail(`${key}의 본 호(제${loc.ho}호)가 없습니다`); continue; }
+        if (loc.hoSub !== maxSub + 1) { fail(`${key} 대신 제${loc.ho}호의${maxSub + 1}이어야 합니다`); continue; }
+      } else {
+        const n = level === 'hang' ? loc.hang : level === 'ho' ? loc.ho : loc.mok;
+        // 항이 없는 조에 항을 더하면 기존 본문이 제1항이 된다 — “제5조에 제2항을 다음과 같이 신설한다.”
+        const noHang = level === 'hang' && !siblings.length;
+        if (noHang && n === 1) { fail(`${key}: 항이 없는 조에는 제1항을 신설하지 않습니다 — 기존 본문이 제1항이 되므로 제2항부터 신설하세요`); continue; }
+        if (noHang && st.units.some((u) => u.level === 'ho' && u.loc.jo === loc.jo && (u.loc.joSub || 0) === (loc.joSub || 0) && !u.loc.hang)) { fail(`${key}: 호가 있는 조에 항을 새로 두려면 조 전체를 고쳐 써야 합니다 — 이 도구로는 지원하지 않습니다`); continue; }
+        const max = noHang ? 1 : Math.max(0, ...siblings.map((u) => (level === 'hang' ? u.loc.hang : level === 'ho' ? u.loc.ho : u.loc.mok)));
+        if (n !== max + 1) {
+          fail(n <= max
+            ? `${key}을(를) 넣으면 뒤 번호가 밀립니다 — ${level === 'ho' ? `가지번호(제${n - 1}호의2)` : '맨 뒤 번호'}를 쓰세요`
+            : `${key} 앞에 번호가 비어 있습니다 (현재 마지막 ${max})`);
+          continue;
+        }
+      }
+      if (!String(e.text ?? '').trim()) { fail(`${key} 신설 문구(text)가 비어 있습니다`); continue; }
+      ok.push({ ...e, loc, level, key, unit: null, parentKey });
+      newKeys.add(key);
+      continue;
+    }
+
+    if (!unit) { fail(`${key}이(가) 현행 조례에 없습니다`); continue; }
+    if (unit.deleted) { fail(`${key}은(는) 이미 삭제된 조문입니다`); continue; }
+    if (e.type === 'replace') {
+      const cur = pendingText.get(key) ?? unit.text;
+      if (!e.find) { fail(`${key}: 바꿀 문구(find)가 비어 있습니다`); continue; }
+      const found = checkFind(cur, e.find);
+      if (found.error === 'missing') {
+        // 그 단위 글에는 없고 딸린 항·호·목에만 있으면 실제 자리를 알려 준다 — 지시를 그 단위로 다시 주게
+        const below = st.units.filter((u) => u !== unit && !u.deleted && isUnder(u.loc, loc) && findAll(pendingText.get(u.key) ?? u.text ?? '', e.find).length);
+        if (below.length) { fail(`${key}의 본문에는 “${e.find}”이(가) 없고 ${below.map((u) => u.key).join(', ')}에 있습니다 — target을 그 단위로 주세요(여러 곳이면 곳마다 지시를 나눠서)`); continue; }
+        fail(`${key}에 “${e.find}”이(가) 없습니다`);
+        continue;
+      }
+      if (found.error) { fail(`${key}: ${found.error}`); continue; }
+      // 개정문은 조례에 실제로 적힌 글자를 인용해야 한다 — AI가 “·”로 써도 조례가 “ㆍ”면 “ㆍ”로, 띄어쓰기도 조례대로
+      const h = findAll(cur, e.find)[0];
+      const actual = cur.slice(h.index, h.index + h.len);
+      // 바꾼 말 뒤에 붙은 조사가 받침과 맞는지: “경비를” → “비용를”이 되지 않게
+      const bad = josaMismatch(cur, findAll(cur, e.find), e.replace ?? '');
+      if (bad) { fail(`${key}: “${e.replace}” 뒤에 붙는 조사 “${bad.josa}”이(가) 맞지 않습니다(“${e.replace}${bad.josa}”) — find와 replace에 조사까지 넣으세요(예: “${actual}${bad.josa}” → “${e.replace}${bad.want}”)`); continue; }
+      pendingText.set(key, replaceLoose(cur, actual, e.replace ?? ''));
+      ok.push({ ...e, find: actual, findGiven: actual !== e.find ? e.find : undefined, loc, level, key, unit, times: found.times });
+    } else if (e.type === 'title') {
+      if (level !== 'jo') { fail(`제목은 조 단위만 바꿀 수 있습니다: ${key}`); continue; }
+      if (!e.replace) { fail(`${key}: 새 제목(replace)이 비어 있습니다`); continue; }
+      ok.push({ ...e, loc, level, key, unit, oldTitle: article.title });
+    } else if (e.type === 'delete' || e.type === 'rewrite') {
+      if (e.type === 'rewrite' && !String(e.text ?? '').trim()) { fail(`${key}: 새 문구(text)가 비어 있습니다`); continue; }
+      if (e.type === 'rewrite') { const lost = lostSubs(st, loc, level, e.text); if (lost) { fail(lost); continue; } }
+      ok.push({ ...e, loc, level, key, unit });
+    } else fail(`알 수 없는 수정 종류: ${e.type}`);
+  }
+  // 항·호를 고쳐 쓰면 딸린 호·목도 그 글로 바뀐다 — 같은 묶음에서 그 아래 단위를 따로 고치는 지시는 함께 둘 수 없다
+  if (nameEdit && nameEdit.newName.replace(/\s+/g, '') === st.name.replace(/\s+/g, '')) {
+    ok.splice(ok.indexOf(nameEdit), 1);
+    errors.push({ edit: { type: nameEdit.given, target: '제명' }, message: `새 제명이 지금 제명(“${st.name}”)과 같습니다` });
+  }
+  const rewrites = ok.filter((x) => x.type === 'rewrite' && (x.level === 'hang' || x.level === 'ho'));
+  const clash = (x) => x.loc && rewrites.find((r) => r !== x && r.key !== x.key && isUnder(x.loc, r.loc));
+  if (!rewrites.length || !ok.some(clash)) return { ok, errors };
+  const kept = [];
+  for (const x of ok) {
+    const r = clash(x);
+    if (r) errors.push({ edit: x, message: `${x.key}은(는) ${r.key}을(를) 다음과 같이 고쳐 쓰는 지시에 들어 있습니다 — 딸린 호·목까지 ${r.key}의 새 글(text)에 함께 쓰세요` });
+    else kept.push(x);
+  }
+  return { ok: kept, errors };
+}
+
+/**
+ * 적용 결과를 조 단위로 돌려준다.
+ *   [{ jo, joSub, oldTitle, newTitle, isNew, deleted, old: [단위], new: [단위], edits: [...] }]
+ *   새 단위 = { key, loc, level, lead, text, status: 'same'|'changed'|'inserted'|'deleted' }
+ */
+export function applyEdits(st, validEdits) {
+  const byJo = new Map();
+  for (const e of validEdits) {
+    if (e.type === 'name') continue; // 제명은 조문이 아니다 — 개정문·대비표에서 따로 (render.js nameLine·nameRow)
+    const k = joKey(e.loc);
+    if (!byJo.has(k)) byJo.set(k, []);
+    byJo.get(k).push(e);
+  }
+  const out = [];
+  for (const [k, edits] of byJo) {
+    const { jo, joSub } = edits[0].loc;
+    const newJo = edits.find((e) => e.type === 'insert' && e.level === 'jo');
+    if (newJo) {
+      // 글 앞머리에 같은 조 번호·제목을 함께 준 경우(“제5조의2(지원 제외) …”) 떼어 낸다 — 머리가 두 번(“제5조의2() 제5조의2(…)”) 나오지 않게.
+      // 제목은 따로 준 title을 앞세우고, 없으면 글 앞머리의 제목
+      const L = `제${jo}조${joSub ? '의' + joSub : ''}`;
+      const hm = String(newJo.text ?? '').trim().match(new RegExp(`^${L}(?:\\s*\\(([^)]*)\\)|(?=\\s))\\s*`));
+      const body = hm ? String(newJo.text).trim().slice(hm[0].length) : newJo.text;
+      const title = String(newJo.title ?? '').trim().replace(/^\(|\)$/g, '') || (hm?.[1] ?? '').trim();
+      const art = parseArticle({ jo, joSub, text: `${L}(${title}) ${body}` });
+      out.push({ jo, joSub, key: k, isNew: true, oldTitle: null, newTitle: art.title, old: [], new: art.units.map((u) => ({ ...u, status: 'inserted' })), edits });
+      continue;
+    }
+    const article = st.articles.find((a) => a.jo === jo && (a.joSub || 0) === (joSub || 0));
+    // 조 전체를 고쳐 씀 — “제5조를 다음과 같이 한다.” 새 조문을 조·항·호로 다시 나눈다 (조 안의 다른 지시는 이것에 흡수)
+    const joRewrite = edits.find((e) => e.type === 'rewrite' && e.level === 'jo');
+    if (joRewrite) {
+      const L = `제${jo}조${joSub ? '의' + joSub : ''}`;
+      const title = (joRewrite.title || article.title || '').replace(/^\(|\)$/g, '');
+      const body = String(joRewrite.text).trim().replace(new RegExp(`^${L}\\s*(\\([^)]*\\))?\\s*`), '');
+      const art = parseArticle({ jo, joSub, text: `${L}(${title}) ${body}` });
+      out.push({ jo, joSub, key: k, isRewrite: true, oldTitle: article.title, newTitle: art.title, old: article.units, new: art.units.map((u) => ({ ...u, status: 'changed' })), edits: [joRewrite] });
+      continue;
+    }
+    const joDelete = edits.find((e) => e.type === 'delete' && e.level === 'jo');
+    const units = article.units.map((u) => ({ ...u, status: 'same' }));
+    const deletedParents = [];
+    let newTitle = article.title;
+    for (const e of edits) {
+      if (e.type === 'title') { newTitle = e.replace.replace(/^\(|\)$/g, ''); continue; }
+      if (e.type === 'insert') {
+        // 신설 항·호의 글에 딸린 호·목(줄바꿈·번호)이 있으면 단위로 나눠 넣는다 — 한 줄에 “\n”째 넣지 않게
+        const sp = splitUnitText(e.loc, e.level, e.text);
+        units.push({ key: e.key, loc: e.loc, level: e.level, lead: leadOf(e.loc, e.level), text: sp.text, status: 'inserted' });
+        for (const s of sp.subs) if (!units.some((x) => x.key === s.key)) units.push({ ...s, status: 'inserted' });
+        continue;
+      }
+      const u = units.find((x) => x.key === e.key);
+      if (e.type === 'replace') { u.text = replaceLoose(u.text, e.find, e.replace ?? ''); if (u.status === 'same') u.status = 'changed'; }
+      else if (e.type === 'rewrite') {
+        // “제N조제M항을 다음과 같이 한다” — 그 항에 딸린 호·목까지 새 글로 바뀐다(법령 입안 기준).
+        // 새 글의 호·목은 같은 번호의 옛 호·목과 짝짓고, 짝이 없는 옛 호·목은 삭제, 새로 생긴 번호는 신설
+        const sp = splitUnitText(u.loc, u.level, e.text);
+        u.text = sp.text; u.status = 'changed';
+        if (u.level === 'hang' || u.level === 'ho') {
+          const fresh = new Map(sp.subs.map((s) => [s.key, s]));
+          for (const x of units) {
+            if (x === u || !isUnder(x.loc, u.loc)) continue;
+            const s = fresh.get(x.key);
+            if (s) { x.text = s.text; x.lead = s.lead; x.status = 'changed'; fresh.delete(x.key); } else x.status = 'deleted';
+          }
+          for (const s of fresh.values()) units.push({ ...s, status: 'inserted' });
+        }
+      }
+      else if (e.type === 'delete') { u.status = 'deleted'; deletedParents.push(u.loc); }
+    }
+    // 삭제한 항·호의 하위 단위도 함께 삭제
+    for (const u of units) if (u.status !== 'deleted' && deletedParents.some((p) => p !== u.loc && isUnder(u.loc, p))) u.status = 'deleted';
+    units.sort((a, b) => unitOrder(a.loc, b.loc));
+    out.push({ jo, joSub, key: k, isNew: false, deleted: !!joDelete, oldTitle: article.title, newTitle, old: article.units, new: units, edits });
+  }
+  return out.sort((a, b) => unitOrder({ ...a, hang: 0, ho: 0, mok: 0 }, { ...b, hang: 0, ho: 0, mok: 0 }));
+}
+
+function isUnder(loc, parent) {
+  if (loc.jo !== parent.jo || (loc.joSub || 0) !== (parent.joSub || 0)) return false;
+  if (parent.hang && loc.hang !== parent.hang) return false;
+  if (parent.ho && (loc.ho !== parent.ho || (loc.hoSub || 0) !== (parent.hoSub || 0))) return false;
+  if (parent.mok && loc.mok !== parent.mok) return false;
+  return true;
+}
+export { isUnder };

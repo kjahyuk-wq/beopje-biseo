@@ -1,0 +1,147 @@
+/**
+ * 조례 제정안 만들기
+ *   node src/cli.js enact "<조례 제명>" --purpose "제정 목적" [--law "평생교육법 제16조"]... [--regions 서울,세종,충남] [--out 폴더]
+ *
+ *   --law      상위법(여러 번 가능). 조를 적으면 그 조를, 안 적으면 그 법에서 “조례로 정한다”류 위임 조항을 모두 찾는다
+ *   --regions  유사 조례를 찾을 시·도 (기본: 우리 시·도를 뺀 전국 광역 15곳)
+ *   우리 기관은 설정(author.json) 또는 --org "경기도 수원시"
+ * 결과: <제명>안.hwpx(조례안), 같은 이름의 .html(근거·유사 조례 비교·점검), 콘솔 요약
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadEnv } from './config.js';
+import { llmFromEnv } from './llm/index.js';
+import { aiStartLine, aiSourceTag } from './llm/replay.js';
+import { collectReferences, tocMatrix, defaultRegions } from './enact/reference.js';
+import { getHome } from './home.js';
+import { findLocalRules } from './procedure/local-rules.js';
+import { loadOrgProcedure } from './procedure/org-rules.js';
+import { draftEnactment } from './enact/draft.js';
+import { checkEnactment } from './enact/check.js';
+import { writeEnactHwpx, writeNoticeHwpx, billCover, upperLawNames } from './hwpx/amend-doc.js';
+import { loadAuthor } from './opinion/index.js';
+import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
+import { buildNotice, submitterOf, validNoticeDate, councilLabel, daejeonSheet } from './notice/index.js';
+import { relatedOrNames } from './notice/related.js';
+import { writeDaejeonNoticeHwpx } from './hwpx/daejeon-notice.js';
+import { renderEnactReport } from './report/enact-html.js';
+import { curlyQuotes, safeFileName } from './bill/text.js';
+import { addendaForKind, numberAddenda } from './ordinance/render.js';
+
+const safe = safeFileName;
+
+/** 점검에서 구조화한 조문 → 한글 문서 줄 (조 머리 줄 + 들여쓴 항·호·목 — 개정안과 같은 깊이 규칙: 조 아래 첫 단계는 두 칸, 한 단계 내려갈 때마다 두 칸 더) */
+export function enactLines(draft, parsed) {
+  const lines = [];
+  draft.articles.forEach((a, i) => {
+    const units = parsed[i].units;
+    const head = units[0];
+    const rest = units.slice(1);
+    let first = `제${a.jo}조(${a.title})${head.text ? ' ' + head.text : ''}`;
+    if (!head.text && rest[0]?.level === 'hang') first += ` ${rest.shift().lead} ${units[1].text}`;
+    lines.push(first);
+    const top = units.some((u) => u.level === 'hang') ? 1 : 2;
+    const depth = (level) => ({ jo: 0, hang: 1, ho: 2, mok: 3 }[level] ?? 1);
+    for (const u of rest) lines.push(`${'  '.repeat(Math.max(1, depth(u.level) - top + 1))}${u.lead} ${u.text}`);
+  });
+  return lines;
+}
+
+/**
+ * AI가 쓴 초안 글 맞추기 — 곧은따옴표((이하 "시"라 한다))는 조문 표기 “시”로, 규칙의 부칙은 “이 규칙은 …”으로.
+ * 점검·한글 파일·보고서·입법예고문이 모두 이 글을 쓴다. (AI에 보내는 글은 그대로)
+ */
+export function tidyEnactDraft(draft) {
+  return {
+    ...draft,
+    articles: draft.articles.map((a) => ({ ...a, title: curlyQuotes(a.title), text: curlyQuotes(a.text) })),
+    addenda: numberAddenda(addendaForKind((draft.addenda ?? []).map(curlyQuotes), /규칙$/.test(draft.title) ? '규칙' : '조례')),
+    reason: curlyQuotes(draft.reason),
+    mainPoints: (draft.mainPoints ?? []).map(curlyQuotes),
+  };
+}
+
+/**
+ * 제정안 한 번 — 명령줄과 웹이 함께 쓴다.
+ * @returns { refs, draft, check, lines, files: { hwpx, html } }
+ */
+export async function runEnact({ name, purpose, laws = [], regions, outDir = 'out/enact', author = loadAuthor(), noticeDate = null, home = getHome(), log = () => {} }) {
+  regions ??= defaultRegions(home);
+  const llm = llmFromEnv();
+  if (!llm) throw new Error('LLM이 설정되지 않았습니다 (.env에 ANTHROPIC_API_KEY 또는 LLM_PROVIDER).');
+  log(`우리 기관: ${home.org}`);
+  log(`근거 수집: 상위법 위임 조항 · 시·도 ${regions.length}곳의 유사 조례…`);
+  const refs = await collectReferences({ name, laws, regions, home });
+  log(`  위임·지정 조항 ${refs.laws.reduce((n, l) => n + l.provisions.length, 0)}개, 유사 조례 ${refs.similar.length}건 (${refs.similar.map((s) => s.region).join(', ') || '없음'})`);
+  refs.warnings.forEach((w) => log(`※ ${w}`));
+  if (refs.existing) log(refs.existingSame
+    ? `※ ${home.org}에 같은 이름의 조례가 이미 있습니다: ${refs.existing.join(', ')} — 새로 제정할 것이 아니라 개정·전부개정 대상입니다`
+    : `※ ${home.org}에 비슷한 조례가 이미 있습니다: ${refs.existing.join(', ')} — 제정이 아니라 개정일 수 있습니다`);
+  log(aiStartLine('초안 작성', llm));
+  const draft = tidyEnactDraft(await draftEnactment({ name, purpose }, refs, llm));
+  { const src = aiSourceTag(draft, llm); log(`  ${draft.articles.length}개 조${src ? ` (${src})` : ''}`); }
+  log('점검: 번호·참조·인용 법령·위임 근거·문장 중복…');
+  const check = await checkEnactment(draft, refs);
+  log(`  오류 ${check.summary.errors} · 확인할 것 ${check.summary.warnings}`);
+  const lines = enactLines(draft, check.parsed);
+  const title = `${draft.title}안`;
+  fs.mkdirSync(outDir, { recursive: true });
+  // 같은 주제의 현행 조례가 있으면 결재본으로 바로 쓰지 않게 파일 이름·앞장에 표시(24차 L1)
+  const review = refs.existing?.length ? '_검토필요' : '';
+  const base = path.join(outDir, safe(title) + review);
+  const kind = /규칙$/.test(draft.title) ? '규칙' : '조례';
+  log(`절차 근거: ${home.org} 자치법규(입법예고·비용추계·심의회 등) 찾는 중…`);
+  const local = await findLocalRules(home.org).catch(() => null);
+  // 절차 단계의 낱말 검사는 조문(본문·부칙 — 부칙은 권리 제한 판단에서 뺌)으로 — AI 메모(notes)는 부정문을 뺀 뒤 비용·부패유발·예고 분야 판단에만 (procedure/index.js)
+  const procedure = procedureFor({ kind, mode: 'enact', org: home.org, text: lines.join('\n'), addenda: (draft.addenda ?? []).join('\n'), reason: draft.reason, summary: draft.notes, local, orgRules: loadOrgProcedure(home.org) });
+  const notice = buildNotice({ lawName: draft.title, billTitle: title, mode: 'enact', kind, org: home.org, reason: draft.reason, mainPoints: draft.mainPoints, author, noticeDate, local, regulation: procedure.flags.regulation });
+  const files = { hwpx: base + '.hwpx', html: base + '.html', notice: path.join(outDir, safe(notice.title) + review + '.hwpx') };
+  // 한글 파일 맨 앞 “의안 앞장”(심의회 의안 꼴) — 제정이유·주요내용은 입법예고문과 같은 값, 관계법령은 근거로 받은 상위법과 조문이 인용한 법령
+  const coverLaws = [...refs.laws.map((l) => l.name), ...upperLawNames(lines)];
+  const cover = billCover({ mode: 'enact', reason: draft.reason, mainPoints: draft.mainPoints, cost: procedure.flags.cost, submitter: submitterOf(home.org, notice), council: !!notice?.council, period: { start: notice.start, end: notice.deadline } /* 24차 L15 */, laws: coverLaws, note: review ? `같은 주제의 현행 조례 있음(${refs.existing.map((n) => `「${n}」`).join(', ')}) — 제정이 아니라 개정·전부개정인지 확인` : '' });
+  const billDoc = { title, numberLine: `${(home.ordPrefix ?? home.org).replace(/\s+/g, '')}${kind} 제        호`, lines, addenda: draft.addenda };
+  writeEnactHwpx(files.hwpx, { ...billDoc, cover });
+  // 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안 + 관계법령)으로 한 파일에 — 나머지 기관은 공통 틀 그대로
+  if (notice.format === 'daejeon') {
+    const names = [...new Set(coverLaws)];
+    const sheet = daejeonSheet({ mode: 'enact', kind, reason: draft.reason, mainPoints: draft.mainPoints, laws: names, cost: procedure.flags.cost, regulation: procedure.flags.regulation, compare: false, submitter: submitterOf(home.org, notice), year: notice.year, month: notice.month });
+    // 관계법령 발췌: 근거로 받아 둔 상위법 조문 가운데 지정했거나 조례에 맡긴 조, 그리고 초안이 인용한 조 — 새로 조회하지 않는다
+    const given = refs.laws.flatMap((l) => l.provisions.filter((p) => p.asked || p.role === 'delegation').map((p) => ({ law: l.name, label: p.label, title: p.title, text: p.text })));
+    const have = new Map(refs.laws.map((l) => [l.name.replace(/\s+/g, ''), { name: l.name, articles: l.provisions }]));
+    // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
+    const related = await relatedOrNames(names, lines, { given, lookup: async (n) => have.get(n.replace(/\s+/g, '')) ?? null });
+    writeDaejeonNoticeHwpx(files.notice, notice, { type: 'enact', doc: billDoc, sheet, related });
+  } else writeNoticeHwpx(files.notice, notice);
+  const f = procedure.flags;
+  log(`절차 안내 ${notice.council ? '의회 소관 — ' : ''}${shownSteps(procedure, notice.council).length}단계${f.cost ? ' · 비용추계 확인' : ''}${f.regulation ? ' · 규제 심사 확인' : ''} · 입법예고문 초안 작성`);
+  fs.writeFileSync(files.html, renderEnactReport({ name, purpose, refs, draft, check, lines, matrix: tocMatrix(refs.similar), files, procedure, notice }));
+  return { refs, draft, check, lines, files, procedure, notice };
+}
+
+export async function main(argv) {
+  loadEnv();
+  const opts = (name) => { const out = []; for (let i = argv.indexOf(name); i >= 0; i = argv.indexOf(name)) out.push(argv.splice(i, 2)[1]); return out; };
+  const purpose = opts('--purpose')[0] ?? '';
+  const laws = opts('--law');
+  const regions = opts('--regions')[0]?.split(/[,\s]+/).filter(Boolean);
+  const outDir = opts('--out')[0] ?? 'out/enact';
+  const noticeDate = opts('--notice-date')[0] ?? null;
+  const name = argv.join(' ').trim().replace(/안$/, '');
+  if (!name || !purpose) { console.error('사용법: node src/cli.js enact "<조례 제명>" --purpose "제정 목적" [--law "법령명 제N조"]... [--regions 서울,세종]'); process.exit(2); }
+  if (noticeDate != null && !validNoticeDate(noticeDate)) { console.error(`--notice-date “${noticeDate}”를 날짜로 읽지 못했습니다 — 2026-10-16처럼 YYYY-MM-DD로 쓰세요`); process.exitCode = 2; return; }
+
+  console.log(`■ ${name} 제정안`);
+  let res;
+  try { res = await runEnact({ name, purpose, laws, regions, outDir, noticeDate, log: (m) => console.log('  ' + m) }); }
+  catch (e) { console.error(e.message); process.exitCode = 2; return; }
+  const { draft, check, files } = res;
+
+  console.log('\n[조문 체계]');
+  draft.articles.forEach((a) => console.log(`  제${a.jo}조(${a.title})${a.basis.length ? '  ← ' + a.basis.join(',') : ''}`));
+  const s = check.summary;
+  console.log(`\n[점검] 조 ${s.articles}개 · 오류 ${s.errors} · 확인할 것 ${s.warnings} · 참고 ${s.infos}`);
+  check.issues.filter((x) => x.level !== 'info').forEach((x) => console.log(`  ${x.level === 'error' ? '✗' : '⚠'} ${x.article ? x.article + ' ' : ''}${x.title}${x.detail ? ' — ' + x.detail : ''}`));
+  if (draft.notes) console.log(`\n[AI가 남긴 확인 사항] ${draft.notes}`);
+  console.log(`\n[절차]${res.notice.council ? ` ${councilLabel(res.notice.council)}` : ''}`); shownSteps(res.procedure, res.notice.council).forEach((x, i) => console.log(`  ${i + 1}. ${x.title} (${NEED_LABEL[x.need]})`));
+  console.log(`\n한글: ${path.resolve(files.hwpx)}\n입법예고문: ${path.resolve(files.notice)}\n보고서: ${path.resolve(files.html)}`);
+}
