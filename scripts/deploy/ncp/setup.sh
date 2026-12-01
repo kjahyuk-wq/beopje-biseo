@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 법제비서 원격 MCP — Ubuntu(22.04·24.04) 새 서버에서 한 번 실행한다.
-#   curl -fsSL https://raw.githubusercontent.com/kjahyuk-wq/beopje-biseo/master/scripts/deploy/ncp/setup.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/kjahyuk-wq/beopje-biseo/main/scripts/deploy/ncp/setup.sh | sudo bash
 # 하는 일: Node 22 설치 → 저장소 받기 → npm ci --omit=dev → 서비스 사용자(regagent) → systemd 서비스 → 방화벽(22·80·443) → Caddy(HTTPS 자동 인증서)
-# 바꿀 수 있는 값(앞에 붙여 실행): DOMAIN=law.example.kr  PUBLIC_IP=203.0.113.10  REPO=…  BRANCH=master
+# 바꿀 수 있는 값(앞에 붙여 실행): DOMAIN=law.example.kr  PUBLIC_IP=203.0.113.10  REPO=…  BRANCH=main
 # 다시 실행해도 된다(이미 있는 것은 건너뛰거나 새로 맞춘다). .env(법제처 키)는 덮어쓰지 않는다.
 set -euo pipefail
 
 REPO="${REPO:-https://github.com/kjahyuk-wq/beopje-biseo.git}"
-BRANCH="${BRANCH:-master}"
+BRANCH="${BRANCH:-main}"
 BASE=/opt/regulation-agent
 APP="$BASE/app"
 SVC_USER=regagent

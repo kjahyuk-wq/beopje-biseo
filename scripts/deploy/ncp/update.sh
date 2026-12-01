@@ -3,7 +3,7 @@
 #   sudo bash /opt/regulation-agent/app/scripts/deploy/ncp/update.sh
 set -euo pipefail
 
-BRANCH="${BRANCH:-master}"
+BRANCH="${BRANCH:-main}"
 APP=/opt/regulation-agent/app
 SVC_USER=regagent
 SERVICE=regulation-agent-mcp
