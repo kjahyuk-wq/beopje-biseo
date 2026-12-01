@@ -38,7 +38,7 @@ test('건강검진·정비안 보고서: 저장본으로 했으면 “법제처 
   const off = renderCheckupReport(checkup({ dataFrom: '2026-10-07', dataTo: '2026-10-07', dataMain: '2026-10-07', dataSnapshot: '2026-10-07' }));
   assert.match(off, /법제처 저장본\(2026\. 10\. 7\. 기준, 일부 법령은 그 뒤 자료를 더함\) · 2026\. 10\. 16\. 검진/);
   assert.doesNotMatch(off, /현행 법령 기준/);
-  assert.match(off, /법제처 저장본\(2026\. 10\. 7\.\)의 법령과 하나하나 맞대 봤습니다/);
+  assert.match(off, /법제처 저장본\(2026\. 10\. 7\.\)의 법령과 맞대 봤습니다/);
   // 실제 법제처 조회는 그대로
   const live = renderCheckupReport(checkup({ dataFrom: '2026-10-16', dataTo: '2026-10-16', dataMain: '2026-10-16' }));
   assert.match(live, /법제처 자료 2026\. 10\. 16\. 기준/); // 사람이 읽는 날짜 꼴은 실제 조회도 같게

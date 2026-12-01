@@ -18,16 +18,36 @@
  * 한계 — 근거가 “적혀 있는지”만 본다. 문장에 법 조문이 다른 뜻으로 적혀 있어도 근거가 보이는 것으로 다루고, 별표는 읽지 않는다.
  *   정확도 측정(2026. 11. 30. 4개 기관 무작위 30건): regulation-review/정확도측정_2026-11/위임없는권리제한_측정.md
  *
- * 세 단(tier) — 찾은 줄은 하나도 지우지 않고 단과 자리로만 가른다(2026. 11. 30. 사용자 결정). 화면 이름은 쉬운 말로 쓴다.
- *   1단 ‘손봐야 할 수 있음’   어기면 불이익이 따르는 것 — 같은 조례의 제재 문장(과태료·과징금·가산금·이행강제금, 허가·등록 취소·정지,
+ * 세 단(tier) — 찾은 줄은 하나도 지우지 않고 단과 자리로만 가른다(2026. 11. 30. 사용자 결정).
+ * 보고서 칸은 1·2단 모두 ‘확인 필요’, 3단은 ‘참고’다. 이 검사는 전수 점검 전이라 ‘고쳐야 함’(빨강)에는 두지 않는다(2026. 12. 1.).
+ *   1단(확인 필요의 맨 앞)    어기면 불이익이 따르는 것 — 같은 조례의 제재 문장(과태료·과징금·가산금·이행강제금, 허가·등록 취소·정지,
  *                             사용 중지·퇴거·철거)이 그 조를 조 번호로 가리킨다. 또는 그 자체로 돈을 물리거나(과태료·부담금), 허가·신고를
  *                             받아야만 할 수 있게 하거나, 행정기관이 직접 명령·제한·출입검사를 하는 것
- *   2단 ‘한번 살펴보기’       주민·사업자가 할 일을 정했지만 어겼을 때의 불이익을 정한 조항이 그 조례에 보이지 않는 것
- *   3단 ‘대체로 괜찮음(참고)’ 불이익 없는 금지(당부에 가까운 조항), 비밀 유지 같은 흔한 조항, 문장에 법 조문이 적혀 있는 것
+ *   2단(확인 필요)            주민·사업자가 할 일을 정했지만 어겼을 때의 불이익을 정한 조항이 그 조례에 보이지 않는 것
+ *   3단(참고)                 불이익 없는 금지(당부에 가까운 조항), 비밀 유지 같은 흔한 조항, 문장에 법 조문이 적혀 있는 것
  *                             (예전에는 알리지 않던 것 — 적힌 조문이 다른 뜻일 수 있어 이제 여기에 보인다)
+ *                             위임 문제가 아닌 꼴(2026. 12. 1.) — 지우지 않고 까닭 한 줄(why)과 근거(ground, 보고서 ‘자세히’)를 붙여 참고로:
+ *                               공공시설 운영상 제한(개방·이용 시간, 출입·이용 제한·정지 — 불이익 조항이 가리키지 않을 때만),
+ *                               법률이 직접 정한 의무·과태료를 옮겨 적은 것, 지방자치법 제156조제2항·제34조제1항이 조례에 맡긴 과태료
+ *                               (범위를 넘으면 1단), 제재 없는 선언·당부형 금지
+ *                             「질서위반행위규제법」은 부과·징수 절차의 근거라 법률 근거로 치지 않는다. 정의 조항에만 나온 법률도 근거 후보로 들지 않는다.
  *   괄호 안에만 법 조문이 적힌 문장은 근거가 적힌 것으로 치지 않고 위 기준대로 단을 정한다(개인형 이동장치 조례 제3조제3항 놓침 사례).
+ * 전수 점검(2026. 12. 1. 대전·서구 492건, regulation-review/정확도측정_2026-11/권리제한_대전서구_전수점검.md) 뒤 더한 것 — 모두 지우지 않고 참고로, 까닭 한 줄과 ‘자세히’ 근거:
+ *   deleg   조례가 인용한 법률의 “조례로 정하는 바에 따라”·업무규정·공급규정 줄이 조례 주제와 조 제목으로 이어지거나, “대통령령은 조례로 본다” 준용
+ *           (행정기관의 명령·제한은 주제 낱말이 아닌 조 제목 낱말까지 맞아야 1단에서 내린다)
+ *   selfRel 지원·위탁·계약·신청 관계(지급받은·지정된·협약·금고·보험·수리업체 …, 지원·포상금·준공영제·보험 조례의 혜택 받는 쪽, 주던 지원의 중지·반환)
+ *   staff   공사감독자·공인관리자·관제요원·상담원·당선인 같은 행정 쪽 사람, 조례가 “시가 관리·운영하는 시설”로 정의한 곳의 운영자
+ *   council 의회 내부 조례 전체   declare 조 제목이 책무·기본원칙이고 노력·협력·억제 같은 말이 있는 것
+ *   놓침 막기: 같은 조 다른 항·같은 문장의 “불응할 경우 강제 철거”도 불이익으로 잇고(1단), ‘누구든지’가 방치·설치·반입·주차 같은
+ *   구체적 행위를 막으면 불이익 조항이 없어도 2단(이런 문장은 selfRel·declare·deleg로 내리지 않는다).
+ * 근거 후보(2026. 12. 1. 사용자 사례 1~7 — “거의 다 어딘가에 근거가 있는데 못 찾는 것”):
+ *   인용 법령에서 조례 위임 조문 색인(delegationSourcesOf().index — “조례로 정한다·조례로 정하는 바에 따라” 문장, 업무·공급규정에 정할 사항의 각 호,
+ *   “제○조부터 제○조까지의 규정에 준하여 … 조례” 줄이 가리킨 조)을 만들고, 조례 조항의 핵심 낱말(사용·점용·신고·중지·원상회복·반입·징수·계량·매매 …)과
+ *   대상 낱말이 한 문장에 함께 겹치면 근거 후보로 본다(delegCandidates). 후보가 있으면 참고로 내리고 ‘자세히’에 후보 조문을 보인다.
+ *   불이익 조항(과태료·취소·철거 …)이 가리키는 조와 ‘누구든지’ 구체적 금지는 내리지 않고 후보만 보인다. 준용 범위 안 조문과 같은 문장(mirrorGround)은 더 확실한 근거다.
+ *   시가 설치한 처리시설(광역시설·매립장·소각장)의 반입·이용 제한은 공공시설의 이용 조건(지방자치법 제161조제2항)으로 본다.
  * verdict·low는 예전 그대로 둔다(의견 열쇠·기록이 바뀌지 않게): 조례 어디에도 법률 인용이 없으면 check, 다른 곳에 있으면 low,
- *   인용이 전혀 없는데 과태료·과징금을 정하면 sure(1단 안에서 ‘고칠 것’).
+ *   인용이 전혀 없는데 과태료·과징금을 정하면 sure(1단의 맨 앞 — 칸은 그래도 ‘확인 필요’).
  */
 import { structureOrdinance } from '../ordinance/structure.js';
 import { citedLaws } from '../impact/citations.js';
@@ -41,12 +61,15 @@ const statuteName = (n) => /(?:법|법률|(?<!요)령|시행규칙)$/.test(Strin
 // 문장 안의 법령 인용 — 낫표 인용, 약칭(법·영) + 조 번호, “같은 법”
 // 낫표 안이 그 지자체의 조례·규칙이면 법령이 아니다(「○○ 조례 시행규칙」). “근대문화유산법 제16조”처럼 줄여 부른 법 이름 + 조 번호도 인용이다
 const CITE_IN = /「(?![^「」]*(?:조례|규정|규칙)\s*시행규칙」)[^「」]*(?:법|법률|령|시행규칙)」|(?<![가-힣])(?:법|영|시행령|시행규칙|법\s*시행령|법\s*시행규칙)\s*제\s*\d+\s*조|[가-힣]{2,}(?<!방|용|수|기|요|문|해)법\s*제\s*\d+\s*조|(?:같은|(?<![가-힣])동)\s*(?:법|영)(?![인령원정률가-힣])/;
-const citesStatute = (t) => CITE_IN.test(String(t ?? ''));
+// 「질서위반행위규제법」은 과태료 부과·징수 절차의 근거일 뿐 위임 근거가 아니다 — 인용으로 치지 않는다
+const PROC_LAW = /「\s*질서위반행위\s*규제법(?:\s*시행령)?\s*」(?:\s*제\s*\d+\s*조(?:의\s*\d+)?(?:\s*제\s*\d+\s*항)?)?/g;
+const PROC_NOTE = '「질서위반행위규제법」은 부과·징수 절차의 근거이고 위임 근거는 아닙니다.';
+const citesStatute = (t) => CITE_IN.test(String(t ?? '').replace(PROC_LAW, ''));
 // 괄호 안 글만 지운 문장 — 괄호 안에만 적힌 법 조문은 다른 것을 설명한 말일 수 있다
 const dropParen = (s) => { let t = String(s ?? ''), p; do { p = t; t = t.replace(/\([^()]*\)/g, ''); } while (t !== p); return t; };
 /** 문장에 적힌 법 조문 글 — “「국민건강증진법」 제34조제3항”, “법 제94조” */
 export const citedTextOf = (sentence) => {
-  const t = String(sentence ?? ''), m = t.match(CITE_IN);
+  const t = String(sentence ?? '').replace(PROC_LAW, ''), m = t.match(CITE_IN);
   if (!m) return '';
   if (/조$/.test(m[0])) return (m[0] + (t.slice(m.index + m[0].length).match(/^(?:의\s*\d+)?(?:\s*제\s*\d+\s*항)?/)?.[0] ?? '')).replace(/\s+/g, ' ').trim();
   const tail = t.slice(m.index + m[0].length).match(/^\s*(?:\([^()]*\)\s*)?(제\s*\d+\s*조(?:의\s*\d+)?(?:\s*제\s*\d+\s*항)?)/);
@@ -69,6 +92,9 @@ const OPERATOR = /^(?:이\s*경우\s*)?(?:제\d+조[^ ]*\s*(?:에\s*따른\s*)?)
 const THING = /(?:가이드라인|지침|기준|방침|공인|직인|공원|정원|지원|후원|재원|자원|승인|확인|디자인|민원|인원|글자|문자|숫자|규격|서식|기록물|회의|의안|안건|계획|예산|기금|회계|기존\s*사업장|투자\s*사업장)$/;
 const ADMIN_UNIT = /(?:^|\s)(?:시|도|군|구|자치구|시ㆍ도|시ㆍ군|시ㆍ군ㆍ구|국가|정부)$/;
 const HEAD_TAIL = /(?:의\s*장|[가-힣]장)$/; // ○○의 장, 센터장·관장·소장·단장·이사장·동장 …
+// 행정 쪽 사람·의회 사람(2026. 12. 1. 전수 점검) — 예전 ADMIN과 달리 줄을 지우지 않고 ‘참고’로 내린다(staff)
+const STAFF = /(?:공사감독자|공인관리자|공인관수자|관수자|관제요원|상담원|실무반원|심사보조자|당선인|공직자|공직자등|배심원|검사요원|실태조사자|사회자|선정대리인)$/;
+const STAFF_PHRASE = /주재한|주재하는|(?:업무를|업무에)\s*(?:처리하는|종사하는)|지원업무에\s*종사|피감기관|지역재난관리책임기관/;
 // 스스로 맺은 관계(지원·위탁·시설 사용·신청) — 그 관계의 조건이지 주민 일반에게 지우는 의무가 아니다
 const CONTRACT = /(?:수탁|위탁\s*받|위탁을\s*받|대행|보조사업|보조금|지원금|장학금|융자|지원\s*을?\s*받|지원대상|지원\s*대상|수혜|수급|신청|응모|참가|참여|출연|입주|입소|입교|입장|관람|이용|사용|대관|대여|임차|대부|차용|수강|교육생|수료|강사|회원|자원봉사|명예|수상|입상|선수|단원|출품|전시|입점|계약상대|계약\s*상대|낙찰|협약|인증\s*을?\s*받|지정\s*을?\s*받|선정된|선정\s*된|위촉|추천|후보|피추천|장학생|연구자|연구책임|용역|당사자|포상|대상자|기자|평가단|모니터|서포터즈|홍보대사|해설사)/;
 const PERSON_TAIL = /(?:누구든지|자|사람|인|주|민|원|객|법인|단체|기관|업체|기업|업소|상인|학교|병원|의원|약국|어린이집|유치원|학원|시설|조합|회사|세대|가구|주체|상가|점포|건축물|공동주택|아파트|차량|자동차)$/;
@@ -103,7 +129,7 @@ export function subjectBefore(sentence, at) {
 }
 
 /** 주어의 갈래 — admin(행정기관·내부) / contract(지원·위탁·시설 사용 관계) / resident(주민·사업자 등) / thing(사람이 아님) */
-export function subjectClass(subj, { residents = null } = {}) {
+export function subjectClass(subj, { residents = null, publics = null } = {}) {
   if (!subj) return 'none';
   const tail = subj.tail.replace(/\s*등$/, '').trim(), phrase = subj.phrase;
   if (tail === '누구든지') return 'resident';
@@ -116,8 +142,13 @@ export function subjectClass(subj, { residents = null } = {}) {
   if (ADMIN.test(last) || ADMIN_UNIT.test(' ' + last) || ADMIN.test(tail)) return 'admin';
   if (CONTRACT.test(phrase)) return 'contract';
   if (HEAD_TAIL.test(tail)) return 'admin';
-  if (PERSON_TAIL.test(last)) return 'resident';
-  return 'thing';
+  if (!PERSON_TAIL.test(last)) return 'thing';
+  // 예전에는 주민으로 보던 주어 가운데 행정 쪽 사람 — 줄은 남기고 참고로(staff)
+  // “공사감독자 또는 공사감리자”처럼 앞 말이 행정 쪽 사람인 것도
+  if (STAFF.test(tail) || STAFF.test(last) || STAFF_PHRASE.test(phrase) || STAFF.test(phrase.split(/\s+(?:또는|및)\s+/)[0])) return 'staff';
+  // 조례가 “시가 관리·운영(위탁 포함)하는 시설”로 정의한 곳의 운영자·관리자 — 행정 쪽이다(최적관람석 조례의 ‘공연장등의 운영자’)
+  if (publics?.size && [...publics].some((t) => phrase.includes(t)) && /(?:운영자|관리자|관리ㆍ운영하는\s*자|운영하는\s*자|주관하는\s*자)/.test(phrase)) return 'staff';
+  return 'resident';
 }
 
 // ── 무엇을 정한 문장인가 ──
@@ -152,7 +183,8 @@ export function limitsIn(sentence, opt = {}) {
   // permit: 허가·신고를 받아야만 할 수 있게 한 의무(“~하려는 자는 신고하여야”, “허가를 받아야”) — 일이 생긴 뒤에 알리는 신고(“변경된 경우 신고하여야”)는 아니다
   // admin: 행정기관이 직접 하는 제한·명령·출입검사
   const isPermit = (before) => /(?:허가|승인|인가|면허)(?:을|를)?\s*받$/.test(before) || (PERMIT.test(before) && WANTS.test(before));
-  const scan = (re, type, ok) => { for (const m of flat.matchAll(re)) { const r = ok(m); if (r) out.push({ type, at: m.index, hit: m[0].replace(/\s+/g, ' '), who: r === true ? null : r, ...(type === 'duty' && isPermit(flat.slice(0, m.index)) ? { permit: true } : {}), ...(type === 'order' || re === ADMIN_LIMIT ? { admin: true } : {}) }); } };
+  // ok가 { who, staff }를 내면 행정 쪽 사람에게 지운 것 — 줄은 남기고 ‘참고’로 내린다
+  const scan = (re, type, ok) => { for (const m of flat.matchAll(re)) { let r = ok(m), staff = false; if (r && typeof r === 'object') { staff = !!r.staff; r = r.who; } if (r) out.push({ type, at: m.index, hit: m[0].replace(/\s+/g, ' '), who: r === true ? null : r, ...(staff ? { staff: true } : {}), ...(type === 'duty' && isPermit(flat.slice(0, m.index)) ? { permit: true } : {}), ...(type === 'order' || re === ADMIN_LIMIT ? { admin: true } : {}) }); } };
   const subj = (m) => subjectBefore(flat, m.index);
   // 금전 제재 — 누구에게든(부과하는 쪽이 행정청이다). 절차·위임·감경만 적은 문장은 뺀다
   scan(MONEY, 'money', (m) => {
@@ -165,6 +197,7 @@ export function limitsIn(sentence, opt = {}) {
   scan(BAN, 'ban', (m) => {
     const s = subj(m), c = subjectClass(s, opt);
     if (c === 'resident') return s.phrase;
+    if (c === 'staff') return { who: s.phrase, staff: true };
     // 주어 없는 금지(“… 행위를 하여서는 아니 된다”)는 상대가 정해지지 않은 것 — 내부 사람·관계 말이 문장에 없을 때만
     if (c === 'none' && /아니\s*된다|안\s*된다|아니된다|안된다/.test(m[0]) && !RELATION.test(flat) && !ADMIN.test(flat.slice(0, m.index).split(/\s+/).slice(-6).join(' ').replace(/[은는이가을를의에]$/, ''))) return '(주어 없음)';
     // 장소를 두고 한 금지(“금연구역에서는 흡연을 할 수 없다”)
@@ -192,6 +225,7 @@ export function limitsIn(sentence, opt = {}) {
     // 공공물을 쓰려는 사람이라도 허가·신고를 하게 한 문장은 남긴다(“공공하수도를 일시 사용하고자 하는 자는 시장에게 신고하여야 한다”).
     // 회관·공연장 같은 시설의 사용허가는 조 제목(RELATION_TITLE)에서 걸러 넣지 않는다
     if (c === 'contract' && PERMIT.test(flat.slice(0, m.index)) && !/위탁|수탁|보조|지원|대행|위촉/.test(s.phrase)) return s.phrase;
+    if (c === 'staff') return SOFT.test(flat.slice(0, m.index + 2)) ? false : { who: s.phrase, staff: true };
     if (c !== 'resident') return false;
     if (SOFT.test(flat.slice(0, m.index + 2))) return false;
     const before = flat.slice(0, m.index);
@@ -219,12 +253,29 @@ export function residentTermsOf(ord) {
 }
 
 /**
+ * 조례가 행정기관이 맡은 시설로 정의해 둔 말 — “공연장등”이란 시가 관리ㆍ운영(위탁 포함)하는 공연장 … → Set{공연장등, 공연장}
+ * 그 시설의 운영자·관리자에게 지운 의무는 행정 쪽 의무다(2026. 12. 1. 전수 점검, 최적관람석 조례)
+ */
+export function publicTermsOf(ord) {
+  const out = new Set();
+  const text = (ord.articles ?? []).map((a) => a.text ?? '').join(' ');
+  for (const m of text.matchAll(/[“"]([가-힣ㆍ\s]{2,20})[”"]\s*(?:이?란|라\s*함은)\s*([^.]{0,200})/g)) {
+    if (/(?:시|구|군|시장|구청장|군수|도|도지사)(?:가|이|에서)\s*(?:[^.]{0,30}?)(?:관리ㆍ운영|운영ㆍ관리|설치ㆍ운영|직접\s*운영|관리|운영)(?:\([^()]*\))?\s*(?:하는|하거나)/.test(m[2])) {
+      const t = m[1].replace(/\s+/g, '');
+      out.add(t);
+      if (/등$/.test(t)) out.add(t.slice(0, -1));
+    }
+  }
+  return out;
+}
+
+/**
  * 한 자치법규의 후보 문장 — 근거는 아직 보지 않는다
  * @returns [{ where: 조·항, label: 조, title, sentence, types: [갈래], who, sentCite: 그 문장이 법령을 인용하는가 }]
  */
 export function rightsCandidatesOf(ord, st = structureOrdinance(ord)) {
   const out = [];
-  const opt = { residents: residentTermsOf(ord) };
+  const opt = { residents: residentTermsOf(ord), publics: publicTermsOf(ord) };
   if (ord.kind && !/조례/.test(ord.kind)) return out; // 지방자치법 제28조는 조례 — 규칙은 보지 않는다
   for (const [i, a] of st.articles.entries()) {
     if (a.deleted || NOT_RULE_TITLE.test(String(a.title ?? '').trim())) continue;
@@ -261,7 +312,7 @@ const BENEFIT_BACK = /휴직|복직|전보|파견\s*근무|(?:반환|환수|반�
 // 공공시설 이용·입학·회원 가입 절차(“시설을 사용하고자 하는 자는 관장의 허가를 받아야”, “입학하고자 하는 사람은 등록하여야”)
 const FACILITY_USE = /(?:입학|수강|관람|방문|출입|대관|견학)(?:[ㆍ·][가-힣]+)?하(?:려|고자)|회원으로\s*등록|(?:시설|강당|회관|센터|도서관|체육관|공연장|경기장|운동장|교육장|전시실|회의실|숙박|장비|물품)\s*(?:등)?(?:을|를)?\s*(?:[가-힣]+\s*)?(?:사용|이용)하(?:려|고자)|에서\s*이루어지는[^,]{0,30}하(?:려|고자)/;
 const WHOLE =/이\s*조례(?:를|의\s*규정을|에서\s*정한\s*사항을)\s*위반/;
-export const RIGHTS_TIER = { 1: '손봐야 할 수 있음', 2: '한번 살펴보기', 3: '대체로 괜찮음(참고)' };
+export const RIGHTS_TIER = { 1: '확인 필요', 2: '확인 필요', 3: '참고' };
 export const RIGHTS_TODO = '소관 법률에 “조례로 정한다”는 조문이 있는지 확인하고, 있으면 그 조문을 조례 문장에 적어 두세요. 찾지 못하면 법무 담당 부서와 상의하세요.';
 
 /**
@@ -321,12 +372,14 @@ export function sanctionsOf(ord, st = structureOrdinance(ord)) {
         const own = refs.filter((r) => !(r.jo === label && (!r.hang || u.key.startsWith(`${label}제${r.hang}항`))));
         const use = own.length ? own : money && /과태료|과징금/.test(money) && WHOLE.test(s) ? ['*'] : [];
         if (use.length) out.push({ where: u.key, text, cite: citesStatute(s), refs: use.map((r) => (r === '*' ? r : { jo: r.jo, hang: r.hang })) });
+        // 조 번호 없이 “이에 불응할 경우 강제 철거할 수 있다” — 같은 조의 다른 항과 그 문장 자신에 잇는다(2026. 12. 1. 상수도 원인자부담금 조례 제14조 놓침)
+        else if (!all.length && m[3] && /철거|원상\s*복구|대집행/.test(m[3])) out.push({ where: u.key, text: /강제\s*철거/.test(s) ? '강제 철거' : text, cite: citesStatute(s), refs: [{ jo: label, hang: null }], same: true });
       }
     }
   }
   return out;
 }
-const sanctionHits = (g, sanctions) => (sanctions ?? []).filter((s) => s.where !== g.where && s.refs.some((r) => (r === '*'
+const sanctionHits = (g, sanctions) => (sanctions ?? []).filter((s) => (s.same || s.where !== g.where) && s.refs.some((r) => (r === '*'
   ? g.types.some((t) => t === 'ban' || t === 'duty')
   : r.jo === g.label && (!r.hang || !/제\d+항/.test(g.where) || g.where.startsWith(`${g.label}제${r.hang}항`)))));
 
@@ -336,9 +389,364 @@ const sanctionHits = (g, sanctions) => (sanctions ?? []).filter((s) => s.where !
  * @param ordLaws  이 조례가 인용한 법률·시행령 이름들(목적 조 먼저)
  * @param delegating (이름) → 그 법령에 “조례로 정한다”가 있는가(true) / 없는가(false) / 본문을 받아 두지 않아 모름(null)
  * @param sanctions sanctionsOf(ord) — 어기면 따르는 불이익을 조 번호로 잇는다
+ * @param delegLines (이름) → 그 법령의 “조례로 정한다” 문장들. 주면 이 조의 내용(조 제목·문장의 낱말)과 이어지는 법령만 이름을 든다(2026. 12. 1.) — 안 주면 예전처럼
  * @returns 항목 { …, tier: 1|2|3, why: 그 단에 둔 까닭(쉬운 말 한 줄), todo: 할 일(1단만), sanction: [{ where, text }] }
  */
-export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeLaws = [], delegating = () => null, sanctions = [] } = {}) {
+// 조의 내용을 나타내는 낱말 — 조 제목과 문장에서. 어느 조문에나 나오는 말은 뺀다
+const LINK_STOP = new Set(['하여야', '한다', '하여서는', '아니', '된다', '경우', '다음', '어느', '하나', '해당', '해당하는', '따라', '따른', '사람', '등', '및', '또는', '시장', '조례', '규정', '사항', '필요한', '관한', '이하', '같다', '각', '호', '행위', '그', '밖에', '위하여', '대하여', '있다', '없다', '수', '때', '자', '것', '이', '말한다', '정한다', '정하는', '바에', '지방자치단체', '지방자치단체의', '장은', '누구든지']);
+const linkWords = (t) => uniq(String(t ?? '').split(/[^가-힣]+/).map((w) => w.replace(/(?:으로|에서|에게|까지|부터|은|는|이|가|을|를|의|에|와|과|로|도)$/, '')).filter((w) => w.length >= 2 && !LINK_STOP.has(w)));
+/** 그 법령의 위임 문장 가운데 이 조의 내용과 이어지는 것이 있는가 — 낱말 둘 이상이 한 문장에 함께 나오거나, 네 글자 이상 낱말 하나가 나오면. 애매하면 잇지 않는다 */
+export function delegationLinked(title, sentence, lines = []) {
+  const TITLE_STOP = new Set(['지원', '운영', '관리', '구성', '설치', '기준', '절차', '방법', '정의', '목적', '적용', '범위', '기능', '업무', '사업', '계획', '위원회']);
+  const head = linkWords(title).filter((w) => !TITLE_STOP.has(w)), words = linkWords(`${title ?? ''} ${sentence ?? ''}`);
+  return lines.some((l) => { const c = String(l).replace(/\s+/g, ''); const hit = words.filter((w) => c.includes(w)); return hit.length >= 2 || hit.some((w) => w.length >= 4) || head.some((w) => c.includes(w)); });
+}
+
+// 조례 문장과 법 한 줄을 맞댈 낱말 — 조 번호, 기관장, 금액, 흔한 말은 뺀다
+const ACT_STOP = /^(?:하여서는|하여야|해서는|아니된다|된다|한다|있는|없는|하는|다음|각호|해당하는|어느|하나|경우|경우에는|따라|따른|의하여|지정된|자에게|사람에게|이하|이내)$/;
+const actWords = (s) => linkWords(String(s ?? '').replace(/제\s*\d+\s*조(?:의\s*\d+)?(?:\s*제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호)?/g, ' '))
+  .filter((w) => !ACT_STOP.test(w) && !/과태료|부과|징수|구청장|시장|군수|도지사|본부장|서장|부과권자|위반|만원|천원/.test(w));
+// 낱말이 그 줄에 나오는가 — “음주행위”는 “음주”로도 본다
+const wordIn = (t, w) => t.includes(w) || (w.length >= 4 && /행위$/.test(w) && t.includes(w.slice(0, -2)));
+const keyWord = (w) => w.length >= 4 || /구역$|지역$/.test(w);
+/** 법 한 줄이 조례 문장을 거의 그대로 담는가 — 네 글자 이상 낱말(또는 “○○구역”)은 모두, 나머지까지 합쳐 80% 이상. 애매하면 아니다 */
+const covers = (words, line) => {
+  const key = words.filter(keyWord);
+  if (!key.length || words.length < 2) return false;
+  const t = String(line).replace(/\s+/g, '');
+  return key.every((w) => wordIn(t, w)) && words.filter((w) => wordIn(t, w)).length >= Math.ceil(words.length * 0.8);
+};
+// 법 조문을 줄(항·호)로 — [{ line, hang }]
+const lawLines = (text) => {
+  let hang = 0;
+  return String(text ?? '').replace(/(?<=[^\s(])\s*(?=[①-⑳])/g, '\n').split('\n').map((l) => {
+    const c = l.trim().codePointAt(0);
+    if (c >= 0x2460 && c <= 0x2473) hang = c - 0x245f;
+    return { line: l, hang };
+  });
+};
+
+/**
+ * 조례의 과태료 문장이 가리키는 행위를 법률의 과태료 조문이 직접 정하고 있는가 — “금주구역에서 음주행위를 한 자” ↔ 「국민건강증진법」 제34조제3항제1호 “금주구역에서 음주를 한 사람”
+ * 과태료를 받는 사람(“…한 자에게”) 앞의 행위 글을 법 과태료 조의 한 줄이 거의 그대로 담을 때만(covers). 애매하면 잇지 않는다.
+ * @param fineArts [{ law, label, text }] — 조례가 인용한 법률의 ‘과태료’ 조
+ * @returns { law, label, hang, cap(그 항의 상한 글자 “10만원 이하”) } | null
+ */
+export function directFine(sentence, fineArts = []) {
+  const s = String(sentence ?? '');
+  const act = s.split(/(?:자|사람|자동차|차량|운전자)(?:에게|에\s*대하여)/)[0];
+  const words = actWords(act);
+  for (const a of fineArts) {
+    if (!/과태료/.test(a.text ?? '')) continue;
+    const lines = lawLines(a.text);
+    for (const { line, hang } of lines) {
+      if (!covers(words, line)) continue;
+      const head = lines.find((x) => x.hang === hang)?.line ?? '';
+      const cap = head.match(/(\d[\d,]*\s*(?:천|백)?만?\s*원\s*이하)/)?.[1]?.replace(/\s+/g, ' ').trim() ?? '';
+      return { law: a.law, label: a.label, hang, cap };
+    }
+  }
+  return null;
+}
+
+/**
+ * 조례의 금지·의무 문장을 법률이 직접 정하고 있는가 — 조례 “누구든지 금주구역에서 음주를 하여서는 아니 된다” ↔ 「국민건강증진법」 제8조의4제2항
+ * 법률의 한 줄이 같은 꼴(금지↔금지, 의무↔의무)이고 조례 문장을 거의 그대로 담을 때만(covers). 애매하면 잇지 않는다.
+ * “조례로 정한다”는 줄(위임)과 과태료·벌칙 조는 보지 않는다.
+ * @param arts [{ law, label, title, text }] — 조례가 인용한 법률의 조
+ * @returns { law, label, hang } | null
+ */
+export function directDuty(sentence, types = [], arts = []) {
+  const ban = types.includes('ban'), duty = types.includes('duty');
+  if (!ban && !duty) return null;
+  const words = actWords(sentence);
+  for (const a of arts) {
+    if (/과태료|벌칙|양벌/.test(a.title ?? '')) continue;
+    for (const { line, hang } of lawLines(a.text)) {
+      if (/조례로\s*정/.test(line)) continue;
+      const same = (ban && /(?:하여서는|해서는|여서는)\s*(?:아니\s*된다|안\s*된다)|(?<![가-힣])수\s*없다/.test(line)) || (duty && /(?:여야|해야|어야|아야)\s*한다/.test(line));
+      if (same && covers(words, line)) return { law: a.law, label: a.label, hang };
+    }
+  }
+  return null;
+}
+
+// 공공시설 운영상 제한 — 개방·이용 시간, 출입·이용 제한·정지(시설 관리 조항). 사업장·배출시설처럼 주민이 가진 시설은 아니다
+const PUBLIC_PLACE = /공원|광장|도서관|체육관|공연장|전시관|박물관|미술관|기념관|문화관|회관|운동장|경기장|수영장|야영장|캠핑장|휴양림|수목원|식물원|동물원|놀이터|산책로|등산로|청사|강당|생활관|수련관|복지관|공공\s*시설|공영\s*주차장|공공\s*체육시설/;
+const PLACE_LIMIT = /(?:개방|이용|사용|출입|입장|관람|운영)\s*(?:시간|일)?(?:을|를|의)?\s*(?:제한|정지|중지|금지)|휴관|휴장|개방하지/;
+const PRIVATE_PLACE = /사업장|영업|공장|배출시설|건축물|주택|점포|업소/;
+// 시가 설치·운영하는 처리시설(2026. 12. 1. 폐기물 관리 조례 제5조제1항) — “제4조에 따라 설치한 광역시설”, 매립장·소각장·처리시설에 반입·이용을 제한하는 것.
+// 법령이 정한 남의 시설(“설치승인을 받은 처리시설”, 처리업자)은 아니다
+const CITY_FACILITY = /(?<![법령」]\s*)제\s*\d+\s*조(?:제\s*\d+\s*항)?에\s*따라\s*(?:(?:시장|구청장|군수|시|구)(?:이|가)\s*)?설치(?:ㆍ운영)?한[^.]{0,20}?시설|광역\s*시설|처리\s*시설|매립장|매립시설|소각장|소각시설|자원회수시설|선별장/;
+const CITY_FACILITY_LIMIT = /(?:반입|이용|사용|출입)(?:을|를|의)?\s*(?:제한|정지|중지|금지|거부)/;
+const PRIVATE_FACILITY = /설치\s*승인|허가를\s*받은|처리업|사업장|배출시설|배출자의\s*시설/;
+export const facilityLimit = (sentence) => {
+  const t = String(sentence ?? '');
+  if (PUBLIC_PLACE.test(t) && PLACE_LIMIT.test(t) && !PRIVATE_PLACE.test(t)) return true;
+  return CITY_FACILITY.test(t) && CITY_FACILITY_LIMIT.test(t) && !PRIVATE_FACILITY.test(t);
+};
+const LAW161 = '지방자치법 제161조제2항: 공공시설의 설치와 관리에 관하여 다른 법령에 규정이 없으면 조례로 정합니다.';
+// 시가 운영하는 시설을 손상한 사람에게 보수·변상을 명하는 것(2026. 12. 1. 사용자 판단, 도매시장 조례 제68조) — 업무규정 색인이 있는 조례에서만
+const FACILITY_DAMAGE = /시설[가-힣]*(?:을|를)\s*(?:손상|훼손|파손|멸실)[^.]{0,40}?(?:보수|변상|원상\s*복구|수리)/;
+// 재정 내부 관리 조례(2026. 12. 1. 사용자 판단, 수입증지 조례 제4조제1항) — 이름이 이렇고, 같은 조례에 행정 내부 사람이 나오며, 주어가 막연한 “…하려는 자”이면 내부 사무
+const FIN_ORD = /수입증지|세입|세외수입|회계|금고|기금|출납|재무/;
+const FIN_INSIDE = /소속\s*공무원|관리\s*책임자|부서의\s*장|본청\s*또는\s*소속\s*기관/g;
+const VAGUE_WHO = /(?:하려는|하고자\s*하는|려는)\s*자$/;
+const RESIDENT_WHO = /주민|시민|판매|구입|구매|매수|납세|납부/;
+const LAW156_1 = '지방자치법 제156조제1항: 사용료·수수료 또는 분담금의 징수에 관한 사항은 조례로 정합니다.';
+
+// 문장에 적힌 과태료 금액(원) — “50만원 이하”, “1천만원”, “300,000원”. 못 읽으면 0
+const fineAmount = (t) => {
+  const m = String(t ?? '').match(/(\d[\d,]*)\s*(천만|백만|십만|만|천)?\s*원/);
+  if (!m) return 0;
+  return +m[1].replace(/,/g, '') * ({ 천만: 10_000_000, 백만: 1_000_000, 십만: 100_000, 만: 10_000, 천: 1_000 }[m[2]] ?? 1);
+};
+/**
+ * 조례 과태료의 일반 근거(지방자치법, 2026. 12. 1. 현행 조문 확인) — 조례에 법 인용이 없어도 근거가 있는 꼴
+ *   제156조제2항: 사용료·수수료·분담금 징수를 부정하게 면한 자에게 면한 금액의 5배 이내, 공공시설 부정사용자에게 50만원 이하 과태료를 조례로 정할 수 있다
+ *   제34조제1항: 조례를 위반한 행위에 조례로 1천만원 이하의 과태료를 정할 수 있다 — 이때는 과태료보다 그 과태료가 붙는 의무 조항이 쟁점이다
+ * @returns { tier, why } | null — 범위를 넘으면 1단, 범위 안이면 3단
+ */
+const LAW156 = '지방자치법 제156조제2항: 사용료·수수료·분담금을 부정하게 면한 자에게는 면한 금액의 5배 이내, 공공시설을 부정사용한 자에게는 50만원 이하의 과태료를 조례로 정할 수 있습니다.';
+const LAW34 = '지방자치법 제34조제1항: 조례를 위반한 행위에 1천만원 이하의 과태료를 조례로 정할 수 있습니다.';
+export function generalFineBasis(sentence, { label = '' } = {}) {
+  const t = String(sentence ?? '');
+  const proc = PROC_LAW.test(t) || /질서위반행위\s*규제법/.test(t) ? ` ${PROC_NOTE}` : '';
+  PROC_LAW.lastIndex = 0;
+  const OVER_TODO = '금액이 지방자치법이 정한 범위 안인지 원문에서 확인하세요.';
+  const times = t.match(/(\d+)\s*배\s*(?:이내|이하)/);
+  if (/(?:사용료|수수료|분담금|이용료|요금)[^.]{0,80}?면한/.test(t) && times) {
+    return +times[1] <= 5
+      ? { tier: 3, basisKind: 'law156', why: '지방자치법이 조례로 정하게 한 과태료로 보입니다.', ground: LAW156 + proc }
+      : { tier: 1, basisKind: 'over', why: `지방자치법이 허용한 과태료 범위(5배 이내)를 넘는 것으로 보입니다.`, ground: `${LAW156} 이 조항은 ${times[1]}배입니다.${proc}`, todo: OVER_TODO };
+  }
+  const won = fineAmount(t);
+  if (/(?:공공)?시설(?:을|물을)?\s*부정\s*(?:하게\s*)?사용/.test(t) && won) {
+    return won <= 500_000
+      ? { tier: 3, basisKind: 'law156', why: '지방자치법이 조례로 정하게 한 과태료로 보입니다.', ground: LAW156 + proc }
+      : { tier: 1, basisKind: 'over', why: '지방자치법이 허용한 과태료 범위(50만원 이하)를 넘는 것으로 보입니다.', ground: LAW156 + proc, todo: OVER_TODO };
+  }
+  // 이 조례의 다른 조(의무·금지)를 어긴 행위에 물리는 과태료
+  const refs = uniq([...t.matchAll(/제(\d+)조(?:의(\d+))?(?:제\d+항)?(?:제\d+호)?[^.]{0,40}?(?:위반|따르지\s*아니|이행하지\s*아니|하지\s*아니한|거부|방해)/g)].map((m) => `제${m[1]}조${m[2] ? '의' + m[2] : ''}`)).filter((r) => r !== label);
+  if (!refs.length) return null;
+  if (won > 10_000_000) return { tier: 1, basisKind: 'over', why: '지방자치법이 허용한 과태료 한도(1천만원 이하)를 넘는 것으로 보입니다.', ground: LAW34 + proc, todo: OVER_TODO };
+  return { tier: 3, basisKind: 'law34', refs, why: '조례 위반에 물리는 과태료입니다. 볼 곳은 그 의무 조항입니다.', ground: `${LAW34} 법률 위임이 필요한지는 과태료가 붙는 의무 조항(${refs.join('·')})에서 보세요.${proc}` };
+}
+
+// ── 전수 점검(2026. 12. 1. 대전·서구 492건)에서 고친 갈래 — 틀린 줄은 지우지 않고 ‘참고’로 내리고 까닭 한 줄을 붙인다 ──
+// B 법률이 조례에 맡긴 것: 조례가 인용한 법률의 “조례로 정하는 바에 따라”·“업무규정”·“공급규정” 줄, “대통령령은 조례로 본다”는 준용
+const GENERIC_LAW = /^(?:지방자치법|지방재정법|지방회계법|지방공무원법|행정절차법|행정기본법|행정대집행법|민법|질서위반행위규제법|공유재산및물품관리법|지방세기본법|지방세징수법|개인정보보호법|국가재정법|지방공기업법)(?:시행령|시행규칙)?$/;
+const DELEG_LINE = /조례로\s*정|조례로\s*달리|조례에서\s*정|조례가\s*정하는|조례에\s*따라|조례에\s*의하여/;
+const RULE_LINE = /업무규정|공급규정/;
+const MIRROR = /(?:의\s*규정)?에\s*준하여|(?:을|를)\s*준용하여/;
+const APPLY_AS_ORD = /[“"]대통령령[”"][^.]{0,60}?[“"][^”"]*조례[”"]\s*(?:으로|로)/;
+// 조례 이름에서 주제가 아닌 말
+const TOPIC_STOP = new Set(['조례', '관한', '관리', '운영', '설치', '지원', '기본', '촉진', '활성화', '진흥', '육성', '보호', '증진', '조성', '시장', '시설', '사업', '징수', '부과', '위한', '이용', '사용', '안전', '지정', '대한', '위원회', '수도', '시행', '설립', '활용', '보존', '처리', '방지', '개선', '발전', '구역', '제한', '등의', '등에', '규칙', '특별회계', '기금', '센터', '조직', '구성', '관리ㆍ운영', '설치ㆍ운영', '정비', '계획', '등록', '신고', '관리및', '사무', '평가', '심의', '위탁', '대행', '보조', '부담', '비용']);
+/** 조례 이름의 주제 낱말 — “대전광역시 상수도급수 조례” → [상수도급수, 급수 …]. 지자체 이름과 흔한 말은 뺀다 */
+export function topicWordsOf(name) {
+  const toks = String(name ?? '').replace(/^\S*(?:특별시|광역시|특별자치시|특별자치도|도)(?=\s|$)\s*(?:\S+[시군구](?=\s))?/, '').split(/[\s,ㆍ·]+/)
+    .map((w) => w.replace(/(?:조례|에\s*관한|의|에|및|등)$/g, '').replace(/[^가-힣]/g, '')).filter((w) => w.length >= 2 && !TOPIC_STOP.has(w));
+  // 낱말 전체와, 세 글자 이상 끝부분(농수산물도매시장 → 도매시장). 두 글자 끝부분(상수도급수 → 급수)은 { short: true }로만
+  const out = new Map();
+  for (const w of toks) for (let i = 0; i <= w.length - 2; i++) {
+    const s = w.slice(i);
+    if (TOPIC_STOP.has(s) || out.has(s)) continue;
+    out.set(s, { full: i === 0, short: i > 0 && s.length < 3 });
+  }
+  return [...out].map(([w, v]) => ({ w, ...v }));
+}
+// 조 제목에서 근거 줄과 맞댈 때 빼는 흔한 말
+const GROUND_TITLE_STOP = new Set(['지원', '운영', '관리', '구성', '설치', '기준', '절차', '방법', '정의', '목적', '적용', '범위', '기능', '업무', '사업', '계획', '위원회', '의무', '책무', '준수사항', '준수', '조치', '신고', '등록', '보고', '제출', '승인', '허가', '신청', '납부', '제한', '금지', '명령', '사항', '다른', '변경', '시행', '부과', '징수', '관리자', '운영자', '이행', '사용', '이용', '시설', '시설물']);
+// “제7조부터 제10조까지, 제12조” → [제7조 … 제10조, 제12조]
+const joRefs = (t) => {
+  const out = [];
+  for (const m of String(t ?? '').matchAll(/제\s*(\d+)\s*조(?:의\s*(\d+))?(?:\s*제\s*\d+\s*항)?(?:\s*부터\s*제\s*(\d+)\s*조(?:의\s*\d+)?(?:\s*제\s*\d+\s*항)?\s*까지)?/g)) {
+    out.push(`제${m[1]}조${m[2] ? `의${m[2]}` : ''}`);
+    if (m[3]) for (let n = +m[1] + 1; n <= +m[3] && n - m[1] < 60; n++) out.push(`제${n}조`);
+  }
+  return out;
+};
+/**
+ * 그 법령에서 조례에 맡긴 줄 — [{ law, label, title, hang, line, kind: 'deleg'|'rule' }]와 준용 [{ law, label, target: { label, title } }]
+ * @param law { name, articles: [{ label, title, text }] }
+ */
+export function delegationSourcesOf(law) {
+  const lines = [], applied = [], mirrors = [];
+  for (const a of law?.articles ?? []) {
+    for (const { line, hang } of lawLines(a.text)) {
+      if (RULE_LINE.test(line)) lines.push({ law: law.name, label: a.label, title: a.title ?? '', hang, line, kind: 'rule' });
+      else if (DELEG_LINE.test(line)) lines.push({ law: law.name, label: a.label, title: a.title ?? '', hang, line, kind: 'deleg' });
+      // “제15조부터 제17조까지의 규정에 준하여 … 조례에 따라 … 조치를 할 수 있다”(자연환경보전법 제26조) — 준한 범위의 조를 함께 둔다
+      if (DELEG_LINE.test(line) && MIRROR.test(line)) {
+        const targets = uniq(joRefs(line.split(MIRROR)[0])).filter((jo) => jo !== a.label).map((jo) => law.articles.find((x) => x.label === jo)).filter(Boolean);
+        if (targets.length) mirrors.push({ law: law.name, label: a.label, hang, line, targets: targets.map((t) => ({ label: t.label, title: t.title ?? '', text: t.text ?? '' })) });
+      }
+      if (/준용/.test(line) && APPLY_AS_ORD.test(line)) {
+        const head = line.split(/준용한다/)[0];
+        for (const jo of joRefs(head)) {
+          const t = law.articles.find((x) => x.label === jo);
+          if (t) applied.push({ law: law.name, label: a.label, hang, target: { label: t.label, title: t.title ?? '' } });
+        }
+      }
+    }
+  }
+  // 조례 위임 조문 색인(2026. 12. 1.) — 근거 후보를 찾을 때 한 줄씩 맞댄다
+  //   deleg  “조례로 정한다”·“조례로 정하는 바에 따라” 줄
+  //   rule   업무규정·공급규정이 든 조의 모든 줄(“업무규정에 정할 사항은 다음 각 호와 같다”의 각 호까지)
+  //   mirror “제○조부터 제○조까지의 규정에 준하여 … 조례” 줄이 가리킨 조의 줄(보여 주는 글은 위임 줄)
+  const index = [];
+  const hoOf = (l) => String(l).match(/^\s*(\d+)(?:의(\d+))?\./);
+  const at = (label, hang, l) => { const h = hoOf(l); return `${label}${hang ? `제${hang}항` : ''}${h ? `제${h[1]}호${h[2] ? `의${h[2]}` : ''}` : ''}`; };
+  for (const a of law?.articles ?? []) {
+    // 과태료·벌칙 조는 위임 조문이 아니다
+    if (/과태료|벌칙|양벌/.test(a.title ?? '')) continue;
+    const ls = lawLines(a.text);
+    // 업무규정·공급규정에 정할 사항을 늘어놓은 조(“업무규정에 정할 사항은 다음 각 호와 같다”)면 각 호까지, 아니면 그 말이 든 줄만
+    const list = /업무규정|공급규정/.test(a.title ?? '') || ls.some(({ line }) => /(?:업무규정|공급규정)에\s*(?:정할|정하여야\s*할|포함하여야\s*할|포함될)\s*사항/.test(line));
+    for (const { line, hang } of ls) {
+      if (!line.trim()) continue;
+      if (list || RULE_LINE.test(line)) index.push({ law: law.name, at: at(a.label, hang, line), whyAt: `${a.label}${hang ? `제${hang}항` : ''}`, title: a.title ?? '', line, show: line, kind: 'rule' });
+      else if (DELEG_LINE.test(line)) {
+        // 맞대는 글은 “조례”가 든 문장만(앞 문장을 받는 “이 경우 …”이면 앞 문장까지) — 한 항의 다른 문장 낱말로 잇지 않게
+        const ss = line.split(/(?<=다\.)\s+/);
+        const part = ss.map((x, i) => (DELEG_LINE.test(x) ? (/^\s*이\s*경우/.test(x) && i ? ss[i - 1] + ' ' : '') + x : '')).filter(Boolean).join(' ');
+        index.push({ law: law.name, at: at(a.label, hang, line), title: a.title ?? '', line: part || line, show: line, kind: 'deleg' });
+      }
+    }
+  }
+  for (const m of mirrors) for (const t of m.targets) for (const { line } of lawLines(t.text)) {
+    if (line.trim()) index.push({ law: law.name, at: `${m.label}${m.hang ? `제${m.hang}항` : ''}(${t.label} 준용)`, title: t.title, line, show: m.line, kind: 'mirror' });
+  }
+  return { lines, applied, mirrors, index };
+}
+// 근거 후보를 맞댈 핵심 낱말(조례 조항의 행위) — 사용자 지정 목록(2026. 12. 1.)
+const CAND_ACT = ['사용료', '점용', '사용', '신고', '중지', '원상회복', '반입', '징수', '계량', '업무규정', '매매', '경매', '입찰', '납부'];
+// 대상 낱말에서 빼는 흔한 말
+const CAND_OBJ_STOP = /^(?:시설|시설물|사항|기준|경우|필요|관리|운영|해당|이상|이하|이내|기간|내용|방법|절차|대상|목적|사유|장소|지역|구역|일시|그밖|기타|각호|다음|상당한|별지|서식|제출|이용|정하는|정한|지방자치단체|조례|규칙|법률|대통령령|부령|시장|구청장|군수|도지사|시ㆍ도지사|특별시장|광역시장)$/;
+// 같은 갈래의 말 — 경매·입찰은 업무규정의 ‘매매방법’
+const ACT_ALIAS = { 경매: ['매매방법'], 입찰: ['매매방법'] };
+const nspc = (x) => String(x ?? '').replace(/\s+/g, '');
+/** 겹치지 않게 센 행위 낱말 — “사용료”가 있으면 “사용”은 따로 세지 않는다 */
+const actsIn = (t) => { const hit = CAND_ACT.filter((w) => t.includes(w)); return hit.filter((w) => !hit.some((x) => x !== w && x.includes(w))); };
+/**
+ * 조례 조항의 근거 후보 — 인용 법령의 조례 위임 조문 색인(index)과 맞댄다. 애매하면 넣지 않는다
+ *   행위 낱말(CAND_ACT) 하나와 대상 낱말(세 글자 이상 하나, 또는 둘) 이 같은 줄에 함께 나오거나, 행위 낱말 둘이 같은 줄에 나올 때
+ *   법 이름에 든 낱말(하수도법의 ‘하수도’)은 대상 낱말로 치지 않는다
+ * @returns [{ law, at, line, show, kind }] — 많아야 3개
+ */
+export function delegCandidates({ title = '', sentence = '' } = {}, { laws = [], sources = () => null } = {}) {
+  const item = nspc(`${title} ${String(sentence).replace(/제\s*\d+\s*조(?:의\s*\d+)?(?:\s*제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호)?/g, ' ')}`);
+  const acts = actsIn(item);
+  if (!acts.length) return [];
+  // 대상 낱말은 조례 문장에서만(조 제목의 “건축물”처럼 넓은 말로 잇지 않게)
+  const objs = linkWords(sentence).map((w) => w.replace(/(?:하고자|하려는|하는|하여|하고|한)$/, ''))
+    .filter((w) => w.length >= 2 && !LINK_STOP.has(w) && !GROUND_TITLE_STOP.has(w) && !CAND_OBJ_STOP.test(w) && !/^제\d/.test(w) && !CAND_ACT.some((a) => w.includes(a) || a.includes(w)));
+  const out = [];
+  for (const n of laws) {
+    const key = nspc(n);
+    if (GENERIC_LAW.test(key)) continue;
+    for (const e of sources(n)?.index ?? []) {
+      const t = nspc(e.line);
+      const a = acts.filter((w) => t.includes(w) || (ACT_ALIAS[w] ?? []).some((x) => t.includes(x))), o = uniq(objs.filter((w) => !key.includes(w) && t.includes(w)));
+      if ((a.length && (o.some((w) => w.length >= 3) || o.length >= 2)) || a.length >= 2) {
+        // 법 조의 제목에도 그 행위 낱말이 있으면(「하수도법」 제65조 ‘사용료 등’) 앞에 둔다
+        const score = a.length * 2 + o.length + (e.kind === 'deleg' ? 0.5 : 0) + (acts.some((w) => nspc(e.title).includes(w)) ? 1 : 0);
+        const old = out.find((x) => x.law === e.law && x.at === e.at);
+        if (!old) out.push({ law: e.law, at: e.at, title: e.title, whyAt: e.whyAt ?? e.at.replace(/\(.*\)$/, ''), line: e.line, show: e.show, kind: e.kind, score });
+        else if (score > old.score) old.score = score;
+      }
+    }
+  }
+  // 낱말이 많이 겹친 것부터 — 많아야 3개
+  return out.sort((x, y) => y.score - x.score).slice(0, 3).map(({ score, ...x }) => x);
+}
+/** 근거 후보를 보여 줄 글 — 「하수도법」 제65조제1항(“… 조례로 정한다”) */
+export const candText = (c) => `「${c.law}」 ${c.at}(“${snippet(String(c.kind === 'mirror' ? c.show : c.line).replace(/^\s*(?:[①-⑳]|\d+(?:의\d+)?\.)\s*/, ''), 0, 90)}”)`;
+/**
+ * 법률이 “제○조부터 제○조까지의 규정에 준하여 … 조례에 따라/조례로” 맡긴 범위 안에, 이 조례 문장과 내용이 같거나 아주 비슷한 조가 있는가
+ * — 조례 문장의 낱말을 그 조의 한 줄이 거의 그대로 담을 때만(covers). 애매하면 아니다(null)
+ * @returns { kind: 'mirror', law, label, hang, line, target: { label, title } } | null
+ */
+export function mirrorGround(sentence, { laws = [], sources = () => null } = {}) {
+  const words = actWords(sentence);
+  for (const n of laws) {
+    if (GENERIC_LAW.test(String(n ?? '').replace(/\s+/g, ''))) continue;
+    for (const m of sources(n)?.mirrors ?? []) {
+      for (const t of m.targets) {
+        if (lawLines(t.text).some(({ line }) => !/조례로\s*정/.test(line) && covers(words, line))) return { kind: 'mirror', law: m.law, label: m.label, hang: m.hang, line: m.line, target: { label: t.label, title: t.title } };
+      }
+    }
+  }
+  return null;
+}
+/**
+ * 이 조의 내용을 법률이 조례에 맡겼는가 — 애매하면 아니다(null)
+ *   준용: 준용된 법 조의 제목이 이 조 제목의 낱말을 담음
+ *   업무규정·공급규정: 그 줄이 조례 주제 낱말을 담음(조례가 곧 그 규정) — 행정기관의 명령·제한은 아래 조 제목 맞춤까지 필요
+ *   조례로 정하는 바에 따라: 그 줄이 조례 주제 낱말과 이 조 제목 낱말을 함께 담음, 또는 네 글자 이상 주제 낱말이 이 조 문장과 그 줄에 함께 나옴
+ * @param sources (법령 이름) → { lines, applied } (delegationSourcesOf)
+ */
+export function delegationGround({ title = '', sentence = '', admin = false } = {}, { ordName = '', laws = [], sources = () => null } = {}) {
+  const topic = topicWordsOf(ordName);
+  if (!topic.length) return null;
+  const head = linkWords(title).filter((w) => !GROUND_TITLE_STOP.has(w));
+  const sent = String(sentence ?? '').replace(/\s+/g, '');
+  const nsp = (x) => String(x ?? '').replace(/\s+/g, '');
+  // 조 제목 낱말이 그 줄과 이어지는가 — 조례 주제와 같은 낱말(“공회전”)은 그 법 조의 제목에 있어야 하고, 두 글자 낱말 하나로는 잇지 않는다
+  const isTopic = (w) => topic.some((t) => t.w.includes(w) || w.includes(t.w));
+  let key = '';
+  const titleHit = (lawTitle, t) => {
+    // 법 이름에 든 낱말(폐기물관리법의 ‘폐기물’)은 어느 조 제목에나 나오니 잇는 말로 치지 않는다
+    // 행정기관의 명령·제한은 주제 낱말이 아닌 조 제목 낱말까지 맞아야 한다(음식물류 수거용기 개선 명령)
+    const hit = head.filter((w) => (isTopic(w) ? !admin && !key.includes(w) && nsp(lawTitle).includes(w) : t.includes(w)));
+    return hit.some((w) => w.length >= 3) || hit.length >= 2;
+  };
+  for (const n of laws) {
+    key = nsp(n);
+    if (GENERIC_LAW.test(key)) continue;
+    const src = sources(n);
+    if (!src) continue;
+    const lawTopic = topic.some((t) => !t.short && t.w.length >= 3 && key.includes(t.w));
+    for (const a of src.applied) if (lawTopic && titleHit(a.target.title, nsp(a.target.title))) return { kind: 'apply', ...a };
+    for (const l of src.lines) {
+      const t = nsp(`${l.title} ${l.line}`);
+      // 업무규정·공급규정 줄은 두 글자 끝부분(급수)까지, 위임 줄은 낱말 전체나 세 글자 이상 끝부분만. 법 이름이 조례 주제를 담으면(폐기물관리법) 조 제목 맞춤만으로
+      const topicIn = topic.some((x) => (l.kind === 'rule' || !x.short) && t.includes(x.w));
+      const th = titleHit(l.title, t);
+      if (!topicIn) { if (lawTopic && th) return l; continue; }
+      if (l.kind === 'rule' && (th || !admin)) return l;
+      if (th) return l;
+      if (!admin && topic.some((x) => x.full && x.w.length >= 4 && sent.includes(x.w) && t.includes(x.w))) return l;
+    }
+  }
+  return null;
+}
+
+// G 스스로 맺은 관계 — 지원·위탁·계약·신청. 주어 말, 조례 이름, 문장에서 알아본다
+const SELF_WHO = /지급\s*받|지원\s*(?:을\s*)?(?:받|된|되는)|지정된|지정사업자|협약|금고|보험기관|보험회사|피보험자|수리업체|전문매각기관|시공업자|매수자|매수인|위탁기관|위탁\s*운영|자원봉사|받으려는|받고자/;
+const SELF_ORD = /지원|포상금|준공영제|보험|관급공사/;
+const SELF_SENT = /계약에\s*관한|협약에\s*따라|사용\s*계약|(?:경감|감면|면제|징수유예|분할징수|분할납부|보전)\s*(?:을|를)?\s*(?:신청|원하는)|신청할\s*경우|보전신청/;
+const NOT_BENEFIT = /누구든지|요청(?:을)?\s*받|통보(?:를)?\s*받|소유자|점유자/;
+/** 그 줄이 스스로 맺은 관계 안의 조건인가 — 까닭 글 | null */
+export function selfRelation(who, sentence, ordName = '', title = '') {
+  const w = String(who ?? ''), s = String(sentence ?? '');
+  if (SELF_WHO.test(w)) return `주어 “${w.replace(/\(.*$/, '')}”는 지원·지정·계약으로 시와 관계를 맺은 쪽입니다.`;
+  if (SELF_SENT.test(s)) return '계약·협약이나 감면·유예 신청처럼 스스로 맺은 관계의 절차입니다.';
+  const m = String(ordName).match(SELF_ORD);
+  if (/포상금/.test(title) && /신고/.test(w)) return `포상금 조항이고, 주어 “${w}”는 포상금을 받으려는 신고자입니다.`;
+  if (m && w && !NOT_BENEFIT.test(w) && !/행정청/.test(w)) return `「${ordName}」은 ${m[0]} 조례이고, 주어 “${w}”는 그 혜택을 받는 쪽입니다.`;
+  return null;
+}
+// E 선언·당부형 — 조 제목이 책무·기본원칙이고 노력·협력 같은 말이 있으면
+const DECL_TITLE = /책무|기본\s*원칙|기본\s*이념|권리와\s*(?:의무|책무|책임)|의무와\s*책임/;
+const DECL_WORD = /노력|협력|협조|생활화|지양|강구|최소화|억제|배려|책임을\s*진다/;
+// 놓침 막기 — ‘누구든지’가 구체적 행위를 막은 문장(불이익 조항이 없어도 확인 필요). 차별·학대 금지 같은 추상 선언은 아니다
+const ANYONE_ACT = /방치|설치|반입|주차|주정차|정차|적치|투기|버리|훼손|포획|채취|방류|점유|게시|부착|소각|굴착|야영|취사|흡연|음주|낚시|출입|통행|운행|방목|사육|경작|벌채|매립|형질/;
+const ANYONE_ABSTRACT = /명예|유통|유포|차별|학대|폭력|괴롭힘|비밀|누설|인권|혐오|강요|부당|보복|불이익|폭언|모욕|성희롱|간과/;
+export const anyoneConcrete = (hits, sentence) => (hits ?? []).some((h) => /누구든지/.test(h.who ?? '')) && ANYONE_ACT.test(sentence) && !ANYONE_ABSTRACT.test(sentence);
+const MONEY_SANCTION = /과태료|과징금|이행강제금|가산금/;
+
+export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeLaws = [], delegating = () => null, delegLines = null, lawFines = null, lawArts = null, sanctions = [], ordName = '', sources = null, finInside = [] } = {}) {
   const by = new Map();
   for (const c of cands) {
     const k = c.where;
@@ -372,14 +780,107 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     // ── 단 ──
     const hitS = sanctionHits(g, sanctions);
     const first = purposeLaws.length ? purposeLaws : ordLaws;
+    // 다른 조(목적 조 포함)에 나온 법령 가운데 이 조의 내용과 이어지는 위임 문장이 있는 것 — 이어지는 것이 없으면 그 법령 이름을 근거 후보로 들지 않는다
+    const linked = delegLines ? first.filter((n) => delegationLinked(g.title, g.sentences[0], delegLines(n) ?? [])) : null;
+    const elsewhere = linked && !inArt.length && !purposeLaws.length && !linked.length; // 목적 조가 아닌 다른 조에 나온, 이 조와 무관해 보이는 법령뿐
     // 법률 근거가 조례에 어떻게 적혀 있는지 — 쉬운 말로
     const basis = inArt.length ? `이렇게 정해도 된다는 법률 조문이 이 문장에는 안 적혀 있습니다(같은 조의 다른 문장에 ${names(inArt)}).`
+      : ordLaws.length && elsewhere ? '이렇게 정해도 된다는 법률 조문이 이 문장에는 안 적혀 있습니다.'
       : ordLaws.length ? `이렇게 정해도 된다는 법률 조문이 이 문장에는 안 적혀 있습니다(조례의 ${purposeLaws.length ? '목적 조' : '다른 조'}에 ${names(first)}만 적혀 있음).`
         : '이렇게 정해도 된다는 법률이 이 조례 어디에도 안 적혀 있습니다.';
     const paren = g.paren ? ' 괄호 안에 적힌 법 조문은 다른 내용을 설명한 말일 수 있어 근거로 치지 않았습니다.' : '';
     let tier, why;
     const moneyHit = g.hits.find((h) => h.type === 'money');
-    if (moneyHit) {
+    // 법률의 과태료 조문이 그 행위를 직접 정했으면 조례가 새로 만든 제재가 아니다 — 빼지 않고 참고로(2026. 12. 1. 금주구역 과태료)
+    const direct = moneyHit && lawFines ? directFine(g.sentences.join(' '), uniq([...inArt, ...ordLaws]).flatMap((n) => lawFines(n) ?? [])) : null;
+    // 지방자치법이 조례에 직접 허용한 과태료(사용료 등 징수를 면한 자, 공공시설 부정사용, 조례 위반 1천만원 이하)
+    const general = moneyHit && !direct && /과태료/.test(g.sentences.join(' ')) ? generalFineBasis(g.sentences.join(' '), { label: g.label }) : null;
+    // 법률이 직접 정한 금지·의무를 옮겨 적은 것(조례가 새로 지운 의무가 아니다) — 행정기관의 명령·제한은 보지 않는다
+    const duty = !moneyHit && lawArts && !g.hits.some((h) => h.admin) ? directDuty(g.sentences.join(' '), g.types, uniq([...inArt, ...ordLaws]).flatMap((n) => lawArts(n) ?? [])) : null;
+    const proc = /질서위반행위\s*규제법/.test(g.sentences.join(' ')) ? ` ${PROC_NOTE}` : '';
+    let ground = '', basisKind = '', todo = '';
+    // 전수 점검에서 고친 갈래(2026. 12. 1.)
+    const sents = g.sentences.join(' ');
+    const anyone = anyoneConcrete(g.hits, sents);
+    const adminHit = g.hits.some((h) => h.admin);
+    const staffOnly = g.hits.length && g.hits.every((h) => h.staff);
+    const moneySanction = hitS.some((s) => MONEY_SANCTION.test(s.text));
+    const self = !moneyHit && !anyone && !moneySanction && !adminHit ? selfRelation(g.who, sents, ordName, g.title) : null;
+    const benefitBack = adminHit && BENEFIT_BACK.test(sents);
+    const declare = !moneyHit && !anyone && !hitS.length && !adminHit && DECL_TITLE.test(g.title ?? '') && DECL_WORD.test(sents);
+    // 준한 범위 안 법 조문과 같은 문장이면 행정기관의 명령이든 ‘누구든지’ 금지든 위임이 있는 것이다(자연환경보전조례 제8조 ↔ 법 제26조·제17조)
+    const mirror = !moneyHit && !hitS.length && sources ? mirrorGround(sents, { laws: uniq([...inArt, ...ordLaws]), sources }) : null;
+    const deleg = mirror ?? (!moneyHit && !anyone && sources ? delegationGround({ title: g.title, sentence: sents, admin: adminHit }, { ordName, laws: uniq([...inArt, ...ordLaws]), sources }) : null);
+    // 근거 후보(2026. 12. 1.) — 인용 법령의 조례 위임 조문 색인과 핵심 낱말로 맞댄 것. 불이익 조항이 가리키는 조는 후보만 보여 주고 내리지 않는다
+    const cands = !moneyHit && sources ? delegCandidates({ title: g.title, sentence: sents }, { laws: uniq([...inArt, ...ordLaws]), sources }) : [];
+    const candLine = cands.length ? `근거 후보: ${cands.map(candText).join(', ')}` : '';
+    // 업무규정 색인이 있는 조례에서 시설 손상자에게 보수·변상을 명하는 것 — 시가 운영하는 시설의 관리 조치(그 업무규정의 ‘시설물 사용기준 및 조치’ 호가 있으면 함께 적는다)
+    const ruleIdx = !moneyHit && !hitS.length && sources && FACILITY_DAMAGE.test(sents) ? uniq([...inArt, ...ordLaws]).flatMap((n) => (sources(n)?.index ?? []).filter((e) => e.kind === 'rule')) : [];
+    const ruleOf = ruleIdx.some((e) => /업무규정/.test(`${e.title} ${e.line}`)) ? ruleIdx.find((e) => /시설[가-힣]*의?\s*사용\s*기준\s*및\s*조치|시설[^.]{0,12}조치/.test(e.line)) ?? ruleIdx[0] : null;
+    // 재정 내부 관리 조례의 막연한 “…하려는 자” — 시 세입·재정 관리 내부 사무
+    const internal = !moneyHit && !moneySanction && finInside.length && VAGUE_WHO.test(String(g.who ?? '').trim()) && !RESIDENT_WHO.test(g.who ?? '') ? finInside : null;
+    if (direct) {
+      const at = `${direct.label}${direct.hang ? `제${direct.hang}항` : ''}`;
+      tier = 3; basisKind = 'directFine';
+      why = '법률이 직접 정한 과태료를 옮겨 적은 조항으로 보입니다.';
+      ground = `「${direct.law}」 ${at}${direct.cap ? `(${direct.cap})` : ''}${eul(at) === '을' ? '이' : '가'} 같은 행위에 과태료를 직접 정했습니다. 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.${proc}`;
+    } else if (moneyHit && general) {
+      ({ tier, why, ground, basisKind } = general);
+      todo = general.todo ?? '';
+    } else if (duty) {
+      const at = `${duty.label}${duty.hang ? `제${duty.hang}항` : ''}`;
+      tier = 3; basisKind = 'directDuty';
+      why = '법률이 직접 정한 의무를 옮겨 적은 조항으로 보입니다.';
+      ground = `「${duty.law}」 ${at}${eul(at) === '을' ? '과' : '와'} 같은 내용입니다. 그 조문(또는 그 조문을 준용하는 규정)이 직접 정한 것인지 보고, 조례 문장에 근거로 적어 두면 좋습니다.`;
+    } else if (/의회/.test(ordName)) {
+      tier = 3; basisKind = 'council';
+      why = '의회 내부 운영을 정한 조례입니다.';
+      ground = '의원·의회 직원·의회 절차에 관한 조항은 주민의 권리 제한·의무 부과와 성격이 다릅니다. 주민에게 직접 의무를 지우는 문장이 섞였는지만 보세요.';
+    } else if (internal) {
+      tier = 3; basisKind = 'internal';
+      const income = /수입증지|세입|세외수입/.test(ordName);
+      why = income ? '시 세입 관리 내부 사무로 보입니다(지방자치법 제156조제1항).' : '시 재정 관리 내부 사무로 보입니다.';
+      ground = `「${ordName}」${eul(ordName) === "을" ? "은" : "는"} 시의 ${income ? '세입' : '재정'} 관리를 정한 조례이고, 같은 조례에 ${internal.map((w) => `“${w}”`).join('·')}이 나옵니다. 주어 “${g.who}”는 이 사무를 맡은 부서 쪽으로 보여 주민의 의무·불이익과 성격이 다릅니다.${income ? ` ${LAW156_1}` : ''}`;
+    } else if (ruleOf) {
+      tier = 3; basisKind = 'facility';
+      why = `시가 운영하는 시설의 관리 조치로 보입니다(지방자치법 제161조제2항, 「${ruleOf.law}」 ${ruleOf.at}).`;
+      ground = `시설을 손상한 사람에게 보수·변상을 명하는 것은 시가 운영하는 시설의 관리 조치입니다. ${LAW161} 「${ruleOf.law}」 ${ruleOf.at}: “${snippet(String(ruleOf.line).replace(/^\s*(?:[①-⑳]|\d+(?:의\d+)?\.)\s*/, ''), 0, 90)}”`;
+    } else if (staffOnly) {
+      tier = 3; basisKind = 'staff';
+      why = '행정 쪽 사람에게 지운 의무로 보입니다.';
+      ground = `주어 “${g.who ?? ''}”는 공무원·감독자·상담원이나 시가 맡긴 시설의 운영자처럼 행정 쪽 사람입니다. 주민의 권리 제한·의무 부과와 성격이 다릅니다.`;
+    } else if (self || benefitBack) {
+      tier = 3; basisKind = 'selfRel';
+      why = '지원·위탁·계약처럼 스스로 맺은 관계 안의 조건으로 보입니다.';
+      ground = `${self ?? '주던 지원을 멈추거나 돌려받는 것처럼 지원·대부·고용 관계 안의 조건입니다.'} 주민 누구에게나 지우는 의무와는 성격이 다릅니다.`;
+    } else if (declare) {
+      tier = 3; basisKind = 'declare';
+      why = '책무·기본원칙을 밝힌 선언·당부형 조항으로 보입니다.';
+      ground = `조 제목이 “${g.title}”이고 노력·협력을 당부하는 말이 들어 있습니다. 어겼을 때의 불이익을 정한 조항도 안 보입니다.`;
+    } else if (deleg) {
+      tier = 3; basisKind = 'deleg';
+      const at = `${deleg.label}${deleg.hang ? `제${deleg.hang}항` : ''}`;
+      why = deleg.kind === 'mirror' ? `「${deleg.law}」 ${deleg.label}(${deleg.target.label} 준용)가 조례에 맡긴 내용으로 보입니다.` : '법률이 조례에 맡긴 내용으로 보입니다.';
+      ground = deleg.kind === 'mirror'
+        ? `「${deleg.law}」 ${at}: “${snippet(String(deleg.line).replace(/^\s*[①-⑳]\s*/, ''), 0, 120)}” — 이 조항은 같은 법 ${deleg.target.label}(${deleg.target.title})와 내용이 같아, 법률이 조례로 정하게 한 범위 안에 있습니다. 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`
+        : deleg.kind === 'apply'
+        ? `「${deleg.law}」 ${at}${eul(at) === '을' ? '이' : '가'} ${deleg.target.label}(${deleg.target.title})${eul(deleg.target.title)} 준용하면서 “대통령령”을 “조례”로 보게 합니다. 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`
+        : `「${deleg.law}」 ${at}: “${snippet(String(deleg.line).replace(/^\s*[①-⑳]\s*/, ''), 0, 120)}” — 이 조례의 주제와 이어지는 ${deleg.kind === 'rule' ? '업무·공급규정' : '위임'} 조문입니다. 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`;
+    } else if (!moneyHit && !hitS.length && facilityLimit(g.sentences.join(' '))) {
+      // 공공시설의 개방·이용을 관리하는 조항 — 불이익 조항이 이 조를 가리키면 1단 그대로 둔다
+      tier = 3; basisKind = 'facility';
+      why = '시가 운영하는 시설의 이용 조건으로 보입니다(지방자치법 제161조제2항).';
+      ground = `시설의 개방·이용 시간이나 출입·이용 제한·정지는 시설 관리 조항이라 법률 위임 문제와 성격이 다릅니다. 주민 일반에게 새 의무를 지우는 내용이 섞였는지만 보세요. ${LAW161} 시가 설치한 처리시설의 반입 제한도 이 시설의 이용 조건입니다.`;
+    } else if (cands.length && !hitS.length && !anyone) {
+      // 근거 후보를 찾은 것 — 거의 다 어딘가에 근거가 있다(2026. 12. 1. 사용자). 후보 조문을 보여 주며 참고로
+      tier = 3; basisKind = 'deleg';
+      const c = cands[0];
+      const etc = cands.some((x) => x.law === c.law && x.whyAt !== c.whyAt) ? ' 등' : '';
+      why = c.kind === 'rule' && /업무규정/.test(`${c.title} ${c.line}`)
+        ? `업무규정으로 정할 사항으로 보입니다(「${c.law}」 ${c.whyAt}${etc}).`
+        : `법률이 조례에 맡긴 내용으로 보입니다(「${c.law}」 ${c.whyAt}${etc}).`;
+      ground = `${candLine} — 조례 조항의 핵심 낱말이 이 조문과 겹칩니다. 맞는 근거인지 확인하고, 맞으면 조례 문장에 그 조문을 적어 두세요.`;
+    } else if (moneyHit) {
       tier = 1;
       why = `${moneyHit.who ?? '과태료'}${eul(moneyHit.who ?? '과태료')} 직접 물리는 조항입니다 — ${basis}`;
     } else if (hitS.length) {
@@ -388,10 +889,6 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
       const broke = r ? `${r.jo}${r.hang ? `제${r.hang}항` : ''}` : '이 조례';
       tier = 1;
       why = `${broke}${eul(broke)} 어기면 ${s.where}에 따라 ${s.text} 대상입니다${hitS.length > 1 ? `(불이익 조항 ${hitS.length}곳)` : ''} — ${basis}${s.cite ? ` ${s.where} 문장에는 법 조문이 적혀 있습니다.` : ''}`;
-    } else if (g.hits.some((h) => h.admin) && BENEFIT_BACK.test(g.sentences.join(' '))) {
-      // 주던 지원을 멈추거나 돌려받는 것, 의원·직원의 출장 제한 — 주민에게 새 불이익을 주는 것과 성격이 다르다
-      tier = 2;
-      why = '주던 지원을 멈추거나 돌려받는 것처럼 지원·대부·고용 관계 안의 조건을 정한 조항으로 보입니다 — 주민에게 새로 불이익을 주는 조항인지 살펴보세요.';
     } else if (g.hits.some((h) => h.admin)) {
       tier = 1;
       why = `행정기관이 주민·사업자에게 직접 ${g.types.includes('order') ? '명령하거나 출입·검사' : '제한·중지'}할 수 있게 한 조항입니다 — ${basis}`;
@@ -405,6 +902,10 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     } else if (g.types.includes('duty')) {
       tier = 2;
       why = '주민·사업자가 할 일을 정했지만, 어겼을 때의 불이익을 정한 조항은 이 조례에 안 보입니다.';
+    } else if (anyone) {
+      // 놓침 막기(2026. 12. 1.) — 불이익 조항이 없어도 누구에게나 구체적 행위를 막은 것은 주민 권리를 제한한다
+      tier = 2;
+      why = '누구든지 하지 못하게 막은 구체적 행위입니다 — 어겼을 때의 불이익 조항은 안 보이지만 주민의 권리를 제한하는 조항입니다.';
     } else if (/비밀|누설|목적\s*외/.test(g.sentences.join(' '))) {
       tier = 3;
       why = '비밀 유지나 목적 외 사용 금지처럼 여러 조례에 흔히 있는 조항입니다 — 어겼을 때의 불이익을 정한 조항은 이 조례에 안 보입니다.';
@@ -412,17 +913,36 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
       tier = 3;
       why = '하지 말라고 정했지만 어겼을 때의 불이익을 정한 조항은 이 조례에 안 보입니다 — 당부에 가까운 조항으로 보입니다.';
     }
-    why += paren;
-    const extra = { tier, why, ...(tier === 1 ? { todo: RIGHTS_TODO } : {}), ...(hitS.length ? { sanction: hitS.map((s) => ({ where: s.where, text: s.text })) } : {}) };
+    if (paren && !ground) why += paren;
+    if (proc && !ground && moneyHit) why += proc;
+    const extra = { tier, why, ...(ground ? { ground, basisKind } : {}), ...(basisKind === 'law34' ? { refs: general.refs } : {}), ...(direct ? { direct } : {}), ...(duty && basisKind === 'directDuty' ? { direct: duty } : {}), ...(tier === 1 ? { todo: todo || RIGHTS_TODO } : {}), ...(hitS.length ? { sanction: hitS.map((s) => ({ where: s.where, text: s.text })) } : {}), ...(cands.length ? { cands: cands.map(candText) } : {}) };
 
     if (inArt.length) {
       out.push({ ...base, verdict: 'check', low: true, laws: inArt, ...extra, reason: `${RIGHTS_ASK} — 이 문장에는 근거가 적혀 있지 않고, 같은 조의 다른 문장이 ${names(inArt)}${inArt.length > 1 ? '을' : '을(를)'} 인용했습니다. 그 조문이 이 내용까지 조례에 맡겼는지 보세요.` });
+    } else if (ordLaws.length && linked) {
+      // 이 조와 이어지는 위임 조문이 있을 때만 “그 법령에는 조례로 정하게 한 조문이 있습니다”라고 적는다. 없으면 무관한 법령 이름을 들지 않는다(신고자 비밀보장 조 ↔ 「지방공기업법」)
+      const where = purposeLaws.length ? '목적 조에서' : '다른 조에서';
+      const d = first.map(delegating);
+      const OWN = '소관 법률(이 조례의 주제와 같은 법)에서 확인하세요.';
+      const cited = `${names(first)}${first.length > 1 ? '을' : '을(를)'}`;
+      const note = linked.length ? ' 그 법령에는 이 조와 이어져 보이는, 조례로 정하게 한 조문이 있습니다.' : '';
+      let reason;
+      if (linked.length) reason = `${RIGHTS_ASK} — 이 조에는 근거 법령이 적혀 있지 않고, 이 조례는 ${where} ${names(linked)}${linked.length > 1 ? '을' : '을(를)'} 인용했습니다.${note} 그 조문이 이 내용까지 조례에 맡겼는지 보세요.`;
+      else if (purposeLaws.length) {
+        // 목적 조에 적은 법은 이름을 든다 — 다만 이 조와 이어지는 위임 조문이 있다고는 말하지 않는다
+        const tail = d.some((x) => x === true) ? ` 이 조와 이어지는 위임 조문은 찾지 못했습니다 — ${OWN}` : d.length && d.every((x) => x === false) ? ' 받아 둔 그 법령 본문에서는 “조례로 정한다”는 조문을 찾지 못했습니다. 그 법령이 이 내용까지 조례에 맡겼는지 보세요.' : ' 그 법령이 이 내용까지 조례에 맡겼는지 보세요.';
+        reason = `${RIGHTS_ASK} — 이 조에는 근거 법령이 적혀 있지 않고, 이 조례는 목적 조에서 ${cited} 인용했습니다.${tail}`;
+      } else {
+        // 다른 조에 나온 법령이 이 조와 이어지지 않으면(또는 알 수 없으면) 그 이름을 근거 후보로 들지 않는다
+        reason = `${RIGHTS_ASK} — 이 조에는 근거 법령이 적혀 있지 않습니다. ${d.some((x) => x === true) ? '이 조와 이어지는 위임 조문은 찾지 못했습니다 — ' : ''}${OWN}`;
+      }
+      out.push({ ...base, verdict: 'check', low: true, laws: linked.length ? linked : purposeLaws.length ? first : [], ...extra, ...(tier === 1 && note ? { why: why + note } : {}), reason });
     } else if (ordLaws.length) {
       const d = first.map(delegating);
       const note = d.some((x) => x === true) ? ' 그 법령에는 조례로 정하게 한 조문이 있습니다.' : d.length && d.every((x) => x === false) ? ' 받아 둔 그 법령 본문에서는 “조례로 정한다”는 조문을 찾지 못했습니다.' : '';
       out.push({ ...base, verdict: 'check', low: true, laws: first, ...extra, ...(tier === 1 && note ? { why: why + note } : {}), reason: `${RIGHTS_ASK} — 이 조에는 근거 법령이 적혀 있지 않고, 이 조례는 ${purposeLaws.length ? '목적 조에서' : '다른 조에서'} ${names(first)}${first.length > 1 ? '을' : '을(를)'} 인용했습니다.${note} 그 법령이 이 내용까지 조례에 맡겼는지 보세요.` });
     } else {
-      out.push({ ...base, verdict: money ? 'sure' : 'check', laws: [], ...extra, reason: `${RIGHTS_ASK} — 이 조례는 본문 어디에서도 법률·시행령을 인용하지 않았습니다.${money ? ' 과태료 같은 금전 제재는 그 바탕이 되는 의무에 법률 근거가 있어야 합니다.' : ''} 다른 법률이 맡긴 내용인지 소관 법률에서 확인하고, 근거가 있으면 조문에 적어 두세요.` });
+      out.push({ ...base, verdict: money && tier === 1 ? 'sure' : 'check', ...(money && tier !== 1 ? { low: true } : {}), laws: [], ...extra, reason: `${RIGHTS_ASK} — 이 조례는 본문 어디에서도 법률·시행령을 인용하지 않았습니다.${money ? ' 과태료 같은 금전 제재는 그 바탕이 되는 의무에 법률 근거가 있어야 합니다.' : ''} 다른 법률이 맡긴 내용인지 소관 법률에서 확인하고, 근거가 있으면 조문에 적어 두세요.` });
     }
   }
   const RANK = { sure: 0, check: 1 };
@@ -461,12 +981,18 @@ export function rightsCollector() {
         const artLaws = new Map(), ordLaws = [], purposeLaws = [];
         for (const c of citedLaws(ord)) {
           if (!statuteName(c.display)) continue;
+          // 과태료 절차법은 위임 근거가 아니고, 정의 조항에서 이름만 빌린 법률(“노인”이란 「노인복지법」에 따른 …)도 근거 후보로 들지 않는다
+          if (/질서위반행위규제법/.test(String(c.display).replace(/\s+/g, '')) || /^정의$/.test(String(c.article?.title ?? '').trim())) continue;
           const label = c.article?.label ?? '';
           artLaws.set(label, uniq([...(artLaws.get(label) ?? []), c.display]));
           if (!ordLaws.includes(c.display)) ordLaws.push(c.display);
           if ((label === '제1조' || /^목적$/.test(c.article?.title ?? '')) && !purposeLaws.includes(c.display)) purposeLaws.push(c.display);
         }
-        seen.push({ meta, cands, artLaws, ordLaws, purposeLaws, sanctions: sanctionsOf(ord) });
+        // 재정 내부 관리 조례(이름·목적 조) 안에 나오는 행정 내부 사람 — 있으면 내부 사무를 알아보는 데 쓴다
+        const ordName = meta?.name ?? ord.name ?? '';
+        const allText = (ord.articles ?? []).map((a) => a.text ?? '').join(' ');
+        const finInside = FIN_ORD.test(`${ordName} ${ord.articles?.[0]?.text ?? ''}`) ? uniq((allText.match(FIN_INSIDE) ?? []).map((w) => w.replace(/\s+/g, ' '))) : [];
+        seen.push({ meta, cands, artLaws, ordLaws, purposeLaws, sanctions: sanctionsOf(ord), ordName, finInside });
       } catch { /* 참고 묶음 — 건너뜀 */ }
     },
     /** @param laws runCheckup이 받아 둔 법령 Map(띄어쓰기 지운 이름 → { law } | null …) — 새로 조회하지 않는다 */
@@ -481,10 +1007,32 @@ export function rightsCollector() {
         memo.set(k, v);
         return v;
       };
+      // 그 법률의 ‘과태료’ 조 — 조례의 과태료가 법률이 직접 정한 제재인지 볼 때 쓴다
+      const artMemo = new Map();
+      const lawArts = (display) => {
+        const k = String(display ?? '').replace(/\s+/g, '');
+        if (!artMemo.has(k)) { const law = laws.get(k)?.law; artMemo.set(k, (law?.articles ?? []).map((a) => ({ law: law.name, label: a.label, title: a.title ?? '', text: a.text }))); }
+        return artMemo.get(k);
+      };
+      const lawFines = (display) => lawArts(display).filter((a) => /과태료/.test(a.title));
+      // 그 법령의 “조례로 정한다” 문장들(조 제목과 함께) — 조의 내용과 이어지는지 볼 때 쓴다
+      const lineMemo = new Map();
+      const delegLines = (display) => {
+        const k = String(display ?? '').replace(/\s+/g, '');
+        if (!lineMemo.has(k)) lineMemo.set(k, (laws.get(k)?.law?.articles ?? []).flatMap((a) => String(a.text ?? '').split('\n').filter((l) => /조례로\s*정|조례로\s*달리/.test(l)).map((l) => `${a.title ?? ''} ${l}`)));
+        return lineMemo.get(k);
+      };
+      // 그 법령에서 조례에 맡긴 줄(조례로 정하는 바에 따라·업무규정·공급규정)과 “대통령령은 조례로 본다” 준용 — 위임 근거를 이을 때 쓴다
+      const srcMemo = new Map();
+      const sources = (display) => {
+        const k = String(display ?? '').replace(/\s+/g, '');
+        if (!srcMemo.has(k)) { const law = laws.get(k)?.law; srcMemo.set(k, law?.articles?.length ? delegationSourcesOf(law) : null); }
+        return srcMemo.get(k);
+      };
       const out = [];
       for (const s of seen) {
         try {
-          const items = rightsItems(s.cands, { ...s, delegating });
+          const items = rightsItems(s.cands, { ...s, delegating, delegLines, lawFines, lawArts, sources });
           if (items.length) out.push({ ordinance: s.meta, items });
         } catch { /* 건너뜀 */ }
       }

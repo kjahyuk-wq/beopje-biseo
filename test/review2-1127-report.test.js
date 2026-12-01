@@ -1,6 +1,7 @@
 // 2차 검토(2026. 11. 27.) 7 — 건강검진 보고서의 훈령·예규 칸 머리 숫자를 거를 때 다시 센다
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts, runReportScript } from './_report.js';
 import { renderCheckupReport } from '../src/report/checkup-html.js';
 
 test('보고서: 훈령·예규 칸 머리의 “손볼 곳 N곳 (고칠 것 a · 확인할 것 b)”도 거르면 보이는 카드로 다시 센다', () => {
@@ -15,17 +16,15 @@ test('보고서: 훈령·예규 칸 머리의 “손볼 곳 N곳 (고칠 것 a �
     directives: { source: 'ELIS', count: 151, kinds: { 훈령: 130, 예규: 21 }, errors: [], lookupErrors: [], issues, summary: { high: 2, medium: 0, hit: 2 } },
   };
   const html = renderCheckupReport(r);
-  const sec = html.slice(html.indexOf('id="t-directive"'));
-  // 숫자마다 다시 셀 열쇠가 붙는다 — 글자로 읽으면 예전과 같다
-  assert.match(sec, /손볼 곳 <span data-dsum="\*">2<\/span>곳 \(고칠 것 <span data-dsum="high">2<\/span> · 확인할 것 <span data-dsum="medium">0<\/span>\)/);
-  assert.match(sec, /<span class="sub"><span data-dsum="t-renamed">2<\/span>곳<\/span><\/h3>/);
-  assert.equal(sec.slice(sec.indexOf('<summary>'), sec.indexOf('</summary>')).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(), '따로훈령·예규 151건 · 손볼 곳 2곳 (고칠 것 2 · 확인할 것 0)');
-  // 화면 스크립트가 실제로 다시 세는지 — 스크립트의 세는 식을 꺼내 카드 모양으로 돌려 본다
-  assert.match(html, /for \(const el of dsums\) el\.textContent = on \? dsum\(el\.dataset\.dsum\) : el\.dataset\.orig;/);
-  const src = html.match(/const dsum = (\(key\) => [^\n]*?\+c\.dataset\.n \|\| 1\), 0\));/)?.[1];
-  assert.ok(src, '다시 세는 식을 찾지 못함');
-  const card = (hidden, dk, n, dir = '1') => ({ hidden, dataset: { ...(dir ? { dir } : {}), dk, n: String(n) } });
-  const cards = [card(false, 'high t-renamed', 2), card(true, 'high t-renamed', 5), card(false, 'medium t-articleMissing', 1), { hidden: false, dataset: { k: 'high t-renamed', n: '9' } }];
-  const dsum = new Function('cards', `return ${src.replace(/\\\\/g, '\\')}`)(cards);
-  assert.deepEqual([dsum('*'), dsum('high'), dsum('medium'), dsum('t-renamed'), dsum('t-articleMissing')], [3, 2, 1, 2, 1]); // 감춘 카드와 조례 카드(data-dir 없음)는 세지 않는다
+  // 훈령·예규 항목은 세 칸에 섞여 있고, 부서(data-depts)·곳 수(data-n)·칸(data-b)을 갖는다 — 거르면 다른 항목과 같은 식으로 다시 센다
+  const its = reportItems(html);
+  assert.deepEqual(its.map((x) => [x.b, x.kind, x.attrs.src, x.attrs.depts, x.attrs.n]), [[1, '훈령', 'dir', '총무과', '1'], [1, '훈령', 'dir', '회계과', '1']]);
+  assert.deepEqual(reportCounts(html), { 1: 2, 2: 0, 3: 0 });
+  assert.match(html, /손볼 곳 <span id="dirN">2<\/span>건을 세 칸에 함께 넣었습니다/);
+  // 화면 스크립트가 실제로 다시 세는지 — 스크립트를 가짜 화면에 돌려 본다(부서 ‘총무과’를 고르면 1건)
+  const run = (dept) => runReportScript(html, its.map((x) => ({ b: x.b, group: x.group, depts: x.attrs.depts, n: x.attrs.n, text: x.text })), { dept });
+  assert.deepEqual(run('').cnt, { 1: '2', 2: '0', 3: '0' });
+  assert.deepEqual(run('총무과').cnt, { 1: '1', 2: '0', 3: '0' });
+  assert.deepEqual(run('총무과').ords, { 1: '1', 2: '0', 3: '0' });
+  assert.deepEqual(run('없는과').cnt, { 1: '0', 2: '0', 3: '0' });
 });

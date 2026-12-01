@@ -467,6 +467,25 @@ export function leftToOrdinance(law, locs = null) {
   return '';
 }
 
+/**
+ * 법이 시·도(시·군·구) 몫 과태료를 조례로 정하게 했는지 — “과태료는 대통령령 또는 조례로 정하는 바에 따라 국가유산청장 또는 시ㆍ도지사가 부과ㆍ징수한다”
+ *   (무형유산법 제58조제2항, 2026. 12. 1.) 시행령 별표는 중앙행정기관 몫이고, 지방자치단체 몫 금액은 조례가 법 상한 안에서 따로 정할 수 있다
+ * @returns { at: '제58조제2항', cap: 법 상한(원) } | null
+ */
+export function localShare(law, locs = null) {
+  for (const [key, a] of Object.entries(law?.structure ?? {})) {
+    const [jo, joSub] = key.split('-').map(Number);
+    if (locs ? !locs.some((l) => l.jo === jo && (l.joSub || 0) === joSub) : !/과태료/.test(a.title ?? '')) continue;
+    for (const [hk, t] of Object.entries(a.texts ?? {})) {
+      if (!/조례로\s*정하는\s*바에\s*따라[^.。]{0,60}?(?:시ㆍ도지사|시·도지사|시장ㆍ군수ㆍ구청장|시장·군수·구청장|시장|군수|구청장|지방자치단체의\s*장)[^.。]{0,20}?부과/.test(t)) continue;
+      const hang = hk.match(/^(\d+)-/)?.[1];
+      const cap = lawFineCap(law, { jo, joSub, hang: 0 })?.won ?? 0;
+      return { at: `제${jo}조${joSub ? `의${joSub}` : ''}${hang ? `제${hang}항` : ''}`, cap };
+    }
+  }
+  return null;
+}
+
 const TYPE_TEXT = { over: '시행령보다 큼', under: '시행령보다 작음', mixed: '시행령보다 큰 칸과 작은 칸이 섞임', shape: '차수 구조가 다름', unsure: '짝이 분명하지 않음', scope: '같은 위반행위인지 확인 필요' };
 /**
  * 본문 금액 뒤의 단서에서야 인용한 법인가 — “5만원의 과태료를 부과ㆍ징수 한다. 단, … 「문화유산의 보존 및 활용에 관한 법률」 제103조제5항 … 에 따라 과태료를 부과ㆍ징수한다”
@@ -555,7 +574,7 @@ export async function fineDecreeItems(cites, fineTexts, loadAnnexes = async () =
         const fineJo = (c.locs ?? []).some((l) => { const a = law.structure?.[`${l.jo}-${l.joSub || 0}`]; return a && (/과태료/.test(a.title ?? '') || Object.values(a.texts ?? {}).some((t) => /과태료/.test(t))); });
         if (!labels.size && !fineJo) continue;
         const parent = [...(lawsOf.get(ord.mst)?.values() ?? [])].find((p) => `${p.name} 시행령` === law.name);
-        const t = targets.get(law.name) ?? { law, labels: new Set(), left: parent ? leftToOrdinance(parent) : '' };
+        const t = targets.get(law.name) ?? { law, labels: new Set(), left: parent ? leftToOrdinance(parent) : '', share: parent ? localShare(parent) : null };
         for (const l of labels) t.labels.add(l);
         targets.set(law.name, t);
       } else if (/(?:법|법률)$/.test(law.name)) {
@@ -564,8 +583,8 @@ export async function fineDecreeItems(cites, fineTexts, loadAnnexes = async () =
         if (!locs.length) continue;
         bodyBasis.push(...locs.map((l) => ({ jo: l.jo, joSub: l.joSub || 0, hang: l.hang || 0, ho: l.ho || 0, hoSub: l.hoSub || 0 })));
         const d = await decree(law.name);
-        if (d && !targets.has(d.name)) targets.set(d.name, { law: d, labels: new Set(), left: leftToOrdinance(law, locs) });
-        else if (d && !targets.get(d.name).left) targets.get(d.name).left = leftToOrdinance(law, locs);
+        if (d && !targets.has(d.name)) targets.set(d.name, { law: d, labels: new Set(), left: leftToOrdinance(law, locs), share: localShare(law, locs) });
+        else if (d && !targets.get(d.name).left) Object.assign(targets.get(d.name), { left: leftToOrdinance(law, locs), share: localShare(law, locs) });
       }
     }
     if (!targets.size) { trace(`${ord.name} ${article.label}: 맞댈 시행령 없음`); continue; }
@@ -599,7 +618,7 @@ export async function fineDecreeItems(cites, fineTexts, loadAnnexes = async () =
       ordRows = [{ text: '', basis: bodyBasis, cells: [{ key: 'c0', label: '', min: v, max: v }], body: true, won: v, at: hanWon(text).indexOf(fixed[0]) }];
     }
     stats.articles++;
-    for (const { law, labels, left } of targets.values()) {
+    for (const { law, labels, left, share } of targets.values()) {
       if (!decreeFineAnnexes(law, labels).length) trace(`${ord.name} ${article.label}: ${law.name}에 과태료 별표 없음`);
       for (const a of decreeFineAnnexes(law, labels)) {
         const decRows = await decreeRows(law, a);
@@ -622,12 +641,19 @@ export async function fineDecreeItems(cites, fineTexts, loadAnnexes = async () =
         const allLow = diffs.every((x) => LOW.has(x.type)), someScope = diffs.some((x) => x.type === 'scope');
         const tail = left ? `법 ${left}가 과태료를 조례로 정하는 바에 따라 부과하도록 하고 있어 조례로 달리 정할 수 있는 범위일 수 있습니다. 시행령 금액과 다르게 둔 까닭이 있는지 확인하세요` : '시행령 개정이 반영되지 않은 것인지, 조례로 달리 정할 수 있게 맡긴 범위인지 확인하세요';
         const where = `「${law.name}」 ${a.label}`;
+        // 법이 지방자치단체 몫 과태료를 조례로 정하게 했고(무형유산법 제58조제2항) 조례 금액이 모두 법 상한 안이면 시행령 금액에 묶이지 않는다 — 빼지 않고 ‘참고’로
+        const cells = ordRows.flatMap((r) => r.cells);
+        //   맞댄 시행령 줄이 중앙행정기관 몫(“보건복지부 소속 공무원의 검사”)이면 그 줄은 시행령 금액을 따른다 — 낮추지 않는다
+        const inCap = share?.cap > 0 && cells.length && cells.every((c) => !c.complex && !c.local && (c.max ?? 0) > 0 && c.max <= share.cap)
+          && diffs.every((x) => !x.note && x.ds.every((d) => !agenciesIn(d.text).length));
+        const shareNote = inCap ? `법 ${share.at}${/항$/.test(share.at) ? "이" : "가"} 지방자치단체 몫 과태료를 조례로 정하게 했습니다 — 조례 금액이 법 상한(${won(share.cap)}) 안이라 시행령 금액에 묶이지 않습니다. ` : '';
         const item = {
           kind: 'fineDecree', where: article.label + (from ? `·${from}` : ''), title: article.title || '', text: snippet(text, Math.max(0, text.indexOf('과태료'))),
           cite: ordRows[0]?.body ? `과태료 ${won(ordRows[0].won)}` : `과태료 ${diffs.length}${from ? '줄' : '곳'}`, target: `${where}(${short(a.title, 30)})`, targetLink: law.link, verdict: 'check',
-          reason: `조례 ${from || '본문'}의 과태료가 ${where}의 금액과 ${allLow ? '다를 수 있습니다' : '다릅니다'}(${counts}). 예) ${diffs.slice(0, 2).map(show).join(' / ')}${diffs.length > 2 ? ` 외 ${diffs.length - 2}줄` : ''} — ${allLow && someScope ? `${shared ? `${shared}. ` : ''}시행령 줄과 같은 위반행위인지 먼저 확인하세요. 같은 위반행위라면 ${tail}` : someScope ? `${tail}. ‘같은 위반행위인지 확인 필요’로 표시한 줄은 ${shared ? `${shared} — ` : ''}시행령 줄과 같은 위반행위인지부터 확인하세요` : tail}`,
+          reason: `${shareNote}조례 ${from || '본문'}의 과태료가 ${where}의 금액과 ${allLow ? '다를 수 있습니다' : '다릅니다'}(${counts}). 예) ${diffs.slice(0, 2).map(show).join(' / ')}${diffs.length > 2 ? ` 외 ${diffs.length - 2}줄` : ''} — ${allLow && someScope ? `${shared ? `${shared}. ` : ''}시행령 줄과 같은 위반행위인지 먼저 확인하세요. 같은 위반행위라면 ${tail}` : someScope ? `${tail}. ‘같은 위반행위인지 확인 필요’로 표시한 줄은 ${shared ? `${shared} — ` : ''}시행령 줄과 같은 위반행위인지부터 확인하세요` : tail}`,
           ...(left ? { left } : {}),
-          ...(allLow ? { low: true } : {}),
+          ...(allLow || inCap ? { low: true } : {}),
+          ...(inCap ? { share: share.at, shareCap: share.cap } : {}),
           rows: diffs.map((x) => ({ type: x.type, ...(x.was ? { was: x.was } : {}), ...(x.note ? { note: x.note } : {}), text: x.o.text, mine: rowAmounts(x.o), theirs: x.ds.map((d) => ({ text: d.text, amounts: rowAmounts(d) })) })),
         };
         items.set(ord.mst, [...(items.get(ord.mst) ?? []), item]);

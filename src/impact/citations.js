@@ -188,6 +188,10 @@ const SWAP_END = '\\s*(?:으로|로)\\s*(?:하고|하며|한다|각각)';
 // 준용하며 바꿔 읽는 “X”은(는) “Y”로 한다(여비 조례: “「공용차량 관리 규정」 제4조”은 “「용인시 공용차량 관리 규칙」 제4조”로 한다)는 둘 다 검사한다
 const swapSpans = (text) => [...text.matchAll(new RegExp(`${QUOTED}(?=\\s*(?:을|를)\\s*${QUOTED}${SWAP_END})|(?<=${QUOTED}\\s*(?:을|를)\\s*)${QUOTED}(?=${SWAP_END})`, 'g'))].map((m) => [m.index, m.index + m[0].length]);// 낫표 없이 적은 법령 인용: “관광진흥법 제76조”, “지방소도읍육성지원법 제21조”, “… 관한 법률 제5조”
 // (“같은 법·동법·이 법·본법·해당 법”과 약칭 “법”은 아니다)
+// “같은 영”이 가리킬 수 있는 대통령령 이름 — 「…시행령」, 「지방공무원 임용령」, 「…에 관한 규정」 (법률·규칙은 아니다)
+const DECREE = /(?:령|규정)$/;
+// “같은 법 시행령”·짐작한 “같은 영”의 앞 이름이 될 수 있는 법률
+const STATUTE = /(?:법|법률)$/;
 const UNQUOTED_LAW = /(?<![가-힣ㆍ])(?<!(?:같은|이|본|위|그|당해|해당)\s+)(?!(?:같은|동|이|본|위|그|당해|해당)\s*법)([가-힣ㆍ]+법|[가-힣ㆍ]*법률)\s*제\s*\d+\s*조/g;
 // 「A 조례」(와 「B 조례」)는 (… 에) 폐지한다 — 폐지하는 문장 속 이름
 const REPEAL_AFTER = /^(?:\s*(?:와|과|및|,|ㆍ)\s*「[^「」]*」)*\s*(?:은|는|을|를)\s*(?:이를\s*)?(?:[^.「」을를]{0,30}?(?:에|부터)\s*)?폐지한다/;
@@ -226,7 +230,8 @@ export function citedLaws(ordinance) {
   // 낫표 안에 다른 「가 들어 있으면 앞 「가 닫히지 않은 것 — 둘을 한 이름으로 읽지 않게 [^「」]
   // “같은 법”의 옛 표기 “동법”도 같다 (“행정동 법…”처럼 낱말 속 “동”은 아니다)
   // “같은 영 제N조”(동 영) — 직전 시행령. 약칭 “영”보다 먼저 본다 (24차 C1: “같은 영”의 “영”을 약칭으로 읽던 것)
-  const re = new RegExp(`「([^「」]{2,100})」|(?:같은|(?<![가-힣])동)\\s*법(?![인령원정률])(\\s*시행(?:령|규칙))?|(?:같은|(?<![가-힣])동)\\s*영(?=\\s*제\\d+조)${aliasAlt ? `|(?<![가-힣])(${aliasAlt})(?=\\s*(?:제\\d+조|별표))` : ''}`, 'g');
+  // “같은 규칙 제N조”(동 규칙) — 직전에 인용한 규칙(시행규칙·자치법규 규칙)
+  const re = new RegExp(`「([^「」]{2,100})」|(?:같은|(?<![가-힣])동)\\s*법(?![인령원정률])(\\s*시행(?:령|규칙))?|(?:같은|(?<![가-힣])동)\\s*(?:영|규칙)(?=\\s*제\\d+조)${aliasAlt ? `|(?<![가-힣])(${aliasAlt})(?=\\s*(?:제\\d+조|별표))` : ''}`, 'g');
   // 약칭(+시행령·시행규칙)을 낫표에 넣은 것: 「특별법」, 「법 시행령」
   const aliasIn = aliasAlt ? new RegExp(`^(${aliasAlt})\\s*(시행령|시행규칙)?$`) : null;
   const out = [];
@@ -254,6 +259,7 @@ export function citedLaws(ordinance) {
       if (!display.has(norm(raw))) display.set(norm(raw), raw.replace(/\s+/g, ' ').trim());
     }
     let last = null, lastEnd = 0, lastFull = null; // “같은 법”이 가리킬 직전 법령(본법 이름)과 그 인용이 끝난 자리, 직전 인용 그대로(시행령 포함)
+    const priors = []; // 이 조에서 앞서 인용한 이름(시행령 포함) — “같은 영”·“같은 규칙”은 그 가운데 가장 가까운 대통령령·규칙
     // 직전 인용 뒤에 낫표 없이 적은 법령이 끼면(“⑤ 관광진흥법 제76조제3항 및 동법 시행령”) “같은 법”은 그 법령이다 — 이름을 확정할 수 없어 건너뛴다
     // (끼어든 것이 직전 법령을 낫표 없이 다시 적은 것이면 그대로: “「전통시장 및 상점가육성을위한특별법」… 전통시장 및 상점가 육성을 위한 특별법 제24조, 같은 법 제46조”)
     const sameLawStale = (at) => {
@@ -302,17 +308,30 @@ export function citedLaws(ordinance) {
         }
       }
       else if (m[3]) { name = aliases.at(m[3], ai, m.index); via = `약칭 “${m[3]}”`; last = name.replace(/시행(령|규칙)$/, ''); lastEnd = end; }
-      else if (/^(?:같은|동)\s*영$/.test(m[0])) {
-        // “같은 영 제113조” — 바로 앞에 인용한 시행령 (앞이 법률이면 그 시행령)
+      else if (/^(?:같은|동)\s*(?:영|규칙)$/.test(m[0])) {
+        // “같은 영 제113조” — 이 조에서 가장 가까이 앞에 인용한 대통령령(「…시행령」·「지방공무원 임용령」·「…에 관한 규정」) 그 자체.
+        // “같은 규칙 제N조” — 가장 가까운 「…시행규칙」·「…규칙」. 이름을 새로 지어내지 않는다
+        // (서울 공무원 복무 조례 제24조의2: 「지방공무원 임용령」 … 같은 영 → 없는 「지방공무원 임용령 시행령」으로 지어내 ‘고쳐야 함’으로 띄우던 것)
+        // 앞에 그런 이름이 없고 법률만 있으면 그 법률의 시행령·시행규칙으로 짐작한다 — 짐작(guessed)은 ‘고쳐야 함’으로 띄우지 않는다
         if (sameLawStale(m.index)) continue;
-        name = /시행령$/.test(lastFull ?? '') ? lastFull : last + '시행령'; via = '“같은 영”';
+        const rule = /규칙$/.test(m[0]);
+        const word = rule ? '같은 규칙' : '같은 영';
+        const at = priors.findLastIndex((p) => (rule ? /규칙$/.test(p) : DECREE.test(p)));
+        // 그 뒤에 다른 법률을 인용했으면(「A법 시행령」 …, 「B법」 … 같은 영) B법의 시행령을 뜻했을 수도 있어 확실하지 않다
+        if (at >= 0) { name = priors[at]; extra = { sameRef: { word, guessed: priors.slice(at + 1).some((p) => STATUTE.test(p)) } }; }
+        else if (STATUTE.test(last)) { name = last + (rule ? '시행규칙' : '시행령'); extra = { sameRef: { word, guessed: true } }; }
+        else continue;
+        via = `“${word}”`;
       }
       else {
         if (sameLawStale(m.index)) continue;
         if (/^\s*「\s*시행(?:령|규칙)\s*」/.test(art.text.slice(end))) continue; // 같은 법 「시행령」 — 뒤 낫표에서 읽는다
         name = last + (m[2] ? compact(m[2]) : ''); via = '“같은 법”';
+        // 앞 이름이 법률이 아니면(「지방공무원 임용령」 … 같은 법 시행령) 무엇을 가리키는지 확실하지 않다
+        extra = { sameRef: { word: m[2] ? `같은 법 ${compact(m[2])}` : '같은 법', guessed: !STATUTE.test(last) } };
       }
       lastFull = name;
+      priors.push(name);
       // 옛 법령을 일부러 가리킨 인용은 현행과 맞대지 않는다: “종전의 「도시계획법」”, “「…」(… 개정되기 전의 것을 말한다)”
       // (“각 구 「건축 조례」”의 “구”는 옛 법령 표시가 아니다. “현행 「A법」”은 앞에서 종전의 「A법」을 썼어도 다시 검사한다)
       const base = name.replace(/시행(령|규칙)$/, '');

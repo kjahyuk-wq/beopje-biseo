@@ -344,15 +344,22 @@
             <tr><th scope="row">확인할 곳</th><td class="n"><b>81.3%</b></td><td>32곳 중 26곳 맞음</td><td>64.7 ~ 91.1%</td></tr>
             <tr><th scope="row">위임 공백(의무)</th><td class="n"><b>82.5%</b></td><td>40건 중 33건 맞음</td><td>68.0 ~ 91.3%</td></tr>
             <tr><th scope="row">인용 오류를 찾는 비율</th><td class="n"><b>100%</b></td><td>검증 묶음 443곳 모두 찾음</td><td>4개 기관 자치법규 3,241건</td></tr>
-            <tr><th scope="row">옛 중앙부처 이름</th><td class="n"><b>100%</b></td><td>전국 4,865곳 중 무작위 50곳 모두 맞음(2026. 11. 29.), 2024년 이전 개편 이름 40곳도 모두 맞음(2026. 11. 30.)</td><td>92.9 ~ 100%</td></tr>
+            <tr><th scope="row">옛 중앙부처 이름</th><td class="n"><b>100%</b></td><td>무작위 50곳 모두 맞음</td><td>92.9 ~ 100%</td></tr>
           </tbody>
         </table>
-        <p><b>지금 보는 것</b> 이름이 바뀌거나 폐지된 법령 인용, 삭제된 조·항·호 인용, 없는 자치법규 인용, 법령명 오기, 위임 공백(다른 이름으로 정해 둔 것으로 보이면 목록에 그대로 두고 ‘확인할 것’으로 표시), 과태료 상한 초과, 과태료가 시행령 부과기준 별표의 위반행위별 금액과 다른 곳(‘확인할 것’으로 표시), 옛 기관(실·국·과) 이름, 옛 중앙부처 이름(정부조직 개편으로 없어진 부·처·청), 법률 위임 없는 권리 제한·의무 부과(주민·사업자에게 의무를 지우거나 권리를 제한하는 문장에 법률 근거가 적혀 있는지 — 지방자치법 제28조제1항 단서, 어기면 불이익이 따르는 조항만 ‘손봐야 할 수 있음’으로 맨 위에 두고 나머지는 접어서 표시)</p>
+        <p><b>지금 보는 것</b></p>
+        <ul>
+          <li>틀린 법령 인용 <small class="muted">(바뀐 이름, 폐지, 삭제된 조항, 오기)</small></li>
+          <li>위임 공백</li>
+          <li>과태료 금액</li>
+          <li>옛 기관·옛 부처 이름</li>
+          <li>법률 근거 없는 권리 제한·의무</li>
+        </ul>
         <p><b>다음에 더할 것</b></p>
         <ul>
-          <li>상위법의 요건·금액이 바뀐 것 알리기</li>
+          <li>상위법 요건·금액이 바뀐 것 알리기</li>
         </ul>
-        <p><b>사람이 판단할 것</b> 상위법 취지, 위임 범위, 규제의 적정성 같은 내용 판단은 담당자가 합니다. 법제비서는 근거 조문을 찾아 그 판단을 돕습니다.</p>
+        <p><b>사람이 판단할 것</b> 위임 범위, 규제가 적정한지는 담당자가 판단합니다.</p>
       </div>
     </details>
     <form id="homeForm" class="group">
@@ -399,7 +406,7 @@
       </div>
       <div class="actions"><button class="primary" type="submit">저장</button><button type="button" id="aiTest">연결 확인</button><button type="button" class="link" id="aiClear">지우기</button><span class="muted" id="aiMsg" role="status"></span></div>
       <ul class="ai-rules">
-        <li>키는 <b>이 PC의 이 브라우저에만 저장</b>됩니다. 서버에는 저장하지 않고, AI를 쓰는 작업(개정안·제정안 초안, 의견조회의 AI 검토)을 시작할 때만 보내 그 작업에만 씁니다.</li>
+        <li title="AI를 쓰는 작업(개정안·제정안 초안, 의견조회의 AI 검토)을 시작할 때만 서버로 보내 그 작업에만 씁니다.">키는 <b>이 PC의 이 브라우저에만 저장</b>됩니다. 서버에는 저장하지 않습니다(AI 작업 때만 보냄).</li>
         <li>키를 남에게 알려 주거나 메신저·문서에 붙여 넣지 마세요. 함께 쓰는 PC에서는 쓰고 나서 ‘지우기’를 누르세요.</li>
         <li>AI 회사 콘솔에서 <b>월 사용 한도</b>를 정해 두세요. 요금은 키 주인이 냅니다.</li>
         <li><b>공개된 내용만</b> 넣으세요. 비공개 의안과 개인정보는 넣지 않습니다.</li>
@@ -465,7 +472,7 @@
           <p class="muted">암호를 받은 법제 담당자는 자기 기관 설정만 고칠 수 있습니다. 암호는 저장하지 않고 확인용 값만 남깁니다.</p>
           <div class="grid2">
             <div class="field"><label for="adKeyOrg">기관</label><input id="adKeyOrg" placeholder="대전광역시 / 경기도 수원시"></div>
-            <div class="field"><label for="adKeyPw">새 관리자 암호 <small>(8자 이상, 비우고 저장하면 지움)</small></label><input id="adKeyPw" type="password" autocomplete="new-password"></div>
+            <div class="field"><label for="adKeyPw">새 관리자 암호</label><input id="adKeyPw" type="password" autocomplete="new-password" aria-describedby="adKeyPwHint"><small class="muted" id="adKeyPwHint">8자 이상. 비워 두고 정하면 암호를 지웁니다.</small></div>
           </div>
           <div class="actions"><button type="button" id="adKeySave">암호 정하기</button><span class="muted" id="adKeyMsg" role="status"></span></div>
           <p class="muted" id="adKeyed"></p>

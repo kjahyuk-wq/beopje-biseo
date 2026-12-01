@@ -318,6 +318,12 @@ main{max-width:none;width:auto!important;padding:0!important}
 .card,.refrow{break-inside:avoid}
 .tile b{font-size:17px}
 }
+/* 자가진단 목록: 등급 칸에는 등급 하나만(건강검진 보고서와 같은 점+글자), 점검 항목은 ‘무엇이 문제인지’ 칸 윗줄에 작게. 건강검진용 등급 글(::after)은 붙이지 않는다 */
+.ck .glist>.card header>.tag.lvm{padding:0 0 0 13px;background:linear-gradient(currentColor,currentColor) 1px 50%/7px 7px no-repeat;font-size:12px}
+.ck .glist>.card header>.tag.lvm.chk{color:var(--orange)}
+.ck .glist>.card header>.tag.lvm.ref{color:var(--sub);font-weight:400}
+.ck .glist.sc>.card>.state .sc-no{display:block;font-size:12px;font-weight:700;color:var(--blue);margin-bottom:1px}
+.ck .glist.sc>.card[data-lv]>header::after{content:none;display:none}
 `;
 
 /**

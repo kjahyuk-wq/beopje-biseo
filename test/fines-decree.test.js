@@ -1,6 +1,7 @@
 // 과태료를 시행령 부과기준 별표와 맞대기 (2026. 11. 30.) — 실제 조문·별표에서 옮긴 것(대전·충남 저장본)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems } from './_report.js';
 import fs from 'node:fs';
 import { basisLocs, cellAmount, fineRows, compareRow, compareRows, bodyRows, leftToOrdinance, decreeFineAnnexes, fineDecreeItems, similar, withMarkedTables, nameCovers, agenciesIn, scopeNote, citedInProviso } from '../src/checkup/fines-decree.js';
 import { fineLawItems } from '../src/checkup/fines.js';
@@ -108,7 +109,7 @@ test('줄 견주기 — 큼·작음·차수 구조 다름·같음', () => {
   assert.equal(compareRow(row([['n1', 60_000]]), range).type, 'over');
 });
 
-test('조례 별표가 시행령 별표보다 낮으면 확인할 것 — 대전광역시 무형유산 조례 별표(200·400·600만원)와 시행령 별표 2(400·600·800만원)', async () => {
+test('조례 별표가 시행령 별표보다 낮아도, 법이 시·도 몫 과태료를 조례에 맡겼고 법 상한 안이면 참고 — 대전광역시 무형유산 조례 별표(200·400·600만원)와 시행령 별표 2(400·600·800만원)', async () => {
   const { items, stats } = await heritageRun(['200', '400', '600']);
   const list = items.get(heritageOrd.mst);
   assert.equal(list.length, 1);
@@ -122,10 +123,21 @@ test('조례 별표가 시행령 별표보다 낮으면 확인할 것 — 대전
   assert.equal(x.rows[0].theirs[0].amounts, '1차 400만원·2차 600만원·3차 800만원');
   // 법이 과태료를 조례로 정하게 맡긴 것을 함께 알린다
   assert.equal(x.left, '제58조');
+  // 법 제58조제2항: “대통령령 또는 조례로 정하는 바에 따라 국가유산청장 또는 시ㆍ도지사가 부과ㆍ징수” — 시·도 몫은 조례가 법 상한(1천만원) 안에서 정한다(2026. 12. 1.)
+  assert.equal(x.low, true);
+  assert.equal(x.share, '제58조제2항');
+  assert.match(x.reason, /^법 제58조제2항이 지방자치단체 몫 과태료를 조례로 정하게 했습니다 — 조례 금액이 법 상한\(1,000만원\) 안이라 시행령 금액에 묶이지 않습니다/);
   assert.match(x.reason, /시행령보다 작음 1줄/);
   assert.match(x.reason, /법 제58조가 과태료를 조례로 정하는 바에 따라 부과하도록/);
   assert.equal(stats.compared, 1);
   assert.deepEqual(stats.unavailable, []);
+});
+
+test('시·도 몫이어도 법 상한(1천만원)을 넘는 칸이 있으면 지금처럼 확인할 것', async () => {
+  const [x] = (await heritageRun(['400', '800', '1200'])).items.get(heritageOrd.mst);
+  assert.equal(x.low, undefined);
+  assert.equal(x.share, undefined);
+  assert.doesNotMatch(x.reason, /묶이지 않습니다/);
 });
 
 test('시행령 별표와 금액이 같으면 조용히 — 법 상한 쪽 판정에도 걸리지 않는다', async () => {
@@ -414,8 +426,8 @@ test('설정 › 검진 범위와 개선 계획: 과태료 시행령 별표는 �
   const scope = html.slice(html.indexOf('id="ckScope"'));
   const now = scope.slice(scope.indexOf('<b>지금 보는 것</b>'), scope.indexOf('<b>다음에 더할 것</b>'));
   const next = scope.slice(scope.indexOf('<b>다음에 더할 것</b>'), scope.indexOf('<b>사람이 판단할 것</b>'));
-  assert.match(now, /시행령 부과기준 별표/);
-  assert.doesNotMatch(next, /시행령 부과기준 별표/);
+  assert.match(now, /<li>과태료 금액<\/li>/);
+  assert.doesNotMatch(next, /과태료/);
 });
 
 test('조문이 가리킨 조례 별표를 받지 못하면 맞대지 못한 것으로 적어 둔다 — 조용히 넘어가지 않는다 (수성구 옥외광고물 조례 별표 6)', async () => {
@@ -464,12 +476,17 @@ test('보고서 — 모든 줄이 낮춘 줄인 항목은 “확인할 것 · �
   const ordinance = { mst: '1255701', name: '경상남도의료원 설립 및 운영 조례', link: 'https://law.example/o' };
   const base = { home: { org: '경상남도', level: 'sido' }, date: '2026-11-30', ordinances: 1, citations: 0, issues: [], gaps: [], errors: [], summary: { high: 0, medium: 0, byType: {}, ordinancesHit: 0 } };
   const low = renderCheckupReport({ ...base, selfRefs: [{ ordinance, items: await hospitalRun('지방자치단체 소속 공무원이') }] });
-  assert.match(low, /조례 안 인용·충돌 <span class="sub">1곳<\/span>/);
-  assert.match(low, /확인할 것 · 같은 위반행위인지 먼저 확인/);
+  // 시행령 줄과 같은 위반행위인지 분명하지 않은 줄은 빼지 않고 ‘참고’ 칸에 — 까닭을 한 줄로 적는다
+  const [a] = reportItems(low);
+  assert.equal(reportItems(low).length, 1); assert.equal(a.b, 3);
+  assert.match(a.prob, /시행령 줄과 같은 위반행위인지 분명하지 않습니다/);
+  assert.match(a.todo, /같은 위반행위인지 먼저 보고/);
   assert.match(low, /조례 줄에는 ‘지방자치단체 소속 공무원’으로 적혀 있습니다/);
   const plain = renderCheckupReport({ ...base, selfRefs: [{ ordinance, items: await hospitalRun('보건복지부 및 지방자치단체 소속공무원이') }] });
-  assert.match(plain, /조례 안 인용·충돌 <span class="sub">1곳<\/span>/);
-  assert.doesNotMatch(plain.slice(plain.indexOf('class="refrow"')), /같은 위반행위인지 먼저 확인/);
+  const [b] = reportItems(plain);
+  assert.equal(reportItems(plain).length, 1); assert.equal(b.b, 2); // 단정한 줄이 있으면 ‘확인이 필요한 것’
+  assert.doesNotMatch(b.text, /같은 위반행위인지/);
+  for (const h of [low, plain]) assert.doesNotMatch(h.replace(/<script[\s\S]*?<\/script>/g, ''), /낮춤|낮춰/); // 화면 글에 ‘낮춤’이라는 말을 쓰지 않는다
 });
 
 test('조례 줄에 그 기관이 함께 적혀 있으면(“보건복지부 및 지방자치단체 소속공무원”) 낮추지 않는다 (경상북도 지방의료원 조례 별표 1)', async () => {

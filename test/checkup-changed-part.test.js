@@ -92,7 +92,8 @@ test('부서 거르기: 법제처 자료에 조례·규칙 부서가 거의 없�
     directives: { source: 'ELIS', count: 1, kinds: { 훈령: 1 }, citations: 1, summary: { high: 1, medium: 0, hit: 1 }, issues: [issue({ ...ord('elis:1', '행정자치국 인사과'), directive: true })] },
   });
   assert.match(html, /<option value="__none__">부서 정보 없음<\/option>/);
-  assert.match(html, /조례·규칙 카드 3곳 중 1곳만 부서 있음/);
+  assert.match(html, /인용 오류 3곳 중 1곳\) 부서로 거르기 어렵습니다/);
+  assert.match(html, /‘부서 정보 없음’으로 보세요/);
 });
 
 test('같은 이름이 자치법규ID 둘로 온 법제처 중복은 시행 중인 가장 늦은 판만 — 대전 고향사랑 기부금 조례(2026. 11. 22.)', async () => {

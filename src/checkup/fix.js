@@ -19,6 +19,7 @@ import { placeKey } from './index.js';
 import { escRe as esc, compact } from '../bill/text.js';
 const eunNeun = (w) => (finalConsonant(w) ? '은' : '는');
 import { loadMinistries, ministryEdits } from './ministries.js';
+import { orNamesRo } from './split-pick.js';
 
 const TYPO_MIN = 0.8, TYPO_GAP = 0.15;
 // 조례에 적힌 모양 그대로 찾는다: 띄어쓰기 유무, 가운뎃점(ㆍ·) 차이를 허용.
@@ -65,6 +66,8 @@ function fixOf(issue) {
   if (issue.type === 'joHo' && issue.typo) return issue.typo.ambiguous ? null : { from: issue.typo.from, to: issue.typo.to, kind: 'joHo', ...(issue.article?.label && { labels: [issue.article.label] }) };
   // 폐지된 법령은 대체 법령의 조 번호가 달라 이름만 바꾸면 틀린 인용이 남는다 — 사람 몫
   if (issue.successor) return null;
+  // 그런 이름의 법령이 없고 여러 법령에 나뉜 것(「지방공무원법 시행령」)은 이름이 닮은 법령으로 고치지 않는다 — 사람 몫
+  if (issue.split) return null;
   if (['notFound', 'adminNotFound', 'localMissing'].includes(issue.type) && issue.similar?.length) {
     // 가장 닮은 것이 충분히 닮고(0.8), 둘째와 뚜렷이 차이 날 때만 — 「정부출연기관…」처럼 후보가 둘 다 그럴듯하면 고치지 않는다
     const [best, second] = issue.similar.map((s) => (typeof s === 'string' ? { name: s, score: nameSimilarity(issue.law, s) } : s)).sort((a, b) => b.score - a.score);
@@ -111,8 +114,11 @@ export function planFixes(issues) {
   const blocked = new Set(issues.filter((x) => x.type === 'renamed' && x.wholeRevision && (x.locs?.length || x.annex)).map((x) => `${x.ordinance.mst}|${x.law}`));
   // 같은 자치법규가 새 이름 법령의 삭제·없는 조·항·호·목도 인용하면 이름만 바꾼 개정문이 틀린 인용을 담는다 — 경고가 아니라 자동에서 뺀다
   // (24차 C6·C8: 「재생에너지법」 제2조제1호(신에너지 삭제), 「농업ㆍ농촌 및 식품산업 기본법」 제3조제1호가목(목 없음))
-  const broken = new Set(issues.filter((x) => ['deletedArticle', 'deletedPart', 'missingArticle', 'missingPart', 'changedPart', 'namedPart'].includes(x.type) && x.current).map((x) => `${x.ordinance.mst}|${x.current}`));
+  const broken = new Set(issues.filter((x) => ['deletedArticle', 'deletedPart', 'missingArticle', 'missingPart', 'changedPart', 'namedPart', 'renamedPart'].includes(x.type) && x.current).map((x) => `${x.ordinance.mst}|${x.current}`));
   for (const x of issues) if (x.type === 'renamed' && broken.has(`${x.ordinance.mst}|${x.current}`)) blocked.add(`${x.ordinance.mst}|${x.law}`);
+  // 분법: 인용한 내용이 이름을 이어받은 법이 아닌 다른 법으로 간 것이 뚜렷하면(split.pick) 이름만 바꾸면 틀린 법을 가리킨다 — 사람 몫
+  // (「부동산 가격공시 및 감정평가에 관한 법률」의 감정평가 절차 → 「감정평가 및 감정평가사에 관한 법률」, 서울 SH08)
+  for (const x of issues) if (x.type === 'renamed' && x.split?.pick && x.split.pick !== x.current) blocked.add(`${x.ordinance.mst}|${x.law}`);
   // 내용을 떼어 낸 “사실상 분법”: 옛 이름에만 있던 낱말(“농어업”, “신에너지”)을 조례 문장이 쓰면 이름만 바꾸면 뜻이 좁아진다 (24차 C8)
   for (const x of issues) if (x.type === 'renamed' && x.current && droppedWordUsed(x.law, x.current, x.context)) blocked.add(`${x.ordinance.mst}|${x.law}`);
   const byOrd = new Map();
@@ -288,7 +294,9 @@ export function cautionOf(u, otherIssues) {
   if (u.kind !== 'renamed') return null;
   // 분법(config/split-laws.json) — 이름을 이어받은 법이 아니라 새 법으로 옮겨 간 내용일 수 있다(41차 2-1)
   const split = u.issues?.find((x) => x.split)?.split;
-  if (split) return { tag: '분법', text: `「${u.from}」${iGa(u.from)} ${split.date} 나뉘었습니다 — 이 문장이 인용한 내용이 「${u.to}」가 아니라 ${split.also.map((n) => `「${n}」`).join('·')}에 있을 수 있으니 확인하고 고치세요` };
+  // 인용한 내용이 간 법령을 골랐으면(split-pick.js) 그 법령으로, 못 골랐으면 후보를 모두 — 다른 법으로 간 것은 planFixes가 자동에서 뺀다
+  if (split?.pick === u.to) return { tag: '분법', text: `「${u.from}」${iGa(u.from)} ${split.date} 나뉘었습니다 — 이 문장이 인용한 내용은 이름을 이어받은 「${u.to}」에 있는 것으로 보입니다. 조 번호와 내용이 맞는지 확인하세요` };
+  if (split) return { tag: '분법', text: `「${u.from}」${iGa(u.from)} ${split.date} ${orNamesRo(split.candidates ?? [u.to, ...split.also])} 나뉘었습니다 — 인용한 내용에 맞는 쪽을 고르세요` };
   const same = otherIssues.filter((m) => m.current === u.to && m.where);
   if (same.length) return { tag: '인용 조문', text: `「${u.to}」의 ${[...new Set(same.map((m) => m.where))].join(', ')} 인용은 현행에서 삭제되었거나 없습니다 — 이름만 바꾸지 말고 인용 내용을 함께 고치세요` };
   if (u.locs?.length && nameSimilarity(u.from, u.to) < 0.7) return { tag: '인용 조문', text: `「${u.from}」${iGa(u.from)} 「${u.to}」${euroRo(u.to)} 크게 바뀌었습니다 — 조례 내용이 인용한 조의 현행 내용과 맞는지 확인하세요 (현행: ${(u.locTitles?.length ? u.locTitles : u.locs).join(', ')})` };

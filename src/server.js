@@ -68,6 +68,7 @@ import { upstreamCheck } from './upstream/index.js';
 import { jobFingerprint, sameRunningJob } from './job-key.js';
 import { REASONS, KIND_LABEL, LIMITS, itemsOf, rateOk, submitOpinion, decide, syncRevive, overlayFor, listFor, logRows, toCsv } from './opinions.js';
 import { injectOpinions } from './report/opinion-overlay.js';
+import { checkupItems, bucketCounts } from './report/checkup-items.js';
 
 loadEnv();
 const PORT = +(process.env.PORT || 3000);
@@ -250,9 +251,11 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     syncRevive(r.home.org, r);
     job.title = `${r.home.org} 조례 건강검진`;
     const s = r.summary, t = s.byType;
+    // 화면 숫자 칸은 보고서 맨 위 세 칸과 같은 수 — 같은 항목 변환으로 센다(src/report/checkup-items.js)
+    const bc = bucketCounts(checkupItems(r));
     job.result = {
       report: url(html),
-      checkup: { ordinances: r.ordinances, citations: r.citations, laws: r.laws, high: s.high, medium: s.medium, gaps: s.gaps, gapsMust: s.gapsMust, gapsAsk: s.gapsAsk ?? 0, gapsOtherName: s.gapsOtherName ?? 0, gapsRest: s.gapsRest ?? 0, ordinancesHit: s.ordinancesHit, renamed: t.renamed, notFound: t.notFound, articles: t.missingArticle + t.deletedArticle + t.deletedPart + t.missingPart + (t.changedPart ?? 0), local: t.localMissing, fixable: s.fixable ?? 0, partial: !!r.home.partial, truncated: !!r.truncated, selfRefs: selfRefCount(r.selfRefs) /* 조례 안 인용(참고) — 위 숫자와 따로 */, terms: termCount(r.terms) /* 용어·충돌(규칙) — 위 숫자와 따로 */, directives: !r.directives ? null : r.directives.error ? { error: true } : { count: r.directives.count, places: r.directives.issues.length ? new Set(r.directives.issues.map(placeKey)).size : 0 } /* 훈령·예규(ELIS) — 위 숫자와 따로 */ },
+      checkup: { buckets: { 1: bc[1], 2: bc[2], 3: bc[3] }, unsure: bc.fold, ordinances: r.ordinances, citations: r.citations, laws: r.laws, high: s.high, medium: s.medium, gaps: s.gaps, gapsMust: s.gapsMust, gapsAsk: s.gapsAsk ?? 0, gapsOtherName: s.gapsOtherName ?? 0, gapsRest: s.gapsRest ?? 0, ordinancesHit: s.ordinancesHit, renamed: t.renamed, notFound: t.notFound, articles: t.missingArticle + t.deletedArticle + t.deletedPart + t.missingPart + (t.changedPart ?? 0), local: t.localMissing, fixable: s.fixable ?? 0, partial: !!r.home.partial, truncated: !!r.truncated, selfRefs: selfRefCount(r.selfRefs) /* 조례 안 인용(참고) — 위 숫자와 따로 */, terms: termCount(r.terms) /* 용어·충돌(규칙) — 위 숫자와 따로 */, directives: !r.directives ? null : r.directives.error ? { error: true } : { count: r.directives.count, places: r.directives.issues.length ? new Set(r.directives.issues.map(placeKey)).size : 0 } /* 훈령·예규(ELIS) — 위 숫자와 따로 */ },
     };
   } else if (job.type === 'fix') {
     const src = jobs.get(params.from);
@@ -719,9 +722,9 @@ async function handle(req, res) {
         const id = u.searchParams.get('job') ?? '';
         const j = /^[a-f0-9]+$/.test(id) ? visibleJob(id) : null;
         const r = j?.type === 'checkup' ? readResult(path.join(j.dir, 'output', 'checkup.json')) : latest;
-        if (!r?.summary) return send(res, 200, { org, minus: {}, done: 0, pending: 0 });
+        if (!r?.summary) return send(res, 200, { org, minus: {}, minus3: {}, done: 0, pending: 0 });
         const o = overlayFor(r.home.org, r, { items: itemsFor(r) });
-        return send(res, 200, { org: o.org, minus: o.minus, done: o.done, pending: o.pending });
+        return send(res, 200, { org: o.org, minus: o.minus, minus3: o.minus3, done: o.done, pending: o.pending });
       }
       if (req.method === 'GET' && p === '/api/opinions/log') return send(res, 200, { org, kinds: KIND_LABEL, rows: logRows(org, { kind: Object.hasOwn(KIND_LABEL, u.searchParams.get('kind') ?? '') ? u.searchParams.get('kind') : '' }) });
       if (req.method === 'GET' && p === '/api/opinions/log.csv') {

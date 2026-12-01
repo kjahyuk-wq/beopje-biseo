@@ -1,6 +1,7 @@
 // 조례 안 인용·충돌(참고) — 건강검진 맨 아래 묶음. 가짜 조례로 확인한다(법제처 조회 없음)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
 import { selfRefsOf, crossRefsOf, penaltyRefsOf, docIndex, selfRefCount, selfRefCollector } from '../src/checkup/selfref.js';
 import { citedLaws } from '../src/impact/citations.js';
 import { renderCheckupReport } from '../src/report/checkup-html.js';
@@ -158,12 +159,14 @@ test('검진 수집기·보고서: 자치법규별 묶음, 0건이면 칸을 숨
   assert.equal(selfRefCount(groups), 1);
   const base = { home: { org: '대전광역시', level: 'sido' }, date: '2026-10-20', ordinances: 1, citations: 0, issues: [], gaps: [], errors: [], summary: { high: 0, medium: 0, byType: {}, ordinancesHit: 0 } };
   const html = renderCheckupReport({ ...base, selfRefs: groups });
-  assert.match(html, /조례 안 인용·충돌 <span class="sub">1곳<\/span>/);
-  assert.match(html, /가리킨 곳 <b>제9조<\/b>/);
-  assert.match(html, /원문 보기/);
-  assert.match(html, /시장은 제9조에 따라 지원할 수 있다/);
-  // 위 머리 칸 숫자에는 넣지 않는다
-  assert.doesNotMatch(html.slice(0, html.indexOf('id="t-self"')), /제9조/);
-  assert.doesNotMatch(renderCheckupReport({ ...base, selfRefs: [] }), /조례 안 인용·충돌/);
-  assert.doesNotMatch(renderCheckupReport(base), /조례 안 인용·충돌/); // 예전 결과(칸 없음)
+  const [it] = reportItems(html);
+  assert.equal(reportItems(html).length, 1);
+  assert.equal(it.b, 1); assert.equal(it.tags[0], '조례 안 인용'); assert.equal(it.attrs.depts, '시험과'); // 없는 조를 가리킨 것은 ‘고쳐야 할 것’
+  assert.match(it.prob, /이 자치법규의 제9조를 가리키는데, 그 조는 없거나 삭제된 조입니다/);
+  assert.match(it.basis, /가리킨 곳 제9조/);
+  assert.match(it.html, /원문 보기/);
+  assert.match(it.basis, /시장은 제9조에 따라 지원할 수 있다/);
+  assert.deepEqual(reportCounts(html), { 1: 1, 2: 0, 3: 0 });
+  assert.equal(reportItems(renderCheckupReport({ ...base, selfRefs: [] })).length, 0);
+  assert.equal(reportItems(renderCheckupReport(base)).length, 0); // 예전 결과(칸 없음)
 });

@@ -250,6 +250,15 @@ export function validateEdits(st, edits) {
       if (!st.byKey.has(parentKey) && !newKeys.has(parentKey)) { fail(`${key}을(를) 넣을 상위 조문 ${parentKey}이(가) 없습니다`); continue; }
       const siblings = [...st.units, ...ok.filter((x) => x.type === 'insert').map((x) => ({ loc: x.loc, level: x.level }))]
         .filter((u) => u.level === level && locKey({ ...u.loc, ...(level === 'hang' ? { hang: 0 } : level === 'ho' ? { ho: 0, hoSub: 0, mok: 0 } : { mok: 0 }) }) === parentKey);
+      // “그 밖에 …” 호는 목록의 맨 끝을 맡는다 — 그 바로 뒤(맨 뒤 번호나 그 호의 가지번호)에는 넣지 않는다
+      if (level === 'ho') {
+        const ord = (u) => u.loc.ho * 1000 + (u.loc.hoSub || 0);
+        const prev = siblings.filter((u) => ord(u) < ord({ loc })).sort((a, b) => ord(b) - ord(a))[0];
+        if (prev?.text && /^그\s*밖에/.test(prev.text.trim()) && !siblings.some((u) => ord(u) > ord({ loc }))) {
+          fail(`${key}: 바로 앞 제${prev.loc.ho}호${prev.loc.hoSub ? '의' + prev.loc.hoSub : ''}(“그 밖에 …”) 뒤에는 넣지 않습니다 — 내용이 가장 가까운 호 바로 뒤에 가지번호(예: 제1호의2)로 넣으세요`);
+          continue;
+        }
+      }
       if (level === 'ho' && loc.hoSub) {
         const base = siblings.filter((u) => u.loc.ho === loc.ho);
         const maxSub = Math.max(1, ...base.map((u) => u.loc.hoSub || 1));
@@ -264,7 +273,7 @@ export function validateEdits(st, edits) {
         const max = noHang ? 1 : Math.max(0, ...siblings.map((u) => (level === 'hang' ? u.loc.hang : level === 'ho' ? u.loc.ho : u.loc.mok)));
         if (n !== max + 1) {
           fail(n <= max
-            ? `${key}을(를) 넣으면 뒤 번호가 밀립니다 — ${level === 'ho' ? `가지번호(제${n - 1}호의2)` : '맨 뒤 번호'}를 쓰세요`
+            ? `${key}을(를) 넣으면 뒤 번호가 밀립니다 — ${level === 'ho' ? `내용이 가장 가까운 호 바로 뒤의 가지번호(예: 제${n - 1}호의2)` : '맨 뒤 번호'}를 쓰세요`
             : `${key} 앞에 번호가 비어 있습니다 (현재 마지막 ${max})`);
           continue;
         }

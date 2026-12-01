@@ -117,8 +117,9 @@ test('4 [하]: 개정문 — 연속 삭제는 “부터 …까지를 각각 삭�
   assert.equal(r3.lines[1], '제5조제1항제2호 및 제4호를 각각 삭제한다.');
   const r4 = await make('2000971', [{ type: 'insert', target: '제8조제2항', text: '가를 한다.' }, { type: 'insert', target: '제8조제3항', text: '나를 한다.' }, { type: 'insert', target: '제8조제4항', text: '다를 한다.' }]);
   assert.equal(r4.lines[1], '제8조를 제1항으로 하고, 같은 조에 제2항부터 제4항까지를 각각 다음과 같이 신설한다.');
-  const r5 = await make('2000971', [{ type: 'insert', target: '제5조의2제5호', text: '가 지원' }, { type: 'insert', target: '제5조의2제6호', text: '나 지원' }, { type: 'insert', target: '제5조의2제7호', text: '다 지원' }]);
-  assert.equal(r5.lines[1], '제5조의2에 제5호부터 제7호까지를 각각 다음과 같이 신설한다.');
+  // 제5조의2의 끝 호는 “그 밖에 …”라 그 뒤에는 넣지 않는다 — 끝 호가 정의인 제2조로
+  const r5 = await make('2000971', [{ type: 'insert', target: '제2조제4호', text: '“가”란 가를 말한다.' }, { type: 'insert', target: '제2조제5호', text: '“나”란 나를 말한다.' }, { type: 'insert', target: '제2조제6호', text: '“다”란 다를 말한다.' }]);
+  assert.equal(r5.lines[1], '제2조에 제4호부터 제6호까지를 각각 다음과 같이 신설한다.');
   // 둘이면 전처럼 “및”
   const r6 = await make('2000971', [{ type: 'insert', target: '제8조제2항', text: '가를 한다.' }, { type: 'insert', target: '제8조제3항', text: '나를 한다.' }]);
   assert.equal(r6.lines[1], '제8조를 제1항으로 하고, 같은 조에 제2항 및 제3항을 각각 다음과 같이 신설한다.');

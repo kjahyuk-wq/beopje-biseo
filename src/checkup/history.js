@@ -69,7 +69,7 @@ export function summarize(r, meta = {}) {
     const k = placeKey(x);
     if (seen.has(k)) continue; // 한 곳에 줄이 여럿이면 하나로 (셈과 같게)
     seen.add(k);
-    const note = x.type === 'upcomingLaw' && x.upcoming?.effective ? `${dot(x.upcoming.effective)} 시행 예정` : x.split?.date ? `${x.split.date} 분법` : x.successor?.to ? `지금은 「${x.successor.to}」` : x.renamedLocal ? `지금은 「${x.renamedLocal}」` : '';
+    const note = x.type === 'upcomingLaw' && x.upcoming?.effective ? `${dot(x.upcoming.effective)} 시행 예정` : x.split?.date || x.split?.pick ? `${x.split.date ? `${x.split.date} 분법` : '나뉜 법령'}${x.split.pick ? ` — 「${x.split.pick}」` : ''}` : x.successor?.to ? `지금은 「${x.successor.to}」` : x.renamedLocal ? `지금은 「${x.renamedLocal}」` : '';
     issues.push({
       k, type: x.type, level: x.level, ord: x.ordinance.name, mst: x.ordinance.mst, olink: x.ordinance.link ?? '', kind: x.ordinance.kind ?? '',
       art: x.article.label, law: x.law,
@@ -181,6 +181,7 @@ const reason = (x) => {
     case 'deletedPart': return x.where ? `${x.where} 삭제됨` : '인용한 항·호가 삭제됨';
     case 'missingArticle': return x.where ? `${x.where} — 지금 법에 없는 조문` : '지금 법에 없는 조문';
     case 'missingPart': return x.where ? `${x.where} — 지금 법에 없는 항·호` : '지금 법에 없는 항·호';
+    case 'renamedPart': return x.where ? `${x.where}에 적은 제도 이름·자리가 법령에서 바뀜` : '인용한 제도의 이름·자리가 법령에서 바뀜';
     case 'changedPart': return x.where ? `${x.where} 내용이 바뀌었을 수 있음` : '인용한 항·호의 내용이 바뀌었을 수 있음';
     case 'notFound': return x.note ? `법령을 찾을 수 없음 — ${x.note}` : '법령을 찾을 수 없음';
     case 'upcomingLaw': return `같은 이름의 법이 새로 제정됨${x.note ? `(${x.note})` : ''}`;

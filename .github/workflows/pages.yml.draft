@@ -1,0 +1,40 @@
+# 초안 — 이름이 .yml 이 아니라서 실행되지 않습니다. 쓰기로 정하면 pages.yml 로 이름을 바꾸세요.
+# 결과 사이트(site/)를 저장본(snapshot/stats.json.gz)으로 만들어 GitHub Pages 에 올립니다.
+# 저장본에 용어·충돌, 조례 안 인용, 권리 제한 묶음이 들어 있어(build-stats-snapshot.js, 2026. 12. 1.) 저장본만으로 보고서와 같은 칸이 다 찹니다.
+# 먼저 할 일: 저장소 Settings → Pages → Build and deployment → Source 를 “GitHub Actions” 로.
+name: 결과 사이트 올리기
+on:
+  workflow_dispatch:            # 손으로 실행
+  push:
+    branches: [master]
+    paths: ['snapshot/stats.json.gz', 'scripts/build-site.js', 'scripts/site/**', 'public/index.html', 'src/report/checkup-items*.js', 'src/checkup/bucket.js']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev
+      # 공개 주소가 정해지면 --url 을 붙입니다. 검색에 드러내려면 --index 도.
+      - run: node scripts/build-site.js --out site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

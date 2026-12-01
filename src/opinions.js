@@ -19,6 +19,8 @@ import crypto from 'node:crypto';
 import { ROOT } from './config.js';
 import { safeFileName } from './bill/text.js';
 import { ISSUE } from './checkup/index.js';
+import { issueBucket, gapBucketNo, rowBucket, rightsBucket, rightsFold } from './checkup/bucket.js';
+import { ruleOnlyItemId } from './checkup/rule-only.js';
 
 // OPINIONS_DIR: 시험·시연 때 다른 곳에 둘 수 있게 (STATS_HISTORY_DIR·JOBS_DIR과 같은 쓰임)
 export const opinionsDir = () => (process.env.OPINIONS_DIR ? path.resolve(process.env.OPINIONS_DIR) : path.join(ROOT, 'out', 'stats', 'opinions'));
@@ -47,7 +49,7 @@ const vkey = (n) => String(n ?? '').replace(/\s+/g, '');
 
 /**
  * 검진 결과 → 의견을 낼 수 있는 항목들 Map(id → 항목)
- *   항목: { id, kind: issue|dir|gap|row, bucket(숫자 칸), level: high|medium|low, weight(곳 수), label, title, state, quote, dept, basis }
+ *   항목: { id, kind: issue|dir|gap|row, bucket(예전 숫자 칸), b3(세 칸: 1 고쳐야 할 것 · 2 확인이 필요한 것 · 3 참고 — src/checkup/bucket.js), fold?(세 칸 숫자에 세지 않는 ‘자동 판정이 어려운 것’ 칸), level: high|medium|low, weight(곳 수), label, title, state, quote, dept, basis }
  *   basis: 되살림을 가리는 근거 판 [{ t: 'law'|'ord', name, v, eff? }] — v가 null이면 판을 알 수 없음
  */
 export function itemsOf(r, issueTitle = (t) => ISSUE[t]?.title ?? t) {
@@ -73,7 +75,7 @@ export function itemsOf(r, issueTitle = (t) => ISSUE[t]?.title ?? t) {
     for (const { x, labels } of groups.values()) {
       const id = issueItemId(x.type, x.ordinance, x.law, labels);
       out.set(id, {
-        id, kind: dir ? 'dir' : 'issue', bucket: dir ? 'dir' : x.level, level: x.level, type: x.type, weight: labels.length,
+        id, kind: dir ? 'dir' : 'issue', bucket: dir ? 'dir' : x.level, b3: issueBucket(x.level), level: x.level, type: x.type, weight: labels.length,
         label: `${x.ordinance.name} ${labels.join('·')}`, title: issueTitle(x.type, x),
         state: clip(`「${x.law}」${x.where ? ` ${x.where}` : ''}${x.current && x.current !== x.law ? ` → 「${x.current}」` : ''}`, 160),
         quote: clip(x.context, 400), dept: x.ordinance.department ?? '', link: x.ordinance.link ?? '',
@@ -85,15 +87,20 @@ export function itemsOf(r, issueTitle = (t) => ISSUE[t]?.title ?? t) {
   groupIssues(r.directives?.issues, true);
   for (const g of r.gaps ?? []) {
     const id = gapItemId(g), b = gapBucket(g);
-    out.set(id, { id, kind: 'gap', bucket: b, level: b === 'must' ? 'high' : b === 'rest' || b === 'opt' ? 'low' : 'medium', weight: 1,
+    out.set(id, { id, kind: 'gap', bucket: b, b3: gapBucketNo(g), level: b === 'must' ? 'high' : b === 'rest' || b === 'opt' ? 'low' : 'medium', weight: 1,
       label: `「${g.law}」 ${g.label}`, title: GAP_KIND[b], state: clip(g.title ?? '', 160), quote: clip(g.sentence, 400), dept: (g.citingDepts ?? []).join(', '), link: g.link ?? '', basis: lawBasis([g.law]) });
+  }
+  // 법이 조례로 정하라 한 일을 규칙이 정한 것(후보) — 확인이 필요한 것
+  for (const g of r.ruleOnly ?? []) {
+    const id = ruleOnlyItemId(g);
+    out.set(id, { id, kind: 'gap', bucket: 'rule', b3: 2, level: 'medium', weight: 1, label: `${g.ruleOnly?.rule ?? ''} ${g.ruleOnly?.where ?? ''}`.trim(), title: '조례로 정할 일을 규칙이 정함', state: clip(`「${g.law}」 ${g.label}`, 160), quote: clip(g.ruleOnly?.text, 400), dept: g.ruleOnly?.department ?? '', link: g.ruleOnly?.ruleLink ?? '', basis: lawBasis([g.law]) });
   }
   const rows = (groups, bucket) => {
     for (const g of groups ?? []) for (const x of g.items ?? []) {
       const id = rowItemId(g.ordinance, x);
       // 과태료를 법·시행령과 맞댄 것은 그 법령의 판, 나머지(조례 안 인용·용어·옛 부처 이름)는 그 자치법규의 판
       const named = /^fine(Law|Decree)$/.test(x.kind ?? '') ? [...String(x.target ?? '').matchAll(/「([^」]+)」/g)].map((m) => m[1]).slice(0, 1) : [];
-      out.set(id, { id, kind: 'row', bucket, level: x.verdict === 'sure' ? 'high' : 'medium', weight: 1,
+      out.set(id, { id, kind: 'row', bucket, b3: bucket === 'rights' ? rightsBucket(x) : rowBucket(x), ...(bucket === 'rights' && rightsFold(x) ? { fold: true } : {}), level: x.verdict === 'sure' && bucket !== 'rights' ? 'high' : 'medium', weight: 1,
         label: `${g.ordinance.name} ${x.where ?? ''}`.trim(), title: ROW_KIND[x.kind] ?? x.kind ?? '', state: clip(`${x.cite ?? ''} → ${x.target ?? ''}`, 160), quote: clip(x.text, 400),
         dept: g.ordinance.department ?? '', link: g.ordinance.link ?? '', basis: named.length ? lawBasis(named) : ordBasis(g.ordinance) });
     }
@@ -271,17 +278,17 @@ export function syncRevive(org, r, { dir, now } = {}) {
 const opView = (o) => ({ at: o.at, reason: o.reason, text: o.text, dept: o.dept, status: o.status });
 /**
  * 보고서에 겹칠 것 — 그 검진 결과(r)에 있는 항목만
- * @returns { org, items: { id: { n(기다리는 의견 수), done?: { why, at, who }, back?: { kind, why, at } } }, minus: { 숫자 칸: 뺄 곳 수 }, done(곳), pending(건) }
+ * @returns { org, items: { id: { n(기다리는 의견 수), done?: { why, at, who }, back?: { kind, why, at } } }, minus: { 예전 숫자 칸: 뺄 곳 수 }, minus3: { 칸 번호(1·2·3, 4는 따로 세는 ‘자동 판정이 어려운 것’): 뺄 건수 }, done(곳), pending(건) }
  */
 export function overlayFor(org, r, { dir, items = itemsOf(r) } = {}) {
-  const out = { org, items: {}, minus: {}, done: 0, pending: 0 };
+  const out = { org, items: {}, minus: {}, minus3: {}, done: 0, pending: 0 };
   for (const [id, s] of stateFor(org, { dir })) {
     const it = items.get(id);
     if (!it) continue;
     const n = s.opinions.filter((o) => o.status === 'wait').length;
     const o = {};
     if (n) { o.n = n; out.pending += n; }
-    if (s.released) { o.done = { why: s.released.why, at: s.released.at, who: s.released.who }; out.done += it.weight; out.minus[it.bucket] = (out.minus[it.bucket] ?? 0) + it.weight; }
+    if (s.released) { o.done = { why: s.released.why, at: s.released.at, who: s.released.who }; out.done += it.weight; out.minus[it.bucket] = (out.minus[it.bucket] ?? 0) + it.weight; { const b = it.fold ? 4 : it.b3; out.minus3[b] = (out.minus3[b] ?? 0) + it.weight; } /* 더 보기(정확도 낮음)는 칸 숫자에 없으므로 빼지 않는다 */ }
     else if (s.back) o.back = { kind: s.back.kind, why: s.back.why, at: s.back.at };
     if (Object.keys(o).length) out.items[id] = o;
   }
@@ -294,7 +301,7 @@ export function listFor(org, { items = new Map(), dir, only = null } = {}) {
   const view = (id) => {
     const s = st.get(id), it = items.get(id);
     return {
-      id, label: it?.label ?? s?.label ?? '', present: !!it, kind: it?.kind ?? null, level: it?.level ?? null, title: it?.title ?? '', state: it?.state ?? '', quote: it?.quote ?? '', dept: it?.dept ?? '', link: it?.link ?? '',
+      id, label: it?.label ?? s?.label ?? '', present: !!it, kind: it?.kind ?? null, level: it?.level ?? null, b3: it?.b3 ?? null, title: it?.title ?? '', state: it?.state ?? '', quote: it?.quote ?? '', dept: it?.dept ?? '', link: it?.link ?? '',
       status: s?.released ? 'released' : 'open',
       released: s?.released ? { at: s.released.at, who: s.released.who, why: s.released.why } : null,
       back: s?.back && !s.released ? { kind: s.back.kind, at: s.back.at, why: s.back.why } : null,

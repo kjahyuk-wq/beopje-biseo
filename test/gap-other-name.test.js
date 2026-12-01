@@ -3,6 +3,7 @@
 //   (진짜 공백을 가리면 영영 못 찾는다 — 잘못 낮춘 것은 사람이 조문을 열어 보고 되돌릴 수 있다)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,19 +144,21 @@ test('보고서: 다른 이름 후보는 위임 공백에 그대로 남고, 의�
   const r = { home: { org: '강원특별자치도 인제군', level: 'sigungu' }, date: '2026-11-30', ordinances: 2, citations: 0, issues: [], gaps: [must, alias], errors: [],
     summary: { high: 0, medium: 0, byType: {}, ordinancesHit: 0, gaps: 2, gapsMust: 1, gapsAsk: 1, gapsOther: 1, gapsOtherName: 1, gapsRest: 0 } };
   const html = renderCheckupReport(r);
-  assert.ok(html.includes('data-k="gap alias"'), '카드가 남아 있다');
-  assert.ok(html.includes('의무인데 다른 이름으로 정했을 수 있는 것 <span data-sum="alias">1</span>건'));
-  assert.ok(html.includes('그 기구가 상위법이 말한 기구가 아니면 의무 공백이므로 정비를 검토하세요'));
-  assert.ok(html.includes('「인제군 평생교육진흥 조례」 제23조(읍ㆍ면 행복학습센터의 운영)'));
-  assert.ok(html.includes('<span data-sum="must alias ask other rest">2</span>건'), '위임 공백 큰 숫자에 그대로 센다');
-  assert.ok(html.indexOf('조례로 정하여야 하는 것 <span data-sum="must">1</span>') < html.indexOf('의무인데 다른 이름으로'));
-  assert.ok(!html.includes('다른 조례에 맡겨 둔 것'), '각종 위원회 조례에 맡긴 것과 섞지 않는다');
+  const its = reportItems(html);
+  const a = its.find((x) => x.group === '「평생교육법」 제21조의3'), m = its.find((x) => x.group === '「도로법」 제52조');
+  assert.ok(a, '항목이 남아 있다');
+  assert.equal(m.b, 1); assert.equal(a.b, 2); // 의무는 고쳐야 할 것, 다른 이름 후보는 확인이 필요한 것
+  assert.match(a.prob, /이름이 비슷한 기구만 우리 조례에 보입니다/);
+  assert.match(a.todo, /그 기구가 법이 말한 기구인지 확인하세요\. 아니면 조례를 만들거나 고칠지 검토하세요/);
+  assert.ok(a.basis.includes('「인제군 평생교육진흥 조례」 제23조(읍ㆍ면 행복학습센터의 운영)'));
+  assert.deepEqual(reportCounts(html), { 1: 1, 2: 1, 3: 0 }, '세 칸 숫자에 그대로 센다');
+  assert.doesNotMatch(a.prob, /다른 조례에 따라 두도록/, '각종 위원회 조례에 맡긴 것과 섞지 않는다');
 });
 
 test('설정 › 검진 범위와 개선 계획: 다른 이름으로 정해 둔 것은 “지금 보는 것”으로 옮겼다', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const scope = html.slice(html.indexOf('id="ckScope"'), html.indexOf('</details>', html.indexOf('id="ckScope"')));
-  assert.match(scope.match(/<p><b>지금 보는 것<\/b>([^<]*)<\/p>/)[1], /위임 공백\(다른 이름으로 정해 둔 것으로 보이면 목록에 그대로 두고 ‘확인할 것’으로 표시\)/);
+  assert.match(scope.slice(scope.indexOf('<b>지금 보는 것</b>'), scope.indexOf('<b>다음에 더할 것</b>')), /<li>위임 공백<\/li>/);
   const next = scope.slice(scope.indexOf('<b>다음에 더할 것</b>'), scope.indexOf('<b>사람이 판단할 것</b>'));
   assert.doesNotMatch(next, /다른 이름/);
 });

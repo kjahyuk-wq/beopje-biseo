@@ -5,6 +5,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts, sumByBucket } from './_report.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
@@ -16,6 +17,7 @@ import * as OP from '../src/opinions.js';
 import { mask, clean, itemsOf, issueItemId, gapItemId, rowItemId, submitOpinion, decide, syncRevive, stateFor, overlayFor, listFor, logRows, toCsv, readEvents, rateOk, rateReset, basisChanged, LIMITS } from '../src/opinions.js';
 import { renderCheckupReport } from '../src/report/checkup-html.js';
 import { injectOpinions, OPINION_SLOT } from '../src/report/opinion-overlay.js';
+import { sourceCount } from '../src/report/checkup-items.js';
 import { kstToday } from '../src/config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -92,8 +94,13 @@ test('항목 열쇠: 보고서의 줄마다 열쇠(data-op)가 있고 항목 목
   // 판 정보가 없는 예전 결과 — 모두 ‘판을 알 수 없음’
   assert.equal(itemsOf(result({ lawVersions: undefined })).get(ID.renamed).basis[0].v, null);
   // 보고서에 상태를 넣을 자리와 ‘검토 완료(해당 없음)’ 묶음이 있고, 원 판정 숫자는 그대로
-  assert.ok(html.includes(OPINION_SLOT)); assert.match(html, /id="t-done" hidden/); assert.match(html, /id="opLine" hidden/);
-  assert.match(html, /<span>고쳐야 할 곳<\/span><b>2<small>곳/); assert.match(html, /<span>확인할 곳<\/span><b>3<small>곳/);
+  assert.ok(html.includes(OPINION_SLOT)); assert.match(html, /id="t-done" hidden/); assert.match(html, /id="opLine" hidden/); assert.match(html, /id="opDoneList"/);
+  // 세 칸 숫자 = 항목 무게의 합 = 의견 항목(itemsOf)의 칸별 무게 — 보고서와 의견 쪽 셈이 같은 규칙(src/checkup/bucket.js)을 쓴다
+  const byB = [...items.values()].reduce((m, it) => { m[it.b3] += it.weight; return m; }, { 1: 0, 2: 0, 3: 0 });
+  assert.deepEqual(reportCounts(html), byB); assert.deepEqual(sumByBucket(reportItems(html)), byB);
+  assert.equal(byB[1] + byB[2] + byB[3], sourceCount(r).total, '어떤 줄도 빠지지 않는다');
+  // 해제된 항목은 ‘검토 끝낸 것’으로 옮기고, 숫자는 남은 항목으로 다시 센다
+  assert.match(html, /list\.append\(node\)/); assert.match(html, /querySelectorAll\('\[data-cnt\]'\)/);
   assert.ok(!/문제 아님|문제없음/.test(html), '단정하는 말투를 쓰지 않는다');
 });
 
@@ -150,6 +157,10 @@ test('총괄 결정: 해제·반려·되돌리기 모두 사유를 꼭 적고 �
   assert.equal(decide(ORG, { item: ID.renamed, action: 'reject', why: '이름이 바뀐 것이 맞아 개정이 필요함' }, { who, items, dir }).event.kind, 'reject');
   const o = overlayFor(ORG, r, { dir });
   assert.deepEqual(o.minus, { medium: 3 }, '확인할 곳에서 1곳 + 2곳을 뺀다 — 원 판정(검진 결과)은 손대지 않는다');
+  assert.equal(Object.values(o.minus3).reduce((a, b) => a + b, 0), 3, '세 칸 숫자에서도 같은 3건을 뺀다');
+  assert.equal(Object.values(o.minus3).reduce((a, b) => a + b, 0), 3, '세 칸 숫자에서도 같은 3건을 뺀다');
+  assert.equal(Object.values(o.minus3).reduce((a, b) => a + b, 0), 3, '세 칸 숫자에서도 같은 3건을 뺀다');
+  assert.equal(Object.values(o.minus3).reduce((a, b) => a + b, 0), 3, '세 칸 숫자에서도 같은 3건을 뺀다');
   assert.equal(o.done, 3); assert.equal(o.pending, 0);
   assert.equal(o.items[ID.guide].done.why, '시가 정한 내부 지침으로 확인함. 담당 [전화번호 가림]'); assert.equal(o.items[ID.guide].done.who, '김총괄');
   assert.equal(o.items[ID.renamed], undefined, '반려된 항목은 겹칠 것이 없다(그대로 보임)');

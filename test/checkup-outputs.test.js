@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -189,7 +190,7 @@ test('일괄개정안 한글 파일: 표 아래 “※ 연번 … 확인하세�
   const html = renderFixReport({ packages: [], manual: [], failed: [] }, checkup, (u) => u, bulk);
   assert.match(html, /3곳 정비/);
   assert.match(html, /※ 연번 1: 「공공기관의 운영에 관한 법률」이 맞는지 확인하세요/);
-  assert.match(html, /의안 한글 파일에는 넣지 않았습니다/);
+  assert.match(html, /의안 한글 파일에 넣지 않았습니다/);
   assert.match(html, /의회 소관이라 따로 정비 1건/);
   assert.match(html, /대전광역시의회 지방공무원 여비 조례/);
 });
@@ -203,13 +204,19 @@ test('검진 보고서: 고칠 것 묶음의 주황 배지는 “이것도 확�
     issue({ type: 'deletedArticle', level: 'high', law: '라 법', current: '라 법', where: '제14조의2제1항' }),
     issue({ type: 'missingPart', level: 'medium', law: '마 법', current: '마 법', where: '제2조제5호' }),
   ]));
-  assert.match(html, /<i aria-hidden="true">!<\/i>이것도 확인<\/span>/);
-  assert.match(html, /<i aria-hidden="true">!<\/i>확인할 것<\/span>/); // 확인 등급 카드는 그대로
-  assert.doesNotMatch(html, /「라 법」 제14조의2제1항 → 「라 법」/);
-  assert.match(html, /「라 법」 제14조의2제1항 → 현행에서 “삭제”된 조문/);
-  assert.match(html, /이 자료에는 담당 부서 정보가 없습니다/);
-  assert.match(html, /주황 표시만/);
-  assert.match(html, /data-k="high t-notFound" data-n="1"/);
-  assert.match(html, /<span data-sum="t-deletedArticle">1<\/span>곳/);
-  assert.match(html, /const tileKeys = \["high","medium","must"\]/);
+  const its = reportItems(html);
+  // 닮은 이름 후보가 붙은 ‘고쳐야 할 것’은 그 칸에 두고, 확인할 것을 ‘이렇게 하세요’에 적는다(예전 주황 “이것도 확인”)
+  const nf = its.find((x) => x.attrs.tag === 'notFound');
+  assert.equal(nf.b, 1); assert.equal(nf.attrs.check, '1');
+  assert.match(nf.todo, /닮은 이름의 현행 법령이 맞는지 확인하고/); assert.match(nf.basis, /닮은 이름 「가나다 법」/);
+  assert.equal(its.find((x) => x.attrs.tag === 'missingPart').b, 2); // 확인 등급은 ‘확인해 볼 것’ 칸
+  // 근거 상자에 법령명·조항을 되풀이하지 않는다
+  const del = its.find((x) => x.attrs.tag === 'deletedArticle');
+  assert.doesNotMatch(del.basis, /「라 법」 제14조의2제1항 — /);
+  assert.match(del.basis, /인용한 곳 「라 법」 제14조의2제1항 지금 상태 현행에서 “삭제”된 조문/);
+  assert.match(html, /이 자료에는 담당 부서 정보가 없어 부서로 거를 수 없습니다/);
+  // 거르면 다시 세는 숫자 칸: 항목마다 칸(data-b)과 곳 수(data-n), 머리 요약과 칸 머리띠는 data-cnt
+  assert.deepEqual([nf.attrs.b, nf.attrs.n], ['1', '1']);
+  assert.deepEqual(reportCounts(html), { 1: 2, 2: 1, 3: 0 });
+  assert.match(html, /querySelectorAll\('\[data-cnt\]'\)/);
 });

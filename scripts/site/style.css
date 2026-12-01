@@ -1,0 +1,93 @@
+/* 결과 사이트 모양 — 앱·보고서의 색(흰 바탕, 남색 제목, 옅은 청회색 선)을 따른다. 기관 화면의 칸·항목 모양은 보고서의 ITEMS_CSS(앞에 붙음) 그대로.
+   색만으로 구분하지 않는다: 등급은 늘 글자(고쳐야 할 것·확인이 필요한 것·참고)로도 적는다. */
+:root{color-scheme:light;--navy:#16294d;--head:#f2f5f9;--fg:#1d2633;--sub:#566273;--line:#cfd6e1;--line-weak:#e6eaf0;--accent:#2f5aa8;--accent-soft:#e3ecfa;
+--red:#b3261e;--red-bg:#fcf0ee;--orange:#8a5a00;--orange-bg:#fdf5e9;--orange-line:#e6cd8c;--blue:#2f5aa8;--blue-bg:#e3ecfa;--ok:#1f7a45;--ok-bg:#e9f4ee}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#fff;color:var(--fg);font:16px/1.65 "Malgun Gothic","맑은 고딕","Apple SD Gothic Neo","Noto Sans KR",Dotum,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+.wrap{display:block;max-width:820px;margin:0 auto;padding:0 16px}
+a{color:var(--accent)}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
+#view:focus,#orgTitle:focus{outline:none}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px 12px;z-index:9}
+[hidden]{display:none!important}
+
+.top{background:var(--navy);color:#fff}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px}
+.brand{color:#fff;text-decoration:none;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.brand b{font-size:19px;letter-spacing:-.3px}.brand span{font-size:14px;opacity:.9}
+.get{color:#fff;font-size:14px;border:1px solid rgba(255,255,255,.6);border-radius:3px;padding:6px 10px;text-decoration:none;white-space:nowrap}
+.get:hover{background:rgba(255,255,255,.14)}
+.caution{margin:0;background:var(--orange-bg);border-bottom:1px solid var(--orange-line);color:#5c3200;font-size:14px;padding:8px 0}
+
+main{padding-top:26px;padding-bottom:40px;min-height:60vh}
+h1{font-size:23px;line-height:1.4;color:var(--navy);margin:0 0 8px;letter-spacing:-.4px}
+h2{font-size:18px;color:var(--navy);margin:30px 0 10px;padding-left:10px;border-left:5px solid var(--accent)}
+h3{font-size:16px;margin:0}
+.lead{margin:0 0 18px;font-size:16px}
+.sub{color:var(--sub);font-size:14px;margin:6px 0}
+
+.pick{border:1px solid var(--line);background:var(--head);padding:16px}
+.pick h2{margin-top:0}
+.pick-row{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
+label{display:block;font-size:14px;font-weight:700;color:#33435e}
+select,input[type=search]{display:block;width:100%;margin-top:4px;min-height:46px;font:inherit;font-weight:400;padding:8px 10px;border:1px solid #9aa6b8;border-radius:3px;background:#fff;color:var(--fg)}
+select:disabled{background:#eef1f5;color:#6b7686}
+.find{margin-top:14px}
+button,.btn{font:inherit;min-height:46px;padding:9px 16px;border:1px solid #9aa6b8;border-radius:3px;background:#fff;color:var(--fg);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+button.primary,.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+button:disabled{background:#c9d1dd;border-color:#c9d1dd;color:#fff;cursor:not-allowed}
+.found{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.found a{display:block;background:#fff;border:1px solid var(--line);padding:11px 12px;text-decoration:none;color:var(--fg)}
+.found a:hover{background:var(--accent-soft)}.found a b{color:var(--accent)}
+.found .none{color:var(--sub);font-size:14px;padding:4px 2px}
+
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0}
+.tiles>div{border:1px solid var(--line);border-top:3px solid var(--navy);padding:10px 12px;background:#fff}
+.tiles dt{font-size:13.5px;color:var(--sub)}
+.tiles dd{margin:2px 0 0;font-size:14px}.tiles dd b{font-size:24px;margin-right:2px;letter-spacing:-.5px}
+.tiles dd small{display:block;color:var(--sub);font-size:13px}
+.tiles .red{border-top-color:var(--red)}.tiles .red b{color:var(--red)}
+.tiles .orange{border-top-color:var(--orange)}.tiles .orange b{color:var(--orange)}
+.tiles .blue{border-top-color:var(--blue)}.tiles .blue b{color:var(--blue)}
+.tiles .gray{border-top-color:#cdd3dc}.tiles .gray b{color:#55606f}
+.tiles .ok{border-top-color:var(--ok)}.tiles .ok b{color:var(--ok)}
+.tiles.t3{grid-template-columns:repeat(3,1fr)}
+h2 small{font-size:14px;font-weight:400;color:var(--sub);margin-left:6px}
+.apart{margin:8px 0 0;padding:6px 12px;border:1.5px dashed #8d98a8;border-radius:4px;font-size:14px;color:#16294d}
+
+.back{display:inline-block;margin-bottom:10px;font-size:15px}
+.org-head{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.org-head button{min-height:40px;font-size:14px;padding:6px 12px}
+.callout{border:1px solid var(--orange-line);background:var(--orange-bg);padding:10px 12px;margin:12px 0;font-size:15px}
+.tools3{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:18px 0 0}
+.tools3 input{flex:1 1 260px;margin:0}
+.count{font-size:14px;color:var(--sub)}
+#buckets{margin-top:4px}
+
+.foot{background:var(--head);border-top:1px solid var(--line);padding:6px 0 34px;font-size:15px}
+.foot h2{font-size:17px}
+.facts{margin:0;padding-left:20px;display:grid;gap:8px}.facts>li{min-width:0}
+.facts small{color:var(--sub);font-size:13.5px}
+.acc-list{margin:4px 0 0;padding-left:18px;display:grid;gap:2px}
+.acc .table-wrap+.table-wrap{margin-top:10px}
+.acc summary{cursor:pointer;color:var(--accent);padding:6px 0;font-size:14px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;font-size:14px;background:#fff;min-width:460px}
+caption{text-align:left;color:var(--sub);padding:4px 0;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+td b{white-space:nowrap}
+thead th{background:#e9eef5}
+.credit{margin:18px 0 0;color:var(--sub);font-size:14px}
+
+@media (max-width:640px){
+  h1{font-size:20px}
+  .pick-row{grid-template-columns:1fr}
+  .tiles,.tiles.t3{grid-template-columns:1fr}
+  .tiles>div{display:flex;justify-content:space-between;align-items:baseline}
+  .org-head{flex-wrap:nowrap}.org-head button{min-height:34px;padding:4px 10px;font-size:13px;white-space:nowrap}
+  .brand span{font-size:13px}
+}
+@media print{.top .get,.pick,.tools3,.back,.org-head button{display:none}}
+/* 보고서 항목 안 단추(? 도움말, 자세히)는 위의 큰 단추 모양을 받지 않는다 */
+.kq,.it-foot button{min-height:0}

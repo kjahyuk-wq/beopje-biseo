@@ -53,7 +53,7 @@ export function renderEnactReport({ name, purpose, refs, draft, check, lines, ma
   const dash = '<span class="sub">—</span>';
   const head = `<th>조 제목</th><th class="mine">이 안</th>${ex ? `<th class="real" title="${h(ex.name)}"><a href="${h(ex.link)}" target="_blank" rel="noopener">${h(HOME.short)}(현행)</a></th>` : ''}${refs.similar.map((x) => `<th title="${h(x.name)}"><a href="${h(x.link)}" target="_blank" rel="noopener">${h(x.region)}</a></th>`).join('')}`;
   const body = rowsAll.map((r) => `<tr><td>${h(r.title)}</td><td class="mine">${h(inDraft(r.title)) || dash}</td>${ex ? `<td class="real">${h(inExisting(r.title)) || dash}</td>` : ''}${refs.similar.map((x) => `<td>${r.cells[x.id] ? h(r.cells[x.id]) : ''}</td>`).join('')}</tr>`).join('');
-  const blind = ex ? `<p class="sub"><b>블라인드 비교</b> — 초안을 쓸 때 ${h(HOME.short)} 현행 조례(${h(ex.name)}, 시행 ${h(dotDate(ex.effective))})는 보여 주지 않았습니다. 초안 ${draft.articles.length}개 조 중 ${draft.articles.filter((a) => inExisting(a.title)).length}개 조가 현행 조례에도 같은 제목으로 있습니다 (현행 ${ex.toc.length}개 조).</p>` : '';
+  const blind = ex ? `<p class="sub" title="초안을 쓸 때 ${h(HOME.short)} 현행 조례(${h(ex.name)}, 시행 ${h(dotDate(ex.effective))})는 보여 주지 않았습니다."><b>블라인드 비교</b> — 현행 조례를 보지 않고 쓴 초안 ${draft.articles.length}개 조 중 ${draft.articles.filter((a) => inExisting(a.title)).length}개 조가 현행에도 같은 제목으로 있습니다(현행 ${ex.toc.length}개 조).</p>` : '';
   const simTable = refs.similar.length
     ? `<div class="scroll"><table class="matrix"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${blind}<p class="sub">${refs.similar.map((x) => `${h(x.region)}: ${h(x.name)} (시행 ${h(dotDate(x.effective))})`).join(' · ')}</p>`
     : '<p class="sub">다른 지자체에서 같은 주제 조례를 찾지 못했습니다.</p>';
@@ -110,7 +110,7 @@ export function selfCheckSection(self, files = {}) {
   const rows = self.items.map((x) => `<tr><td>${h(x.no)}. ${h(x.title)}<div class="sub">${h(x.ask)}</div></td>${ans(x)}<td>${why(x)}</td></tr>`).join('');
   const file = files.checklist ? ` 같은 결과를 배포 서식(한글)에 채웠습니다: <code>${h(String(files.checklist).split(/[\\/]/).pop())}</code>.` : '';
   return `<h2>필수 위임조례 자가진단</h2>
-<p class="sub">필수 위임조례 자가진단 기준의 항목을 규칙으로 본 결과입니다.${file} 규칙으로 가를 수 없는 4·5번과 볼 것이 없는 항목은 담당자가 확인해 채우세요.</p>
+<p class="sub" title="4·5번은 규칙으로 가를 수 없습니다.">자가진단 항목을 규칙으로 본 결과입니다.${file} 4·5번과 볼 것이 없는 항목은 담당자가 확인해 채우세요.</p>
 <p class="sub">기준 출처: 대전광역시 법무담당관 「필수 위임조례 자가진단 체크리스트」(2026. 10. 24. 배포)</p>
 <div class="scroll"><table class="selfck"><thead><tr><th>항목</th><th>답</th><th>그렇게 본 까닭</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }

@@ -51,7 +51,7 @@ export function xrefSection(st, related = [], citedBy = null) {
   const shown = new Set(others.map((x) => x.name));
   const names = [...new Set((citedBy?.unrelated ?? []).map((x) => x.name))].filter((x) => !shown.has(x));
   return `<details class="fold xref card"><summary>함께 고칠 곳 ${all.length - n('ok')}건 <span class="sub">${head}</span></summary>
-<p class="sub">이번 개정으로 바뀌거나 사라진 곳을 계속 가리키는 다른 조문·별표·서식과, 이 ${kind}를 인용한 다른 자치법규입니다. 개정문에는 넣지 않았습니다 — 고칠 곳이면 수정 지시에 더해 다시 만드세요.</p>
+<p class="sub" title="이번 개정으로 바뀌거나 사라진 곳을 계속 가리키는 다른 조문·별표·서식과, 이 ${kind}를 인용한 다른 자치법규입니다.">바뀐 곳을 아직 가리키는 조문·자치법규입니다. 개정문에는 넣지 않았으니, 고칠 곳이면 수정 지시에 더해 다시 만드세요.</p>
 <h3>같은 ${kind} 안 ${related.length}건</h3>${related.length ? xtable(related.map((x) => xrow(`이 ${kind} ${h(x.where)}`, x)).join('')) : '<p class="sub">없음</p>'}
 <h3>다른 자치법규 ${others.length}건</h3>${others.length ? xtable(others.map((x) => xrow(`${x.rule ? '<span class="badge">시행규칙</span> ' : ''}「${h(x.name)}」 ${h(x.where)}`, x)).join('')) : `<p class="sub">${citedBy?.error ? `찾지 못했습니다 — ${h(citedBy.error)}` : '바뀐 곳을 가리키는 다른 자치법규는 없습니다'}</p>`}
 ${names.length ? `<p class="sub">이 밖에 이 ${kind}를 인용하지만 바뀐 곳과 무관한 자치법규 ${names.length}건: ${names.slice(0, 20).map((x) => `「${h(x)}」`).join(', ')}${names.length > 20 ? ' 등' : ''}</p>` : ''}

@@ -13,10 +13,14 @@
  *
  * 답(answer)은 체크리스트 물음 그대로 — 1·2번은 “하고 있는지?”라 Y가 맞는 것, 3번부터는 Y가 고칠 것이다.
  * 규칙으로 가를 수 없거나 위임 조항이 없어 볼 것이 없으면 null(담당자 확인)로 둔다. 자동 판정은 참고이고 서식 제출은 담당자가 확인한다.
+ *
+ * 찾은 줄(found)마다 등급 lv 를 단다 — 2 ‘확인 필요’(담당자가 원문을 보고 판단), 3 ‘참고’(대체로 괜찮아 보이는 까닭이 있는 것).
+ * 이미 있는 자치법규를 훑을 때(refs.existing — selfcheck-all.js)는 대전 91건 전수 점검(2026. 12. 1.)에서 잘못 짚은 꼴을 ‘참고’로 둔다.
+ * 놓침 금지: 후보는 지우지 않는다. 참고로 둔 줄에도 왜 참고인지 한 줄(why)을 적는다. 참고만 남은 항목은 판정하지 않는다(answer null).
  */
 import { compact, escRe as esc } from '../bill/text.js';
 import { eulReul } from '../ordinance/josa.js';
-import { lawAbbrs, citedArticles, otherUnit, REGION_NAMES } from './check.js';
+import { lawAbbrs, citedArticles, citedChainSpans, otherUnit, REGION_NAMES } from './check.js';
 
 export const ITEMS = [
   { no: '1', title: '위임근거 명시', ask: '상위법령의 위임근거를 명시하고 있는지?', good: 'Y' },
@@ -31,7 +35,14 @@ export const ITEMS = [
 
 const joName = (a) => `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}${a.title ? `(${a.title})` : ''}`;
 // 괄호 안의 “다.”(“(자치구를 말한다. 이하 같다)”)에서는 문장을 끊지 않는다 — 잠시 다른 점으로 바꿨다가 되돌린다
-const sentencesOf = (t) => String(t ?? '').replace(/\([^()]*\)/g, (m) => m.replace(/다\./g, '다․')).split(/\n|(?<=다\.)\s+/).map((s) => s.replace(/․/g, '.').trim()).filter(Boolean);
+const HANG = '①-⑳➀-➉❶-❿';
+const legacySentencesOf = (t) => String(t ?? '').replace(/\([^()]*\)/g, (m) => m.replace(/다\./g, '다․')).split(/\n|(?<=다\.)\s+/).map((s) => s.replace(/․/g, '.').trim()).filter(Boolean);
+// 항 번호(①, ➀ 같은 꼴 포함) 앞에서도 끊는다 — 항이 붙어 적힌 조(“…한다.② …”)를 한 문장으로 읽어 다른 항의 “할 수 있다”·“규칙으로 정한다”를 잡던 것(전수 점검 61·12번)
+const sentencesOf = (t) => legacySentencesOf(String(t ?? '').replace(new RegExp(`(?<=[^\\s(])\\s*(?=[${HANG}])`, 'g'), '\n'));
+const hangOf = (line) => { const c = String(line).trim().codePointAt(0); return c >= 0x2460 && c <= 0x2473 ? c - 0x245f : c >= 0x2780 && c <= 0x2789 ? c - 0x277f : c >= 0x2776 && c <= 0x277f ? c - 0x2775 : 0; };
+// 진짜 위임 문장 — “법령 또는 조례에 따라 기금을 관리하는 자” 같은 말은 위임이 아니다
+const TRUE_DELEG = /조례로\s*정(?:한다|하는|할|하여야|하고|하며|하여|함)|조례로\s*규정|조례(?:에|로)\s*위임/;
+const lcs = (a, b) => { let best = 0; for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) { let k = 0; while (a[i + k] && a[i + k] === b[j + k]) k++; if (k > best) best = k; } return best; };
 const clip = (s, n = 120) => (s.length > n ? s.slice(0, n) + '…' : s);
 // 지자체가 하는 일인지 — 위임 조항 문장의 주어·단위
 const LOCAL = /지방자치단체|시ㆍ도|시ㆍ군|자치구|특별시|광역시|특별자치|도지사|시장|군수|구청장/;
@@ -73,6 +84,29 @@ function matterWords(s) {
 }
 
 /**
+ * 규칙으로 넘긴 문장이 대체로 괜찮아 보이는 꼴인지 — 지우지 않고 ‘참고’로 둘 것만 고른다(전수 점검 원인 G·F, 2026. 12. 1.)
+ *   · 시청 내부 사무(관리관·공무원 지정, 사무 분장, 과·담당관 설치, 서식): 주민에게 미치는 요금·의무·자격·제한이 아니면
+ *   · “그 밖에 … 필요한 사항”처럼 남은 것만 넘김: 같은 조의 다른 항이나 같은 문장 앞부분에서 골자를 정했을 때
+ *   · “…하되, 자세한(세부) 사항은 규칙으로”: 같은 문장에서 원칙·방식을 정했을 때
+ * 조 제목에 있는 핵심(“지급기준”)까지 통째로 넘기면, 아무 기준 없이 “…에 관한 사항은 규칙으로 정한다”뿐이면 그대로 ‘확인 필요’.
+ * @returns { why, how } | null
+ */
+function softRedelegation(s, a) {
+  const lead = s.split(/사항은|사항을/)[0] ?? '';
+  const others = sentencesOf(a.text).filter((x) => x !== s && !/^제\s*\d+\s*조/.test(x.replace(/\s+/g, '')) && x.replace(/\s+/g, '').length >= 15);
+  const PUBLIC = /요금|사용료|수수료|부담금|과태료|이용료|감면|자격|허가|신고|제한|의무|대상자|지급\s*기준|선정\s*기준/;
+  const INNER = /관리관|담당관|공무원의?\s*지정|사무\s*분장|사무의?\s*분담|직제|기구|정원|서식|대장|내부|과ㆍ부|담당관ㆍ과/;
+  if (INNER.test(lead) && !PUBLIC.test(lead)) return { why: '시청 내부 사무', how: '시청 내부 사무라 대체로 괜찮습니다. 주민에게 미치는 요금이나 의무, 자격 기준을 규칙에 넘긴 것이 아닌지만 보세요.' };
+  const titleWords = String(a.title ?? '').split(/[^가-힣]+/).filter((w) => w.length >= 3);
+  const core = titleWords.some((w) => compact(lead).includes(w));
+  const HOW = '앞 항에서 골자를 정했으면 대체로 괜찮습니다. 규칙이 주민에게 새 의무를 지우는지만 보세요.';
+  if (/그\s*밖[에의]/.test(lead) && (others.length >= 1 || /하되|하고,|하며,/.test(lead))) return { why: '골자는 조례에 있고 나머지만 규칙에 맡김', how: HOW };
+  if (/하되,?[^.]*?(?:세부|자세한|구체적인)[^.]*?$/.test(lead)) return { why: '같은 문장에서 원칙을 정하고 세부만 규칙에 맡김', how: HOW.replace('앞 항에서', '같은 문장이나 앞 항에서') };
+  if (/세부|자세한|구체적인/.test(lead) && others.length >= 2 && !core) return { why: '골자는 조례에 있고 세부만 규칙에 맡김', how: HOW };
+  return null;
+}
+
+/**
  * @param draft  { title, articles: [{ jo, joSub, title, text, deleted }] }
  * @param refs   collectReferences 결과 — { laws: [{ name, provisions: [{ label, title, text, delegation }] }], home }
  * @returns { items: [{ no, title, ask, answer: 'Y'|'N'|null, good, ok, auto, found: [{ article, detail, law }], note }], target, kind }
@@ -82,6 +116,9 @@ export function selfCheck(draft, refs) {
   const all = articles.map((a) => a.text).join('\n');
   const abbrs = lawAbbrs(all);
   const kind = /규칙$/.test(draft.title) ? '규칙' : '조례';
+  const existing = !!refs.existing; // 이미 있는 자치법규를 훑는 중 — 잘못 짚기 쉬운 꼴은 ‘참고’로 둔다
+  const subj = kind === '규칙' ? '이 규칙은' : '이 조례는';
+  const subjGa = kind === '규칙' ? '이 규칙이' : '이 조례가';
   // 우리 기관 단계에 조례로 맡긴 위임 조항 — 다른 단계(시·군·구·교육감) 몫은 뺀다
   const deleg = refs.laws.flatMap((l) => l.provisions.filter((p) => p.delegation?.length && !otherUnit(p.delegation, refs)).map((p) => ({ law: l.name, ...p })));
   const lawTexts = refs.laws.flatMap((l) => l.provisions.map((p) => ({ law: l.name, label: p.label, text: p.text })));
@@ -101,7 +138,68 @@ export function selfCheck(draft, refs) {
     // “위임된 사항” 말고 “「법」 제N조에 따라”·“근거하여”처럼 근거 조를 밝힌 꼴도 위임근거 명시로 본다(기존 조례 전체에 돌려 보고, 11. 26.)
     const ok = named.length > 0 && /위임|에\s*따라|에\s*근거/.test(purpose?.text ?? '');
     set('1', ok ? 'Y' : 'N', ok ? `목적 조에 「${named[0]}」의 위임을 밝혔습니다.` : '');
-    if (!ok) res['1'].found.push({ article: purpose ? joName(purpose) : '제1조', detail: `목적 조에 ${named.length ? '“위임”이라는 말이' : `「${lawsNamed[0]}」 이름이`} 없습니다 — “이 조례는 「${lawsNamed[0]}」에서 위임된 사항과 그 시행에 필요한 사항을 규정함을 목적으로 한다”처럼 밝히세요.`, law: lawsNamed[0] });
+    if (!ok) {
+      const article = purpose ? joName(purpose) : '제1조';
+      const pText = purpose?.text ?? '';
+      const pCites = [...pText.matchAll(/「\s*([^」]+?)\s*」/g)].map((m) => m[1].trim());
+      const body = articles.filter((a) => a !== purpose);
+      // 그 법과 시행령·시행규칙을 한 묶음으로 본다
+      const famOf = (n) => { const b = base(n); return [b, `${b} 시행령`, `${b} 시행규칙`]; };
+      const citesLaw = (a, n) => citedChainSpans(a.text, n, abbrs).length > 0 || compact(a.text).includes(`「${compact(n)}」`);
+      const stat = (law) => {
+        const fam = famOf(law);
+        const citing = body.filter((a) => fam.some((n) => citesLaw(a, n)));
+        const abbr = [...abbrs.values()].some((v) => fam.map(compact).includes(compact(v)));
+        const title = lcs(compact(String(draft.title).replace(REGION_NAMES, '')), compact(base(law)).replace(/(?:에관한)?(?:특별법|기본법|법률|법)$/, ''));
+        // 받는 꼴: 인용한 조·항에 진짜 위임 문장이 있다(항을 적지 않았으면 그 조에 있으면 된다. 위임 문장이 “제1항에 따른 …”이라고 가리킨 항도 같은 일)
+        const recv = new Set();
+        for (const d of deleg.filter((x) => fam.map(compact).includes(compact(x.law)))) {
+          const hangs = new Set(); let h = 0;
+          for (const l of String(d.text).split('\n')) { h = hangOf(l) || h; if (TRUE_DELEG.test(l)) { hangs.add(h); for (const m of l.matchAll(/제(\d+)항/g)) hangs.add(+m[1]); } }
+          if (!hangs.size) continue;
+          const [, jo, joSub] = d.label.match(/제(\d+)조(?:의(\d+))?/) ?? [];
+          for (const a of body) for (const sp of citedChainSpans(a.text, d.law, abbrs)) for (const m of sp.chain.matchAll(/제(\d+)조(?:의(\d+))?(?:제(\d+)항)?/g)) {
+            if (m[1] === jo && (m[2] ?? '') === (joSub ?? '') && (!m[3] || hangs.has(+m[3]) || hangs.has(0))) recv.add(joName(a).replace(/\(.*$/, ''));
+          }
+        }
+        // 그 법의 위임이 모두 시ㆍ군ㆍ구 조례 몫인지(“특별자치시ㆍ특별자치도ㆍ시ㆍ군ㆍ구의 조례”)
+        const lines = deleg.filter((x) => fam.map(compact).includes(compact(x.law))).flatMap((x) => x.delegation);
+        const lower = refs.home && !/(?:시|군|구)$/.test(String(refs.home).split(/\s+/).slice(1).join('')) && lines.length > 0 && lines.every((l) => /시ㆍ군ㆍ구(?:\([^)]*\))?의?\s*조례/.test(l) && !/시ㆍ도(?:의)?\s*조례|(?:특별시|광역시)(?:ㆍ[^ ]*)?의?\s*조례/.test(l));
+        const whole = citing.length >= 2 && ((abbr && recv.size >= 1) || title >= 5 || citing.length / Math.max(1, articles.length) > 0.26);
+        return { law, citing, abbr, title, recv, lower, whole, defOnly: citing.length > 0 && citing.every((a) => /정의/.test(a.title ?? '')) };
+      };
+      const labels = (list) => list.slice(0, 3).map((a) => joName(a).replace(/\(.*$/, '')).join('·') + (list.length > 3 ? ' 등' : '');
+      // 법률과 시행령을 함께 받았으면 둘 다 적는다 — “「○○법」 및 같은 법 시행령에서 위임된 사항”
+      const nameBoth = (law) => { const b = base(law); const both = body.some((a) => citesLaw(a, b)) && body.some((a) => citesLaw(a, `${b} 시행령`)); return both ? `「${b}」 및 같은 법 시행령` : `「${law}」`; };
+      const say = (law) => `“${subj} ${nameBoth(law)}에서 위임된 사항과 그 시행에 필요한 사항을 규정함을 목적으로 한다”처럼 밝히세요.`;
+      const push = (lv, law, detail, why = '') => res['1'].found.push({ article, detail, law, lv, ...(why ? { why } : {}) });
+      const low = (law, main, how, why) => push(3, law, `${main} — ${how}`, why);
+      const L0 = lawsNamed[0];
+      if (!existing) push(2, L0, `목적 조에 ${named.length ? '“위임”이라는 말이' : `「${L0}」 이름이`} 없습니다 — ${say(L0)}`);
+      else if (named.length) {
+        // 목적 조에 그 법 이름이 이미 있다 — “제○조에 따른”, “규정에 의하여”처럼 근거를 밝혔거나 이름을 적어 둔 것(전수 점검 원인 C)
+        const withJo = new RegExp(`「\\s*${esc(named[0]).replace(/\s+/g, '\\s*')}[^」]*」\\s*제\\s*\\d+\\s*조`).test(pText);
+        low(named[0], `목적 조에 「${named[0]}」${eulReul(named[0])} 이미 적었습니다. “위임”이라는 낱말만 없습니다`, `그대로 두어도 됩니다.${withJo ? '' : ' 조 번호까지 적으면 근거가 더 분명해집니다.'}`, '목적 조에 근거 법령을 이미 밝힘');
+      } else if (kind === '규칙' && (pCites.length || /조례\s*시행규칙$/.test(draft.title))) {
+        // 규칙이 목적 조에 상위 조례나 부령을 밝혔으면 충분하다(원인 B)
+        low(L0, `목적 조에 「${L0}」 이름은 없지만, 이 규칙은 목적 조에 ${pCites.length ? `「${pCites[0]}」${eulReul(pCites[0])}` : '상위 조례를'} 밝혔습니다`, '규칙은 상위 조례(또는 부령)를 밝혔으면 충분합니다. 법률 이름까지 적을 필요는 없습니다. 본문의 법령 인용은 서식이나 절차를 가리킨 것일 수 있습니다.', '규칙이 목적 조에 상위 조례를 밝힘');
+      } else if (pCites.length) {
+        // 목적 조에 다른 근거가 따로 있다(원인 D)
+        low(L0, `목적 조에 「${L0}」 이름은 없지만, 목적 조에 다른 근거(「${pCites[0]}」)를 이미 밝혔습니다`, `「${L0}」${/[가-힣]$/.test(L0) ? '은(는)' : '은'} 본문에서 다른 뜻으로 언급된 것일 수 있습니다. 그대로 두어도 되는지만 보세요.`, '목적 조에 다른 근거가 있음');
+      } else {
+        const stats = lawsNamed.map(stat);
+        const strong = stats.filter((x) => x.whole && !x.lower).sort((a, b) => b.citing.length - a.citing.length)[0];
+        if (strong) push(2, strong.law, `목적 조에 「${strong.law}」 이름이 없습니다 — ${say(strong.law)}`);
+        else {
+          const x = stats[0];
+          if (x.lower) low(x.law, `목적 조에 「${x.law}」 이름이 없지만, 그 법이 조례에 맡긴 일은 시ㆍ군ㆍ구 조례 몫으로 보입니다`, '시ㆍ도 조례의 위임 근거가 아닐 수 있습니다. 정의나 대상을 가리키려고 인용한 것이면 그대로 두어도 됩니다.', '시ㆍ군ㆍ구 조례에 맡긴 위임');
+          else if (x.defOnly) low(x.law, `목적 조에 「${x.law}」 이름이 없지만, 이 법은 정의 조(${labels(x.citing)})에서만 인용했습니다`, `정의에서 용어를 빌린 법은 위임 근거가 아닐 수 있습니다. ${subjGa} 법의 위임 없이 만든 자치${kind}라면 그대로 두어도 됩니다.`, '정의에서 용어를 빌린 법');
+          else if (x.citing.length >= 2) low(x.law, `목적 조에 「${x.law}」 이름이 없지만, 일부 조문(${labels(x.citing)})만 이 법에 기대고 있습니다`, `해당 조문에 근거를 밝혔다면 그대로 두어도 됩니다. ${kind} 전체가 이 법의 위임을 받아 만든 것일 때만 목적 조에 적으세요.`, '일부 조문만 이 법에 기댐');
+          else low(x.law, `목적 조에 「${x.law}」 이름이 없지만, 이 법은 본문${x.citing.length ? `(${labels(x.citing)})` : ''}에서 다른 뜻으로 언급된 것일 수 있습니다`, '법인 종류나 대상, 장소, 지원 수단을 가리키려고 든 것이면 위임 근거가 아닙니다. 그 조문이 법의 위임을 받아 정한 것이면 그 조문에 근거를 밝힌 것으로 충분한지만 보세요.', '본문에서 다른 뜻으로 언급된 법');
+        }
+      }
+      if (res['1'].found.every((x) => x.lv === 3)) set('1', null, '목적 조에 적지 않아도 되는 까닭이 있어 참고로 두었습니다 — 담당자가 확인하세요.');
+    }
   }
 
   // 2. 위임형식 준수 — 법령이 “조례로” 정하라는데 규칙(안)
@@ -113,8 +211,17 @@ export function selfCheck(draft, refs) {
     const titleC = compact(draft.title);
     // 낱말 앞 네 글자가 제명에 있으면(“통합지원협의체” ↔ 「… 통합지원에 관한 규칙」) 그 일의 위임
     const related = deleg.filter((d) => d.delegation.some((x) => matterWords(x).some((w) => w.length >= 3 && titleC.includes(compact(w).slice(0, 4)))));
-    for (const d of related) res['2'].found.push({ article: null, detail: `상위법(「${d.law}」 ${d.label})이 조례로 정하라고 합니다: “${clip(d.delegation[0])}” — 규칙이 아니라 조례로 정해야 합니다.`, law: d.law });
-    if (related.length) set('2', 'N');
+    const pc2 = [...String(purpose?.text ?? '').matchAll(/「\s*([^」]+?)\s*」/g)].map((m) => m[1].trim());
+    for (const d of related) {
+      const line = d.delegation[0];
+      // 법령이 “대신하게 할 수 있다”, “하려는 경우”처럼 골라 쓰게 한 일(전수 점검 52번), 목적 조에 상위 조례·부령을 밝힌 규칙(64번)은 참고
+      const optional = /(?:대신|대행|갈음|통합)[^.]{0,40}?할\s*수\s*있|하려는\s*경우|하려면|조례로\s*정하는\s*바에\s*따라[^.]{0,80}?할\s*수\s*있다/.test(line);
+      if (existing && optional) res['2'].found.push({ article: null, lv: 3, why: '법령이 골라 쓰게 한 일', detail: `상위법(「${d.law}」 ${d.label})에 조례로 정하게 한 문장이 있습니다: “${clip(line)}” — 법령이 골라 쓸 수 있게 한 방법입니다. 이 규칙이 그 방법을 쓰지 않았다면 해당이 없습니다.`, law: d.law });
+      else if (existing && pc2.length) res['2'].found.push({ article: null, lv: 3, why: '목적 조에 상위 조례·부령을 밝힌 규칙', detail: `상위법(「${d.law}」 ${d.label})에 조례로 정하게 한 문장이 있습니다: “${clip(line)}” — 이 규칙은 목적 조에 「${pc2[0]}」${eulReul(pc2[0])} 밝혔습니다. 법이 조례에 맡긴 일은 그 조례가 정했는지 함께 보세요.`, law: d.law });
+      else res['2'].found.push({ article: null, lv: 2, detail: `상위법(「${d.law}」 ${d.label})이 조례로 정하라고 합니다: “${clip(line)}” — 규칙이 아니라 조례로 정해야 합니다.`, law: d.law });
+    }
+    if (related.length && res['2'].found.some((x) => x.lv !== 3)) set('2', 'N');
+    else if (related.length) set('2', null, '법령이 조례에 맡긴 문장이 있지만 이 규칙의 일이 아닐 수 있어 참고로 두었습니다 — 담당자가 확인하세요.');
     else set('2', null, '인용한 상위법 조에 조례 위임이 있지만 이 규칙의 제명과 다른 일로 보입니다 — 담당자가 확인하세요.');
   } else set('2', 'Y', '상위법이 조례로 정하라고 한 사항을 조례(안)로 정합니다.');
 
@@ -127,10 +234,24 @@ export function selfCheck(draft, refs) {
       // 이 조가 그 위임 조항을 인용했거나, 넘긴 사항 낱말이 위임 문장과 절반 이상 겹치면 위임받은 사항을 다시 넘긴 것
       const hit = deleg.find((d) => citedIn(a.text, d.law, abbrs).has(d.label)
         || d.delegation.some((x) => { const w = matterWords(x); return w.length && mine.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length); }));
-      if (hit) res['3'].found.push({ article: joName(a), detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})이 조례로 정하라고 한 사항을 기준 없이 규칙으로 넘긴 것으로 보입니다. 기준·절차의 골자는 조례에 쓰고 세부만 규칙에 맡기세요.`, law: hit.law });
+      if (!hit) {
+        // 항을 끊지 않고 조 전체를 한 문장으로 읽으면 짝지어지던 것 — 다른 항의 낱말 때문에 짝지은 것일 수 있다(전수 점검 12번). 지우지 않고 참고로 남긴다
+        if (!existing) continue;
+        const blob = legacySentencesOf(a.text).find((x) => x.includes(s.slice(0, 30))) ?? '';
+        const w0 = matterWords(blob);
+        const old = blob && blob !== s ? deleg.find((d) => d.delegation.some((x) => { const w = matterWords(x); return w.length && w0.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length); })) : null;
+        if (!old) continue;
+        const soft0 = softRedelegation(s, a);
+        res['3'].found.push({ article: joName(a), lv: 3, why: soft0?.why ?? '짝지은 위임 조항과 같은 일인지 분명하지 않음', detail: `“${clip(s)}” — 상위법(「${old.law}」 ${old.label})이 조례에 맡긴 일과 같은 일인지 분명하지 않습니다. ${soft0?.how ?? '같은 일이 아니면 그대로 두어도 됩니다. 같은 일이면 기준·절차의 골자가 조례에 있는지 보세요.'}`, law: old.law });
+        continue;
+      }
+      const soft = existing ? softRedelegation(s, a) : null;
+      if (soft) res['3'].found.push({ article: joName(a), lv: 3, why: soft.why, detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})이 조례에 맡긴 일과 이어진 조에서 규칙으로 넘긴 문장입니다. ${soft.how}`, law: hit.law });
+      else res['3'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})이 조례로 정하라고 한 사항을 기준 없이 규칙으로 넘긴 것으로 보입니다. 기준·절차의 골자는 조례에 쓰고 세부만 규칙에 맡기세요.`, law: hit.law });
     }
   }
-  set('3', res['3'].found.length ? 'Y' : deleg.length ? 'N' : null, deleg.length ? '' : noDeleg);
+  if (res['3'].found.length && res['3'].found.every((x) => x.lv === 3)) set('3', null, '규칙에 넘긴 문장이 있지만 골자가 조례에 있거나 내부 사무로 보여 참고로 두었습니다 — 담당자가 확인하세요.');
+  else set('3', res['3'].found.length ? 'Y' : deleg.length ? 'N' : null, deleg.length ? '' : noDeleg);
 
   // 4. 단순 재기재 — 지역 이름·단체장 명칭을 같은 표시로 바꾸고 상위법 문장과 그대로 같은 문장(후보만)
   // 단체장 명칭은 조사까지 한 표시로 — 법 “시ㆍ도지사는” ↔ 조례 “시장은”
@@ -142,7 +263,14 @@ export function selfCheck(draft, refs) {
       const c = norm(s);
       if (c.length < 30) continue;
       const hit = lawNorm.find((x) => x.t.includes(c));
-      if (hit) { res['4'].found.push({ article: joName(a), detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장입니다. 상위법을 옮겨 적기만 했으면 “「${hit.law}」 ${hit.label}에 따른 …”으로 인용하거나 빼세요.`, law: hit.law }); break; }
+      if (!hit) continue;
+      // 어느 법령에나 있는 문장(“다만, 다음 각 호의 어느 하나에 해당하는 경우에는 그러하지 아니하다”), 법이 “다음 각 호 … 중 조례로 정하는”이라고 한 목록에서 골라 적은 것은 참고(전수 점검 2·89번)
+      const common = /^(?:다만,?|이경우)?(?:다음각호|제\d+항각호)의?(?:어느하나에해당하는경우(?:에는|는)?(?:그러하지아니하다|예외로한다|제외한다)|사항을포함하여야한다|와같다|과같다)\.?$/.test(compact(s).replace(/^[①-⑳➀-➉]/, ''));
+      const picked = TRUE_DELEG.test(hit.text) && /각\s*(?:호|목)/.test(hit.text) && /^(?:[①-⑳➀-➉]|\d+\.|[가-하]\.)/.test(s.trim());
+      if (existing && common) res['4'].found.push({ article: joName(a), lv: 3, why: '어느 법령에나 있는 흔한 문장', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장이지만 어느 법령에나 있는 흔한 문장입니다. 옮겨 적은 것이 아닐 수 있어 그대로 두어도 됩니다.`, law: hit.law });
+      else if (existing && picked) res['4'].found.push({ article: joName(a), lv: 3, why: '법령이 고르라고 한 목록', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장입니다. 그 조는 “다음 각 호 가운데 조례로 정하는” 것을 고르게 했으므로, 조례가 그 목록에서 골라 적은 것이면 위임받은 일입니다.`, law: hit.law });
+      else res['4'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장입니다. 상위법을 옮겨 적기만 했으면 “「${hit.law}」 ${hit.label}에 따른 …”으로 인용하거나 빼세요.`, law: hit.law });
+      break;
     }
   }
   set('4', null, res['4'].found.length ? '상위법과 같은 문장이 있습니다 — 읽기 편하게 둔 것인지, 옮겨 적기만 한 것인지 담당자가 판단하세요.' : '상위법과 글자 그대로 같은 문장은 찾지 못했습니다 — 뜻만 같게 옮긴 문장은 담당자가 확인하세요.');
@@ -175,10 +303,22 @@ export function selfCheck(draft, refs) {
       const viaCite = citedIn(s, m.law, abbrs).has(m.label) && new RegExp(m.may).test(c) && !SUB_BODY.test(s);
       const viaPurpose = !viaCite && m.keys.some((k) => c.includes(k)) && MAY_COMMITTEE.test(c) && !SUB_BODY.test(s);
       if (!viaCite && !viaPurpose && !new RegExp(`${esc(core)}(?:\\(이하[^)]*\\))?(?:를|을)[^.]{0,40}?${m.may.replace(/\\s\*/g, '')}`).test(c)) continue;
-      res['6'].found.push({ article: joName(a), detail: `“${clip(s)}” — 상위법(「${m.law}」 ${m.label})은 “${m.name}”${eulReul(m.name)} 두거나 세우라고 못 박았는데(강행규정) 조례는 “할 수 있다”(임의규정)로 썼습니다.`, law: m.law });
+      res['6'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${m.law}」 ${m.label})은 “${m.name}”${eulReul(m.name)} 두거나 세우라고 못 박았는데(강행규정) 조례는 “할 수 있다”(임의규정)로 썼습니다.`, law: m.law });
     }
   }
-  set('6', res['6'].found.length ? 'Y' : mandated.size ? 'N' : null, mandated.size ? '' : '상위법에서 지자체에 “둔다·설치하여야 한다·수립하여야 한다”고 못 박은 위원회·센터·계획을 찾지 못했습니다 — 그 밖의 의무(“지원하여야 한다” 등)는 담당자가 확인하세요.');
+  // 항을 끊지 않고 조 전체를 한 문장으로 읽으면 잡히던 것 — 같은 조의 다른 항에 있는 “할 수 있다”일 수 있다(전수 점검 61번). 지우지 않고 참고로 남긴다
+  if (existing) for (const a of articles) {
+    if (res['6'].found.some((x) => x.article === joName(a))) continue;
+    for (const s of legacySentencesOf(a.text)) {
+      const c = compact(s);
+      const m = [...mandated.values()].find((x) => citedIn(s, x.law, abbrs).has(x.label) && new RegExp(x.may).test(c) && !SUB_BODY.test(s));
+      if (!m) continue;
+      res['6'].found.push({ article: joName(a), lv: 3, why: '같은 조의 다른 항에 있는 “할 수 있다”', detail: `“${clip(s)}” — 상위법(「${m.law}」 ${m.label})은 “${m.name}”${eulReul(m.name)} 두라고 했고, 이 조의 다른 항에 “할 수 있다”가 있습니다. “${m.name}”${eulReul(m.name)} 두는 문장이 의무형이면 그대로 두어도 됩니다.`, law: m.law });
+      break;
+    }
+  }
+  if (res['6'].found.length && res['6'].found.every((x) => x.lv === 3)) set('6', null, '같은 조의 다른 항에 “할 수 있다”가 있어 참고로 두었습니다 — 담당자가 확인하세요.');
+  else set('6', res['6'].found.length ? 'Y' : mandated.size ? 'N' : null, mandated.size ? '' : '상위법에서 지자체에 “둔다·설치하여야 한다·수립하여야 한다”고 못 박은 위원회·센터·계획을 찾지 못했습니다 — 그 밖의 의무(“지원하여야 한다” 등)는 담당자가 확인하세요.');
 
   // 7. 위원회 — 법령이 정한 위원회 이름 (둔다·둘 수 있다 모두)
   const lawCommittees = new Map(); // 핵심 이름 → { name, law, label }
@@ -217,7 +357,7 @@ export function selfCheck(draft, refs) {
     if (sub && mergeSameKind && sub.endsWith(lawCore.replace(/^.*?(?=[가-힣]{2}(?:심의)?(?:위원회|협의회|협의체)$)/, ''))) continue;
     if (sub && allowedCores.some((k) => k !== lawCore && (k === sub || k.endsWith(sub) || sub.endsWith(k)))) continue;
     if (allows) res['7-1'].note = '상위법에 다른 위원회가 기능을 대신할 수 있다는 규정이 있습니다 — 그 요건(구성 요건 등)을 갖췄는지 확인하세요.';
-    else res['7-1'].found.push({ article: joName(a), detail: `“${clip(s)}” — 상위법(「${law[1].law}」 ${law[1].label})이 정한 “${law[1].name}”${eulReul(law[1].name)} 다른 위원회가 대신하게 했는데, 상위법에 대행 근거가 없습니다.`, law: law[1].law });
+    else res['7-1'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${law[1].law}」 ${law[1].label})이 정한 “${law[1].name}”${eulReul(law[1].name)} 다른 위원회가 대신하게 했는데, 상위법에 대행 근거가 없습니다.`, law: law[1].law });
   }
   set('7-1', res['7-1'].found.length ? 'Y' : lawCommittees.size ? 'N' : null, res['7-1'].note || (lawCommittees.size ? '' : '상위법이 지자체에 두라고 정한 위원회를 찾지 못했습니다 — 위원회가 없으면 해당 없음.'));
   // 7-2. 다른 이름 — 상위법 조를 인용한 조(또는 그 위원회 낱말이 든 조)가 다른 이름의 위원회를 둠
@@ -232,7 +372,7 @@ export function selfCheck(draft, refs) {
       const sent = compact(sentencesOf(a.text).find((x) => x.includes(hit[1].trim())) ?? '');
       const law = [...lawCommittees.values()].find((l) => citedIn(a.text, l.law, abbrs).has(l.label))
         ?? [...lawCommittees.values()].find((l) => l.keys.some((k) => sent.includes(k)));
-      if (law) res['7-2'].found.push({ article: joName(a), detail: `“${hit[1].trim()}” — 상위법(「${law.law}」 ${law.label})은 “${law.name}”입니다. 법령이 정한 이름으로 쓰세요.`, law: law.law });
+      if (law) res['7-2'].found.push({ article: joName(a), lv: 2, detail: `“${hit[1].trim()}” — 상위법(「${law.law}」 ${law.label})은 “${law.name}”입니다. 법령이 정한 이름으로 쓰세요.`, law: law.law });
     }
   }
   set('7-2', res['7-2'].found.length ? 'Y' : lawCommittees.size ? 'N' : null, lawCommittees.size ? '' : '상위법이 지자체에 두라고 정한 위원회를 찾지 못했습니다 — 위원회가 없으면 해당 없음.');

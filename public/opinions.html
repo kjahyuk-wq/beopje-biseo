@@ -30,7 +30,7 @@ h1::before{content:"";flex:none;width:9px;height:9px;border-radius:2px;backgroun
 .tile span{font-size:12.5px;color:var(--fg-head)}
 .tile b{font-size:17px;font-variant-numeric:tabular-nums}
 .tile b small{font-size:12px;font-weight:400;margin-left:2px}
-.red{color:var(--red)}.orange{color:var(--orange)}.blue{color:var(--blue)}.green{color:var(--ok)}
+.red{color:var(--red)}.orange{color:var(--orange)}.blue{color:var(--blue)}.green{color:var(--ok)}.gray{color:var(--sub)}
 .sec{margin:12px 0 0;padding:5px 10px;background:var(--head);border:1px solid var(--line);font-size:14px;font-weight:700;color:var(--navy);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sec .sub{font-weight:400}
 .note{margin:0;padding:6px 10px;border:1px solid var(--line);border-top:0;background:var(--stripe);color:var(--fg-head);font-size:12.5px}
@@ -123,7 +123,7 @@ a.btn{text-decoration:none}
 <section id="tab-a">
   <p class="eyebrow" id="aEye"></p>
   <h1>건강검진 항목에 의견 보내기</h1>
-  <p class="lead">우리 기관 사정과 맞지 않거나 잘못 읽은 것 같은 항목에 의견을 보내세요. 로그인은 필요 없습니다. 항목은 건강검진 보고서에서 줄을 눌러 <b>의견 보내기</b>로 고릅니다.</p>
+  <p class="lead">잘못 읽었거나 우리 기관에 맞지 않는 항목에 의견을 보내세요. 건강검진 보고서의 항목 아래 <b>의견 보내기</b>를 누릅니다(로그인 필요 없음).</p>
   <div class="tiles" id="aTiles"></div>
   <div class="split">
     <div>
@@ -134,13 +134,13 @@ a.btn{text-decoration:none}
       </table></div>
       <p class="empty" id="aOpenEmpty" hidden>아직 의견이 달린 항목이 없습니다.</p>
 
-      <div class="sec">검토 완료(해당 없음) <span class="sub" id="aDoneN"></span></div>
-      <p class="note">총괄이 의견을 받아들인 항목입니다. 지우지 않고 사유와 함께 계속 보여 줍니다. 근거 법령이 개정되면 다시 검진 목록 위쪽으로 올라갑니다.</p>
+      <div class="sec">검토 끝낸 것(해당 없음) <span class="sub" id="aDoneN"></span></div>
+      <p class="note" title="지우지 않고 사유와 함께 계속 보여 줍니다.">총괄이 받아들인 항목입니다. 근거 법령이 개정되면 검진 목록으로 다시 올라갑니다.</p>
       <div class="tblwrap"><table>
         <thead><tr><th>번호</th><th>항목</th><th>문제 종류</th><th>해제 사유</th><th>해제한 날</th></tr></thead>
         <tbody class="pick" id="aDone"></tbody>
       </table></div>
-      <p class="empty" id="aDoneEmpty" hidden>검토 완료(해당 없음)로 옮긴 항목이 없습니다.</p>
+      <p class="empty" id="aDoneEmpty" hidden>검토 끝낸 것으로 옮긴 항목이 없습니다.</p>
     </div>
     <aside class="dp" aria-live="polite">
       <div class="dp-head" id="aHead">상세</div>
@@ -169,13 +169,13 @@ a.btn{text-decoration:none}
   <div class="sec">검토 대기 <span class="sub" id="bWaitN"></span></div>
   <div id="bWait"></div>
 
-  <div class="sec">검토 완료(해당 없음) <span class="sub" id="bDoneN"></span></div>
+  <div class="sec">검토 끝낸 것(해당 없음) <span class="sub" id="bDoneN"></span></div>
   <p class="note">잘못 해제했으면 사유를 적고 되돌릴 수 있습니다. 되돌린 사실도 기록에 남습니다.</p>
   <div class="tblwrap"><table>
     <thead><tr><th>번호</th><th>항목</th><th>해제 사유</th><th>해제한 날</th><th>누가</th><th>되돌리기</th></tr></thead>
     <tbody id="bDone"></tbody>
   </table></div>
-  <p class="empty" id="bDoneEmpty" hidden>검토 완료(해당 없음)로 옮긴 항목이 없습니다.</p>
+  <p class="empty" id="bDoneEmpty" hidden>검토 끝낸 것으로 옮긴 항목이 없습니다.</p>
 </section>
 
 <!-- 기록 -->
@@ -194,7 +194,11 @@ a.btn{text-decoration:none}
     <tbody id="cRows"></tbody>
   </table></div>
   <p class="empty" id="cEmpty" hidden>기록이 없습니다.</p>
-  <p class="sub" style="margin:6px 0 0">주민등록번호·전화번호·전자우편처럼 보이는 글자는 저장하기 전에 가립니다. 의견의 ‘누가’ 칸에는 부서명만 남고, 부서를 적지 않으면 익명으로 남습니다. 접속 주소는 저장하지 않습니다.</p>
+  <ul class="sub" style="margin:6px 0 0">
+    <li>주민등록번호·전화번호·전자우편은 가려서 저장</li>
+    <li>‘누가’는 부서명만(비우면 익명)</li>
+    <li>접속 주소는 저장 안 함</li>
+  </ul>
 </section>
 </main>
 <script src="/opinions.js" type="module"></script>

@@ -51,7 +51,7 @@ export function procedureSection(procedure, { council = null, submitCheck = null
   const src = procedure.sources?.length ? `<p class="sub">${h(procedure.org)} 자치법규에서 찾아 읽은 근거: ${procedure.sources.map((s) => `<a href="${h(s.link)}" target="_blank" rel="noopener">${h(s.name)}</a>`).join(' · ')}${procedure.missing?.length ? ` — <b>찾지 못함: ${procedure.missing.map(h).join(', ')}</b> (해당 단계는 법률 근거만 적었으니 기관 규정을 확인하세요)` : ''}</p>` : '';
   const org = procedure.orgSource ? `<p class="sub"><b>${h(procedure.org)}의 실제 일정에 맞췄습니다</b> — 단계와 마감일은 ${h(procedure.orgSource)}를 따랐습니다. ${h(procedure.orgNote ?? '')}</p>` : '';
   // “규칙으로”·“조례로” — 받침에 맞는 조사(24차 L18)
-  return `${check}<p class="sub">이 안이 ${h(procedure.org)} ${h(procedure.kind)}${euroRo(procedure.kind)} 확정되기까지 거쳐야 할 단계를 순서대로 적었습니다. 번호 순서대로 진행하고, 단계마다 붙은 표시(필수·해당 여부 확인 등)와 근거를 보세요. 서식과 부서별 세부 기한은 법제 담당 부서 안내를 따릅니다.</p>
+  return `${check}<p class="sub" title="이 안이 ${h(procedure.org)} ${h(procedure.kind)}${euroRo(procedure.kind)} 확정되기까지 거쳐야 할 단계입니다. 단계마다 붙은 표시(필수·해당 여부 확인 등)와 근거를 보세요.">번호 순서대로 진행하세요. 서식·세부 기한은 법제 담당 부서 안내를 따릅니다.</p>
 ${tags.length ? `<div class="sub"><b>이 안에서 눈에 띈 점</b> (단계를 고를 때 쓴 것)<ul class="sitems">${tags.map((t) => `<li>${t}</li>`).join('')}</ul></div>` : ''}${org}${src}<ol class="steps">${items}</ol>${scheduleTable(procedure.schedule, procedure.orgSource)}`;
 }
 
@@ -59,7 +59,7 @@ ${tags.length ? `<div class="sub"><b>이 안에서 눈에 띈 점</b> (단계를
 function councilSection(procedure, council) {
   const items = stepItems(councilSteps(procedure, council));
   if (council.rule) return `<p class="sub"><b>${h(council.ruleNote ?? '의회규칙 — 의회사무처 확인')}</b> — 조례안 예고(지방자치법 제77조)·단체장 공포(같은 법 제32조) 단계로 만들지 않았습니다.</p><ol class="steps">${items}</ol>`;
-  return `<p class="sub"><b>${h(council.note)}</b> — 단체장 명의 입법예고·조례규칙심의회·단체장 제출 단계로 만들지 않았습니다. 아래는 의회 쪽 절차의 큰 줄기이며, 세부는 ${h(council.name)} 회의규칙과 ${h(council.office)} 안내를 따릅니다.</p><ol class="steps">${items}</ol>`;
+  return `<p class="sub" title="단체장 명의 입법예고·조례규칙심의회·단체장 제출 단계는 넣지 않았습니다."><b>${h(council.note)}</b> — 아래는 의회 쪽 절차의 큰 줄기입니다. 세부는 ${h(council.name)} 회의규칙과 ${h(council.office)} 안내를 따릅니다.</p><ol class="steps">${items}</ol>`;
 }
 const stepItems = (steps) => steps.map((s) => `<li class="${s.need}"><span class="t">${h(s.title)}</span><p class="why">${h(s.why)}</p>${s.basis.length ? `<div class="basis">근거: ${s.basis.map(h).join(' · ')}</div>` : ''}</li>`).join('');
 
@@ -76,5 +76,5 @@ export function noticeSection(notice, file) {
   if (!notice) return '';
   const body = notice.blocks.map((b) => (b.style === 'blank' ? '<p class="blank"></p>' : `<p class="${b.style}">${h(b.text.trim())}</p>`)).join('');
   return `<div class="notice"><div class="no">${h(notice.numberLine)}</div><h3>${h(notice.title)}</h3>${body}</div>
-${notice.council ? `<p class="sub"><b>${h(notice.council.ruleNote ?? notice.council.note)}</b> — 예고 명의를 ${h(notice.council.name)} 의장으로, 의견 제출처를 ${h(notice.council.office)}로 적었습니다.${notice.council.rule ? ' 의회규칙은 조례안 예고(지방자치법 제77조) 대상이 아니라 예고 여부·근거를 의회사무처에 확인하세요.' : ''}</p>` : ''}${notice.submitCheck ? `<p class="sub"><b>${h(notice.submitCheck)}</b> — 예고문은 단체장 명의로 두었습니다. 의원 발의로 낼지 의회사무처와 확인하세요.</p>` : ''}<p class="sub">${notice.deadline ? `공고일 ${h(notice.start)} 기준 의견제출 마감 ${h(notice.deadline)} (예고기간 ${notice.days}일, 토·일·공휴일이면 다음 날${notice.deadlineUnsure ? ' — 이 해의 설·추석 등 음력 공휴일 표가 없으니 마감일이 공휴일인지 확인하세요' : ' — 임시공휴일은 따로 확인'}).` : notice.council ? `예고기간은 ${h(notice.council.name)} 회의규칙으로 정한 기간(5일 이상)이라 마감일을 계산하지 않았습니다(빈칸).` : '공고일을 정하지 않아 날짜는 빈칸입니다 — 예고기간은 20일 이상.'} 공고 번호·제출처는 확인해 채우세요.${notice.regulationAttach ? ' 붙임의 규제영향분석서는 규제 신설·강화에 해당할 때만 붙입니다 — 해당하지 않으면 그 줄을 지우세요.' : ''}${file ? ` 한글 파일 <code>${h(String(file).split(/[\\/]/).pop())}</code>` : ''}</p>`;
+${notice.council ? `<p class="sub"><b>${h(notice.council.ruleNote ?? notice.council.note)}</b> — 예고 명의를 ${h(notice.council.name)} 의장으로, 의견 제출처를 ${h(notice.council.office)}로 적었습니다.${notice.council.rule ? ' 의회규칙은 조례안 예고(지방자치법 제77조) 대상이 아니라 예고 여부·근거를 의회사무처에 확인하세요.' : ''}</p>` : ''}${notice.submitCheck ? `<p class="sub"><b>${h(notice.submitCheck)}</b> — 예고문은 단체장 명의로 두었습니다. 의원 발의로 낼지 의회사무처와 확인하세요.</p>` : ''}<ul class="sitems sub"><li>${notice.deadline ? `의견제출 마감 <b>${h(notice.deadline)}</b> <span title="공고일 ${h(notice.start)} 기준, 토·일·공휴일이면 다음 날">(예고기간 ${notice.days}일)</span>${notice.deadlineUnsure ? ' — 이 해는 음력 공휴일 표가 없으니 마감일이 공휴일인지 확인하세요' : ' — 임시공휴일은 따로 확인'}` : notice.council ? `예고기간은 ${h(notice.council.name)} 회의규칙으로 정한 기간(5일 이상)이라 마감일을 계산하지 않았습니다(빈칸).` : '공고일을 정하지 않아 날짜는 빈칸입니다 — 예고기간은 20일 이상.'}</li><li>공고 번호·제출처는 확인해 채우세요.</li>${notice.regulationAttach ? '<li title="규제 신설·강화에 해당할 때만 붙입니다">붙임 규제영향분석서: 규제 신설·강화가 아니면 그 줄을 지우세요.</li>' : ''}${file ? `<li>한글 파일 <code>${h(String(file).split(/[\\/]/).pop())}</code></li>` : ''}</ul>`;
 }

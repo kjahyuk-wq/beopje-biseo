@@ -3,6 +3,8 @@
 process.env.LAW_OFFLINE = '1';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
+import { issueItemId } from '../src/opinions.js';
 
 const { parseList, parseBody, listOrgDirectives, getDirective, elisEnabled, elisSnapshotDay } = await import('../src/law/elis.js');
 const { citedLaws } = await import('../src/impact/citations.js');
@@ -75,14 +77,17 @@ test('보고서: 훈령·예규 칸은 따로 접혀 나오고, 그 카드는 �
     directives: { source: 'ELIS', count: 151, kinds: { 훈령: 130, 예규: 21 }, errors: [], lookupErrors: [], issues: [issue], summary: { high: 1, medium: 0, hit: 1 } },
   };
   const html = renderCheckupReport(r);
-  assert.match(html, /id="t-directive"/);
+  // 훈령·예규는 같은 기준으로 세 칸에 섞는다 — 이름 앞에 종류(훈령) 표시, 머리 숫자에도 들어간다
+  const [it] = reportItems(html);
+  assert.equal(it.b, 1); assert.equal(it.kind, '훈령'); assert.equal(it.attrs.src, 'dir'); assert.equal(it.attrs.depts, '총무과');
+  assert.deepEqual(reportCounts(html), { 1: 1, 2: 0, 3: 0 });
   assert.match(html, /훈령 130건·예규 21건/);
-  // 건너뛰기 칩 숫자는 부서·찾기로 거르면 보이는 훈령·예규 카드로 다시 센다(data-dirsum)
-  assert.match(html, /href="#t-directive">훈령·예규 <em data-dirsum="1">1<\/em>/);
-  assert.match(html, /dirSum\.textContent = on \? cards\.filter\(\(c\) => !c\.hidden && c\.dataset\.dir\)/);
-  const sec = html.slice(html.indexOf('id="t-directive"'));
-  assert.match(sec, / data-dk="high t-renamed"/);
-  assert.doesNotMatch(sec.slice(0, sec.indexOf('</section>')), / data-k=| data-o=/);
-  // ELIS를 못 읽었으면 칸 제목에 “읽지 못함”
-  assert.match(renderCheckupReport({ ...r, directives: { source: 'ELIS', error: '접속 실패' } }), /훈령·예규 <span class="sub">읽지 못함/);
+  assert.match(html, /훈령·예규 151건도 같은 기준으로 보아 손볼 곳 <span id="dirN">1<\/span>건을 세 칸에 함께 넣었습니다/);
+  assert.match(it.more, /훈령·예규는 입법예고 대상이 아니라 소관 부서가 직접 고칩니다\. 정비안에는 넣지 않았습니다/);
+  // 의견 열쇠는 조례·규칙과 겹치지 않는다(dir)
+  assert.equal(it.attrs.op, issueItemId('renamed', ord, '옛 법', ['제1조']));
+  // ELIS를 못 읽었으면 그 사실을 밝힌다
+  const bad = renderCheckupReport({ ...r, directives: { source: 'ELIS', error: '접속 실패' } });
+  assert.match(bad, /훈령·예규는 이번에 읽지 못했습니다/);
+  assert.match(bad, /읽으려 했으나 읽지 못했습니다/);
 });

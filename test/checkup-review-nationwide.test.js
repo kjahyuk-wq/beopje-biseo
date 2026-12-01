@@ -1,6 +1,7 @@
 // 전국 243곳 저장본 결과를 훑어 찾은 인용 검진 오탐·표현 (2026. 10. 24.) — “제N조의M호” 표기, 항 없는 조의 “제1항”, 폐지 법령의 대체 법령
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
 import { citedLaws } from '../src/impact/citations.js';
 import { checkLoc, successorFor, loadSuccessors, ISSUE } from '../src/checkup/index.js';
 import { fixFor, KIND_LABEL } from '../src/checkup/fix.js';
@@ -78,13 +79,19 @@ test('보고서: 폐지 법령은 “폐지된 법령 → 「대체」”와 확
   const r = { home: { org: '시험군', level: 'sigungu' }, date: '2026-10-24', ordinances: 1, citations: 3, laws: 3, issues, gaps: [], covered: [], errors: [], selfRefs: [], terms: [],
     summary: { high: 1, medium: 0, byType: { notFound: 1, soleHang: 1, joHo: 1 }, ordinancesHit: 1, gaps: 0, gapsMust: 0, gapsAsk: 0, gapsOther: 0, gapsRest: 0, fixable: 1 } };
   const html = renderCheckupReport(r);
-  assert.match(html, /폐지된 법령 → 「지방자치분권 및 균형성장에 관한 특별법」\(2023년\)/);
-  assert.match(html, /2023년에 폐지된 법령입니다 — 지금은 「/);
-  assert.doesNotMatch(html, /혹시 이것\?/); // 대체 법령이 알려지면 닮은 이름 추측은 보이지 않는다
+  const its = reportItems(html);
+  const nf = its.find((x) => x.attrs.tag === 'notFound');
+  assert.match(nf.basis, /폐지된 법령 → 「지방자치분권 및 균형성장에 관한 특별법」\(2023년\)/);
+  assert.match(nf.more, /2023년에 폐지된 법령입니다\. 지금은 「/);
+  assert.equal(nf.b, 1); assert.equal(nf.attrs.check, '1'); // 고쳐야 할 것 칸에 두되 확인할 말이 붙는다
+  assert.match(nf.todo, /에서 같은 내용의 조문을 찾아 인용을 고치세요/);
+  assert.doesNotMatch(html, /닮은 이름/); // 대체 법령이 알려지면 닮은 이름 추측은 보이지 않는다
   assert.match(html, /“제1항”을 빼고 조만 적으면 됨/);
   assert.match(html, /“제2조의4호”는 “제2조제4호”의 잘못된 표기/);
-  assert.match(html, /<span class="tag blue">참고<\/span>항이 하나뿐인 조를/);
-  assert.match(html, /<span class="tag blue">참고<\/span>조·호 표기 오류/);
+  // soleHang·joHo는 ‘참고’ 칸으로 — 고쳐야 할 것·확인해 볼 것 숫자에 들어가지 않는다
+  assert.equal(its.find((x) => x.attrs.tag === 'soleHang').b, 3);
+  assert.equal(its.find((x) => x.attrs.tag === 'joHo').b, 3);
+  assert.deepEqual(reportCounts(html), { 1: 1, 2: 0, 3: 2 });
 });
 
 test('건강검진: 자치법규를 절반 넘게 못 읽으면(키 없는 PC에서 대전 아닌 기관) 결과를 내지 않고 멈춘다 — “고쳐야 할 곳 0”으로 끝나지 않게', async () => {

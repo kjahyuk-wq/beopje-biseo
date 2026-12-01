@@ -46,6 +46,6 @@ main>p.sub:last-of-type{margin-top:12px}
 <p class="sub">${h(result.home)} 기준 · ${h(dotDate(result.today))}${source ? ` · ${h(source)}` : ''} · ${lawSnapshot ? `법제처 저장본(${h(dotDate(lawSnapshot))}) 자치법규로 판정` : '법제처 자치법규 조회로 판정'} (AI 사용 안 함)</p>
 <div class="stats"><span><b>${items.length}</b>건</span><span><b style="color:var(--high)">${count('제정 필요')}</b> 제정 필요(필수)</span><span><b style="color:var(--mid)">${count('제정 검토') + count('관련 조례')}</b> 제정·개정 검토</span><span><b style="color:var(--low)">${count('반영') + count('해당 조례 없음')}</b> 확인</span><span><b>${count('해당 없음')}</b> 해당 없음</span>${failed ? `<span><b style="color:var(--high)">${failed}</b> 법제처 조회 실패 — 판정 확인 필요</span>` : ''}</div>
 ${cards}
-<p class="sub">판정은 제명·인용 조문으로 찾은 결과입니다. 다른 이름의 조례에 이미 반영돼 있을 수 있으니 담당 부서가 확인하세요. 제명은 제안일 뿐입니다.</p>
+<p class="sub" title="판정은 제명·인용 조문으로 찾은 결과입니다. 제명은 제안일 뿐입니다.">다른 이름의 조례에 이미 있을 수 있으니 담당 부서가 확인하세요.</p>
 </main>${PRINT_OPEN}</body></html>`;
 }

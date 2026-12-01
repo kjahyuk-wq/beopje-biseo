@@ -5,6 +5,7 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems } from './_report.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
@@ -156,29 +157,31 @@ test('보고서: 지난 검진에 없던 줄에 ‘새로’ 표시, ‘새로 �
   assert.equal(marks.ids.size, 3); assert.deepEqual([...marks.gaps], ['새 법|제7조']); assert.equal(marks.count, 4);
   assert.equal(marks.ids.get(placeKey(today.issues[1])), changeId({ type: 'renamed', ord: '대전광역시 노인복지 조례', law: '저출산ㆍ고령사회기본법', art: '제1조' }));
   const html = renderCheckupReport(today, { fresh: marks });
-  const card = (name) => html.match(new RegExp(`<article class="card[^>]*>\\s*<header><span class="hd">[^\\n]*${name}`))?.[0] ?? '';
-  // 새로 생긴 줄: data-new(새로 생긴 조의 수)·data-ids(알림판에서 그 줄을 여는 이름표)·‘새로’ 꼬리표
-  assert.match(card('대전광역시 노인복지 조례'), /data-new="1" data-ids="n[0-9a-f]{10}"/);
-  assert.match(card('대전광역시 노인복지 조례'), /<em class="nw">새로<\/em><span class="name">대전광역시 노인복지 조례/);
-  assert.match(card('대전광역시 교통 조례'), /data-new="1"/);
-  // 지난 검진에도 있던 줄(일련번호만 바뀜)은 표시 없음
-  assert.ok(card('대전광역시 기업유치 조례') && !/data-new|class="nw"/.test(card('대전광역시 기업유치 조례')));
-  // 위임 공백
-  assert.match(html, /data-k="gap must" data-new="1">\s*<header><span class="hd">[^\n]*<em class="nw">새로<\/em><span class="name">「새 법」 제7조/);
-  assert.ok(!/<em class="nw">새로<\/em><span class="name">「지방공무원법」/.test(html));
+  const its = reportItems(html);
+  const card = (name) => its.find((x) => x.group === name);
+  // 새로 생긴 항목: data-new(새로 생긴 조의 수)·data-ids(알림판에서 그 항목을 여는 이름표)·‘새로’ 꼬리표
+  assert.equal(card('대전광역시 노인복지 조례').attrs.new, '1');
+  assert.match(card('대전광역시 노인복지 조례').attrs.ids, /^n[0-9a-f]{10}$/);
+  assert.ok(card('대전광역시 노인복지 조례').isNew);
+  assert.equal(card('대전광역시 교통 조례').attrs.new, '1');
+  // 지난 검진에도 있던 항목(일련번호만 바뀜)은 표시 없음
+  assert.ok(card('대전광역시 기업유치 조례') && !card('대전광역시 기업유치 조례').isNew && !('new' in card('대전광역시 기업유치 조례').attrs));
+  // 위임 공백 — 의무는 ‘고쳐야 할 것’ 칸에, ‘새로’ 표시와 함께
+  const gapNew = its.find((x) => x.group === '「새 법」 제7조');
+  assert.ok(gapNew.isNew && gapNew.attrs.new === '1' && gapNew.b === 1 && gapNew.kind === '조례 없음');
+  assert.ok(!its.find((x) => x.group.startsWith('「지방공무원법」')).isNew);
   // 머리 안내와 거르기 단추
   assert.match(html, /최근 1일\(2026\. 11\. 26\. 검진과 견줌\)<\/b>새로 생긴 곳 <b class="n">4<\/b>곳 —/);
   assert.match(html, /<input type="checkbox" id="newOnly"> 새로 생긴 것만<\/label>/);
   // 거르면 숫자를 다시 센다 — 새로 생긴 조만(data-new), 종이 머리에도 ‘새로 생긴 것만’
   assert.match(html, /\(!fresh \|\| 'new' in it\.dataset\)/);
-  assert.match(html, /const any = !!\(dept \|\| needs \|\| q \|\| fresh\);/);
-  assert.match(html, /fresh \? \+c\.dataset\.new \|\| 1 : \+c\.dataset\.n \|\| 1/);
+  assert.match(html, /var any = !!\(dept \|\| q \|\| fresh\)/);
+  assert.match(html, /fresh \? \+it\.dataset\.new \|\| 1 : \+it\.dataset\.n \|\| 1/);
   assert.match(html, /fresh && '새로 생긴 것만'/);
-  // 알림판에서 넘어온 주소: #new(새로 생긴 것만), #new=이름표(그 줄을 고른 채로), 상세 패널에도 ‘새로’
-  assert.match(html, /location\.hash === '#new'/);
-  assert.match(html, /location\.hash\.match\(\/\^#new=\(\[a-z0-9\]\+\)\$\/\)/);
-  assert.match(html, /'new' in card\.dataset\) nm\.append\(el\('em', 'nw', '새로'\)\)/);
-  // 인쇄: ‘새로’ 꼬리표는 화면 전용 칸(.ghead·.dp·.hints)이 아니라 줄 이름 안에 있어 종이에도 남는다
+  // 알림판에서 넘어온 주소: #new(새로 생긴 것만), #new=이름표(그 항목을 펼쳐 보여 줌)
+  assert.match(html, /hs === '#new'/);
+  assert.match(html, /hs\.match\(\/\^#new=\(\[a-z0-9\]\+\)\$\/\)/);
+  // 인쇄: ‘새로’ 꼬리표는 항목의 조 번호 앞에 있어 종이에도 남는다
   assert.ok(!/@media print\{[^}]*\.nw/.test(html));
   assert.match(html, /\.nw\{[^}]*print-color-adjust:exact/);
 
@@ -186,16 +189,17 @@ test('보고서: 지난 검진에 없던 줄에 ‘새로’ 표시, ‘새로 �
   const two = result('2026-11-27', [issue('renamed', '대전광역시 노인복지 조례', '300', '제1조', '저출산ㆍ고령사회기본법', RENAMED), issue('renamed', '대전광역시 노인복지 조례', '300', '제2조', '저출산ㆍ고령사회기본법', RENAMED), issue('renamed', '대전광역시 노인복지 조례', '300', '제3조', '저출산ㆍ고령사회기본법', RENAMED)]);
   const d2 = freshDir('h6');
   saveHistory(result('2026-11-26', [issue('renamed', '대전광역시 노인복지 조례', '300', '제2조', '저출산ㆍ고령사회기본법', RENAMED)]), { dir: d2 });
-  assert.match(renderCheckupReport(two, { fresh: freshMarks(two, { dir: d2 }) }), /data-n="3" data-lv="high" data-new="2" data-ids="n[0-9a-f]{10} n[0-9a-f]{10}"/);
+  const twoIt = reportItems(renderCheckupReport(two, { fresh: freshMarks(two, { dir: d2 }) }))[0];
+  assert.equal(twoIt.attrs.n, '3'); assert.equal(twoIt.attrs.new, '2'); assert.match(twoIt.attrs.ids, /^n[0-9a-f]{10} n[0-9a-f]{10}$/);
 
   // 견줄 기록이 없으면 표시·단추·안내 줄이 없다(예전 보고서와 같다)
   const plain = renderCheckupReport(today);
-  assert.ok(!/data-new=|<em class="nw">|id="newOnly"|class="new-line"/.test(plain));
+  assert.ok(!/data-new=|<em class="nw">|id="newOnly"|<p class="new-line"/.test(plain));
   // 지난 검진과 같으면 안내 줄만 — 거르기 단추는 없다
   const d3 = freshDir('h7');
   saveHistory({ ...today, date: '2026-11-26', judgedAt: '2026-11-26' }, { dir: d3 });
   const same = renderCheckupReport(today, { fresh: freshMarks(today, { dir: d3 }) });
-  assert.match(same, /class="new-line">.*새로 생긴 곳이 없습니다/);
+  assert.match(same, /<p class="new-line">.*새로 생긴 곳이 없습니다/);
   assert.ok(!/id="newOnly"|data-new=/.test(same));
 });
 

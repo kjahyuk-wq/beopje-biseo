@@ -166,7 +166,8 @@ function renderAiOff() {
   a.disabled = off;
   const n = $('#rvAiOff');
   n.hidden = !off;
-  n.innerHTML = off ? `<b>서버 AI 꺼짐</b>의안 대조, 영향 조례 찾기, 규칙으로 뽑는 의견은 그대로 됩니다. AI 검토의견과 ‘조례마다 고칠지 판단’은 내 키가 있어야 합니다(‘예시로 해 보기’는 저장된 AI 답으로 됩니다).${AI_GO}` : '';
+  n.innerHTML = off ? `<b>서버 AI 꺼짐</b>AI 검토의견과 ‘조례마다 고칠지 판단’은 내 키가 있어야 합니다. 나머지는 그대로 됩니다.${AI_GO}` : '';
+  n.title = off ? '키 없이 되는 것: 의안 대조, 영향 조례 찾기, 규칙으로 뽑는 의견. ‘예시로 해 보기’는 저장된 AI 답으로 됩니다.' : '';
 }
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.ai-key-go, #aiBadge')) return;
@@ -198,9 +199,10 @@ function fillAiForm() {
   $('#aiClear').hidden = !myAi;
   const plain = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   $('#aiWhy').textContent = (status?.replayOnly ? '이 서버는 저장된 AI 답만 쓰는 상태라 내 키를 쓰지 않습니다.'
-    : status?.aiOff ? '이 서버는 서버 AI를 꺼 두었습니다. AI 기능은 자기 키를 연결한 사람만 쓰고, 규칙 기능(건강검진, 자가진단, 위임사항 확인, 초안 검사, 의안 대조)은 키 없이 됩니다.'
+    : status?.aiOff ? '서버 AI가 꺼져 있어 AI 기능은 내 키로만 됩니다. 건강검진 같은 규칙 기능은 키 없이 됩니다.'
       : '서버에 AI가 연결되어 있으면 키 없이도 됩니다. 내 키를 넣으면 그때부터 내 키로 AI를 씁니다.')
     + (plain ? ' 이 주소는 암호화(https)되지 않아 같은 망에서 키가 보일 수 있습니다 — 운영자에게 https 적용을 요청하세요.' : '');
+  $('#aiWhy').title = status?.aiOff && !status?.replayOnly ? '키 없이 되는 규칙 기능: 건강검진, 자가진단, 위임사항 확인, 초안 검사, 의안 대조' : '';
 }
 /** 화면에 적힌 값(키 칸이 비었으면 저장된 키) → { provider, key, model, base } 또는 { error } */
 function aiFormValue() {
@@ -1397,10 +1399,12 @@ async function opinionLine(sum, jobId) {
   const m = o.minus ?? {};
   const cut = (b, n) => { if (b?.firstChild && n > 0) b.firstChild.nodeValue = Math.max(0, (parseInt(b.firstChild.nodeValue, 10) || 0) - n); };
   const stats = sum.querySelectorAll('.tiles-row .stat b');
-  cut(stats[0], m.high ?? 0); cut(stats[1], m.medium ?? 0); cut(stats[2], (m.must ?? 0) + (m.alias ?? 0) + (m.ask ?? 0) + (m.other ?? 0) + (m.rest ?? 0));
+  const m3 = o.minus3;
+  if (sum.querySelector('.tiles-row.b3') && m3) { cut(stats[0], m3[1] ?? 0); cut(stats[1], m3[2] ?? 0); cut(stats[2], m3[3] ?? 0); cut(sum.querySelector('.unsure-n'), m3[4] ?? 0); }
+  else { cut(stats[0], m.high ?? 0); cut(stats[1], m.medium ?? 0); cut(stats[2], (m.must ?? 0) + (m.alias ?? 0) + (m.ask ?? 0) + (m.other ?? 0) + (m.rest ?? 0)); }
   const p = document.createElement('p');
   p.className = 'sub-line op-line'; p.style.fontSize = '13px';
-  p.innerHTML = `의견·해제: ${o.done ? `검토 완료(해당 없음) <b>${Number(o.done)}</b>곳은 위 숫자에서 뺐습니다 <small>(보고서 아래 묶음에 사유와 함께 그대로 있음)</small> · ` : ''}${o.pending ? `검토를 기다리는 의견 <b>${Number(o.pending)}</b>건 · ` : ''}<a href="/opinions.html?org=${encodeURIComponent(o.org ?? '')}#review" target="_blank" rel="noopener">의견 검토·기록 열기</a>`;
+  p.innerHTML = `의견·해제: ${o.done ? `검토 끝낸 것 <b>${Number(o.done)}</b>건은 위 숫자에서 뺐습니다 <small>(보고서 맨 아래 ‘검토 끝낸 것’에 사유와 함께 그대로 있음)</small> · ` : ''}${o.pending ? `검토를 기다리는 의견 <b>${Number(o.pending)}</b>건 · ` : ''}<a href="/opinions.html?org=${encodeURIComponent(o.org ?? '')}#review" target="_blank" rel="noopener">의견 검토·기록 열기</a>`;
   const next = sum.querySelector('.next');
   if (next) sum.insertBefore(p, next); else sum.append(p);
 }
@@ -1455,15 +1459,23 @@ function finish(j, title) {
     const c = r.checkup ?? {};
     // 숫자 칸 셋 + 다음 할 일 단추 (자세한 건 아래 보고서)
     sum.className = 'result-summary hero';
-    sum.innerHTML = `${heroTiles([
+    // 보고서 맨 위 세 칸과 같은 이름·같은 수(조례·규칙 인용 오류에 위임 공백, 용어, 주민 의무·불이익, 조례 안 인용, 훈령·예규를 더한 수). 세 칸 수가 없는 예전 결과는 예전 칸으로
+    const b3 = c.buckets;
+    const ords = (b) => (b3[b].ords ? `조례 ${Number(b3[b].ords).toLocaleString()}개` : '');
+    sum.innerHTML = `${b3 ? heroTiles([
+      { label: '고쳐야 할 것', value: b3[1].n, unit: '건', tone: 'red', note: ords(1) },
+      { label: '확인이 필요한 것', value: b3[2].n, unit: '건', tone: b3[2].n ? 'orange' : '', note: ords(2) },
+      { label: '참고', value: b3[3].n, unit: '건', tone: '', note: ords(3) },
+    ]).replace('class="tiles-row"', 'class="tiles-row b3"') : heroTiles([
       { label: '고쳐야 할 곳', value: c.high, unit: '곳', tone: 'red' },
       { label: '확인할 곳', value: c.medium, unit: '곳', tone: c.medium ? 'orange' : '' },
       // 큰 숫자는 보고서 칩과 같게 조건부를 빼고(의무+확인할 것+참고), 조건부는 따로 적는다
       // 이름표는 짧게, 나눈 숫자는 칸 아래 작은 글씨로 — 카드 높이가 어긋나던 것(24차 D24)
       { label: '위임 공백', value: gapSeen(c), unit: '건', tone: 'blue', note: `의무 ${c.gapsMust ?? 0} · 확인할 것 ${c.gapsAsk ?? 0}${c.gapsOtherName ? `(다른 이름 후보 ${c.gapsOtherName})` : ''} · 참고 ${c.gapsRest ?? 0}${gapOpt(c) ? ` · 나중에 ${gapOpt(c)}건 따로` : ''}` },
     ])}
-      <p class="sub-line">자치법규 ${Number(c.ordinances ?? 0).toLocaleString()}건 살펴봄 <small>(인용 법령·자치법규 ${Number(c.laws ?? 0).toLocaleString()}종)</small> · <span class="chip orange"><i aria-hidden="true">!</i> 주황 = 담당자 판단</span></p>
-      ${c.terms || c.selfRefs || c.directives ? `<p class="sub-line" style="font-size:13px">따로 본 것: ${[c.terms ? `용어·충돌 ${c.terms}곳(바뀐 용어·약칭·조례↔규칙 숫자·위원회 중복·옛 중앙부처 이름)` : '', c.directives ? (c.directives.error ? '훈령·예규 읽지 못함' : `훈령·예규 ${c.directives.count}건 중 손볼 곳 ${c.directives.places}곳`) : '', c.selfRefs ? `조례 안 인용 ${c.selfRefs}곳(참고)` : ''].filter(Boolean).join(' · ')} — 보고서 맨 아래</p>` : ''}
+      <p class="sub-line">자치법규 ${Number(c.ordinances ?? 0).toLocaleString()}건 살펴봄 <small>(인용 법령·자치법규 ${Number(c.laws ?? 0).toLocaleString()}종)</small>${b3 ? ` · 빨간 칸부터 보세요 <small>(조례·규칙 인용 오류만 세면 고칠 곳 ${Number(c.high ?? 0).toLocaleString()}곳, 확인할 곳 ${Number(c.medium ?? 0).toLocaleString()}곳, 위임 공백 ${gapSeen(c)}건)</small>` : ' · <span class="chip orange"><i aria-hidden="true">!</i> 주황 = 담당자 판단</span>'}</p>
+      ${b3 && c.unsure?.n ? `<p class="sub-line" style="font-size:13px">자동 판정이 어려운 것 <b class="unsure-n">${Number(c.unsure.n)}</b>건은 위 숫자에 넣지 않고 따로 셉니다 <small>(자주 틀리는 점검 — 보고서 맨 아래 칸)</small></p>` : ''}
+      ${!b3 && (c.terms || c.selfRefs || c.directives) ? `<p class="sub-line" style="font-size:13px">따로 본 것: ${[c.terms ? `<span title="바뀐 용어, 약칭, 조례↔규칙 숫자, 위원회 중복, 옛 중앙부처 이름">용어·충돌 ${c.terms}곳</span>` : '', c.directives ? (c.directives.error ? '훈령·예규 읽지 못함' : `훈령·예규 ${c.directives.count}건 중 손볼 곳 ${c.directives.places}곳`) : '', c.selfRefs ? `조례 안 인용 ${c.selfRefs}곳(참고)` : ''].filter(Boolean).join(' · ')} — 보고서 맨 아래</p>` : ''}
       ${c.partial || c.truncated ? callout(['법제처 자치법규 자료가 덜 들어왔을 수 있습니다 — 보고서 위쪽 안내를 보세요.'], '자료 안내') : ''}
       ${(c.fixable ?? (c.renamed || c.notFound)) ? `<div class="next"><button class="primary" id="makeFix">정비안 만들기</button><span class="hint">문구만 고치면 되는 ${c.fixable ? `최대 ${c.fixable}곳` : '곳'} → 한글 개정안 <small>바뀐 법령 이름·약칭·오기${c.fixable ? ' · 조문에 글자로 없는 곳은 사람 몫' : ''}</small></span></div>` : ''}`;
     setBusy(pollers.size > 0); // 진행 중인 작업이 있으면 새 단추도 꺼 둔다
@@ -1638,7 +1650,8 @@ async function loadStats() {
   const mains = stats.orgs.map((o) => o.dataMain ?? o.date);
   const mainDay = [...new Set(mains)].sort((a, b) => mains.filter((x) => x === b).length - mains.filter((x) => x === a).length)[0];
   // 핵심만: 몇 곳의 결과인지(자료 날짜는 한 번), 100건당 비교, 이 PC의 저장본 검진은 표에 안 넣음
-  $('#stLead').textContent = `건강검진한 지자체 ${t.orgs}곳의 최근 결과입니다(법제처 자료 ${upDot(mainDay)} 기준${dates[0] !== dates.at(-1) ? `, 일부 ${upDot(dates[0])} ~ ${upDot(dates.at(-1))}` : ''}). 자치법규 수가 달라 100건당으로 비교합니다.${stats.offline ? ` 이 PC에서 저장본으로 한 ${stats.offlineOrgs?.length ? stats.offlineOrgs.join(', ') : `${stats.offline}곳의`} 검진은 자료 날짜가 달라 표에 넣지 않았습니다(작업 기록에서 보세요).` : ''}`;
+  $('#stLead').textContent = `지자체 ${t.orgs}곳 최근 결과 · 법제처 자료 ${upDot(mainDay)} 기준${dates[0] !== dates.at(-1) ? `(일부 ${upDot(dates[0])} ~ ${upDot(dates.at(-1))})` : ''} · 100건당으로 비교${stats.offline ? ` · 저장본으로 한 ${stats.offlineOrgs?.length ? stats.offlineOrgs.join(', ') : `${stats.offline}곳`} 검진은 뺌(작업 기록에 있음)` : ''}`;
+  $('#stLead').title = `자치법규 수가 달라 100건당으로 비교합니다.${stats.offline ? ' 이 PC에서 저장본으로 한 검진은 자료 날짜가 달라 표에 넣지 않았습니다.' : ''}`;
   $('#stTiles').innerHTML = heroTiles([
     { label: '검진한 지자체', value: t.orgs, unit: '곳', tone: 'blue' },
     { label: '살펴본 자치법규', value: t.ordinances.toLocaleString(), unit: '건' },

@@ -20,8 +20,10 @@ async function api(path, body) {
   return { status: r.status, ok: r.ok && !j.error, ...j };
 }
 
-const LV = { high: ['red', '고칠 것'], medium: ['orange', '확인할 것'], low: ['blue', '참고'] };
-const lvWord = (x) => (LV[x.level] ? `<span class="lv ${LV[x.level][0]}">${LV[x.level][1]}</span>` : '<span class="sub">지금 검진에 없음</span>');
+// 등급 낱말은 보고서의 세 칸과 같은 세 가지뿐 — 고쳐야 함 / 확인 필요 / 참고 (칸 번호 b3: src/checkup/bucket.js)
+const LV = { 1: ['red', '고쳐야 함'], 2: ['orange', '확인 필요'], 3: ['gray', '참고'] };
+const lvOf = (x) => x.b3 ?? { high: 1, medium: 2, low: 3 }[x.level];
+const lvWord = (x) => (LV[lvOf(x)] ? `<span class="lv ${LV[lvOf(x)][0]}">${LV[lvOf(x)][1]}</span>` : '<span class="sub">지금 검진에 없음</span>');
 const when = (iso, time = true) => { const d = new Date(iso); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.${time ? ` ${p(d.getHours())}:${p(d.getMinutes())}` : ''}`; };
 const OP_ST = { wait: ['wait', '대기'], approved: ['done', '승인'], rejected: ['', '반려'] };
 
@@ -59,7 +61,7 @@ function renderA() {
   $('#aTiles').innerHTML = `
     <div class="tile"><span>의견이 달린 항목</span><b class="orange">${open.filter((x) => x.waiting).length}<small>곳</small></b></div>
     <div class="tile"><span>검토를 기다리는 의견</span><b class="blue">${wait}<small>건</small></b></div>
-    <div class="tile"><span>검토 완료(해당 없음)</span><b class="green">${done.length}<small>곳</small></b></div>`;
+    <div class="tile"><span>검토 끝낸 것(해당 없음)</span><b class="green">${done.length}<small>건</small></b></div>`;
   $('#aOpenN').textContent = `${open.length}곳`;
   $('#aDoneN').textContent = `${done.length}곳`;
   $('#aOpen').innerHTML = open.map((x, i) => `<tr data-id="${esc(x.id)}" class="${x.id === sel ? 'sel' : ''}" tabindex="0">
@@ -88,14 +90,14 @@ function renderDetail() {
   const x = sel ? itemOf(sel) : null;
   if (!x) {
     $('#aHead').textContent = '상세';
-    $('#aBody').innerHTML = `<p class="sub" style="margin:0">${sel ? '지금 검진 결과에서 이 항목을 찾지 못했습니다. 보고서를 새로 고친 뒤 다시 눌러 주세요.' : '건강검진 보고서에서 줄을 누르고 <b>의견 보내기</b>를 누르면 그 항목이 여기에 열립니다. 왼쪽 목록의 줄을 눌러도 됩니다.'}</p>`;
+    $('#aBody').innerHTML = `<p class="sub" style="margin:0">${sel ? '지금 검진 결과에서 이 항목을 찾지 못했습니다. 보고서를 새로 고친 뒤 다시 눌러 주세요.' : '건강검진 보고서에서 항목 아래 <b>의견 보내기</b>를 누르면 그 항목이 여기에 열립니다. 왼쪽 목록의 줄을 눌러도 됩니다.'}</p>`;
     return;
   }
   const done = x.status === 'released';
   $('#aHead').textContent = x.label;
   $('#aBody').innerHTML = `
     <p class="dp-lab">항목</p><div class="nm">${esc(x.label)}</div>${x.dept ? `<div class="sub">담당 부서 ${esc(x.dept)}</div>` : ''}
-    <p class="dp-lab">상태</p><div>${done ? '<span class="tag done">검토 완료(해당 없음)</span> ' : ''}${lvWord(x)} <b>${esc(x.title)}</b>${x.state ? `<div class="sub">${esc(x.state)}</div>` : ''}</div>
+    <p class="dp-lab">상태</p><div>${done ? '<span class="tag done">검토 끝냄(해당 없음)</span> ' : ''}${lvWord(x)} <b>${esc(x.title)}</b>${x.state ? `<div class="sub">${esc(x.state)}</div>` : ''}</div>
     ${x.back ? `<div class="callout back"><b>${esc(backWord(x.back))}</b> ${esc(x.back.why)} (${esc(when(x.back.at, false))})</div>` : ''}
     ${done ? `<div class="callout ok"><b>해제 사유</b> ${esc(x.released.why)} (${esc(when(x.released.at, false))} ${esc(x.released.who)} 검토)</div>` : ''}
     ${x.lastReject && !done && !x.waiting ? `<div class="callout"><b>반려</b> ${esc(x.lastReject.why)} (${esc(when(x.lastReject.at, false))})</div>` : ''}
@@ -139,7 +141,7 @@ function renderB() {
   $('#bTiles').innerHTML = `
     <div class="tile"><span>검토 대기 항목</span><b class="orange">${wait.length}<small>곳</small></b></div>
     <div class="tile"><span>기다리는 의견</span><b class="blue">${wait.reduce((n, x) => n + x.waiting, 0)}<small>건</small></b></div>
-    <div class="tile"><span>검토 완료(해당 없음)</span><b class="green">${done.length}<small>곳</small></b></div>`;
+    <div class="tile"><span>검토 끝낸 것(해당 없음)</span><b class="green">${done.length}<small>건</small></b></div>`;
   $('#bWaitN').textContent = `${wait.length}곳`;
   $('#bDoneN').textContent = `${done.length}곳`;
   const W = data.limits.why;

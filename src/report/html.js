@@ -121,7 +121,11 @@ function opinionTab(r) {
   // 사유가 제목으로 시작하면 같은 문장을 두 번 쓰지 않는다
   const noteBody = (n) => (n.reason?.startsWith(n.label) ? n.reason.slice(n.label.length).replace(/^\s*[—:-]\s*/, '') : n.reason);
   const notes = op.notes?.length ? `<details class="fold"><summary><span class="fold-title">회신서에 넣지 않은 참고 사항 ${op.notes.length}건<span class="sub">부처에 보낼 의견은 아니지만 담당자가 알아 두면 좋은 것</span></span></summary>
-      <p class="sub">문구 오류: 개정문과 신·구조문대비표가 서로 다르거나 글자가 틀린 곳 — 부처 법제 심사에서 고칠 몫이라 회신하지 않습니다 · 지자체 언급 조항: “지방자치단체는 …”처럼 우리 업무가 생길 수 있는 조항 · 확신 낮은 의견: AI가 근거가 약하다고 본 의견</p>
+      <ul class="sub">
+        <li title="개정문과 신·구조문대비표가 서로 다르거나 글자가 틀린 곳 — 부처 법제 심사에서 고칠 몫입니다">문구 오류: 대비표와 다르거나 글자가 틀린 곳(회신 안 함)</li>
+        <li>지자체 언급 조항: “지방자치단체는 …”처럼 우리 업무가 생길 수 있는 조항</li>
+        <li>확신 낮은 의견: AI가 근거가 약하다고 본 의견</li>
+      </ul>
       <ul class="plain">${op.notes.map((n) => `<li>${badge(NOTE_KIND[n.kind] ?? n.kind, 'none')} <b>${h(n.label)}</b>${noteBody(n) ? `<div>${br(noteBody(n))}</div>` : ''}${n.provision ? `<div class="quote">${br(n.provision)}</div>` : ''}</li>`).join('')}</ul></details>` : '';
   return head + aiBox + cards + notes;
 }
@@ -258,7 +262,7 @@ function checkTab(r) {
     const [label, tone] = STATUS[st.status];
     return `<tr><td>${i + 1}</td><td>${h(describeOp(op))}</td><td>${badge(label, tone)}${st.notes.length ? `<div class="sub">${st.notes.map(h).join('<br>')}</div>` : ''}</td></tr>`;
   }).join('');
-  return `<p class="lead">개정문과 신·구조문대비표를 따로 해석해 규칙으로 맞춰 봤습니다. 개정 지시 ${s.ops}건 중 <b>${s.opsOk}건 일치</b>${s.errors ? ` · 오류 <b class="t-high">${s.errors}</b>` : ''}${s.warnings ? ` · 경고 ${s.warnings}` : ''} <span class="sub">(자구 오류는 부처 법제 심사 몫이라 회신 의견에 넣지 않음)</span></p>
+  return `<p class="lead" title="개정문과 신·구조문대비표를 따로 해석해 규칙으로 맞춰 봤습니다.">개정문과 대비표 대조: 개정 지시 ${s.ops}건 중 <b>${s.opsOk}건 일치</b>${s.errors ? ` · 오류 <b class="t-high">${s.errors}</b>` : ''}${s.warnings ? ` · 경고 ${s.warnings}` : ''} <span class="sub" title="자구 오류는 부처 법제 심사 몫입니다">(자구 오류는 회신 안 함)</span></p>
     ${issues ? `<ul class="plain issues">${issues}</ul>` : '<p class="ok-line">모든 개정 지시가 대비표와 일치합니다.</p>'}
     <div class="scroll"><table class="grid"><thead><tr><th>#</th><th>개정 지시 (해석)</th><th>대비표</th></tr></thead><tbody>${ops}</tbody></table></div>`;
 }

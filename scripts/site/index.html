@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko" class="ck">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>법제비서 조례 건강검진 결과</title>
+<meta name="description" content="조례가 현행 법령과 맞는지 자동으로 점검한 결과입니다. 우리 지자체를 골라 바로 확인해 보세요.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="법제비서">
+<meta property="og:title" content="법제비서 조례 건강검진 결과">
+<meta property="og:description" content="조례가 현행 법령과 맞는지 자동으로 점검한 결과입니다. 우리 지자체를 골라 바로 확인해 보세요.">
+<meta property="og:locale" content="ko_KR">
+{{OG_URL}}{{ROBOTS}}
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#16294d">
+<style>{{CSS}}</style>
+</head>
+<body>
+<a class="skip" href="#view">본문으로 건너뛰기</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#/"><b>법제비서</b><span>조례 건강검진 결과</span></a>
+    <a class="get" href="{{REPO_URL}}" target="_blank" rel="noopener">법제비서 받기</a>
+  </div>
+</header>
+<p class="caution"><span class="wrap"><b>자동 점검 결과이며 법률 자문이 아닙니다.</b> 최종 판단은 담당 부서가 합니다.</span></p>
+
+<main class="wrap" id="view" tabindex="-1">
+  <section id="home">
+    <h1>조례 건강검진 결과</h1>
+    <p class="lead">조례가 현행 법령과 맞는지 자동으로 점검한 결과입니다. 지자체를 고르면 바로 볼 수 있습니다.</p>
+
+    <form class="pick" id="pickForm">
+      <h2>지자체 고르기</h2>
+      <div class="pick-row">
+        <label>시·도<select id="sido"><option value="">시·도를 고르세요</option></select></label>
+        <label>시·군·구<select id="sigungu" disabled><option value="">먼저 시·도를 고르세요</option></select></label>
+        <button type="submit" class="primary" id="go" disabled>결과 보기</button>
+      </div>
+      <label class="find">이름으로 찾기<input type="search" id="q" placeholder="예: 유성구, 태안 (두 글자 이상)" autocomplete="off" spellcheck="false"></label>
+      <ul class="found" id="found" aria-live="polite"></ul>
+    </form>
+    <noscript><p class="callout">이 화면은 자바스크립트가 켜져 있어야 지자체를 고를 수 있습니다.</p></noscript>
+
+    <h2>전국 합계 <small>지자체 {{TOTAL_ORGS}}곳 · 자치법규 {{TOTAL_ORD}}건</small></h2>
+    <dl class="tiles t3">
+      <div class="red"><dt>고쳐야 할 것</dt><dd><b>{{TOTAL_1}}</b>건</dd></div>
+      <div class="orange"><dt>확인이 필요한 것</dt><dd><b>{{TOTAL_2}}</b>건</dd></div>
+      <div class="gray"><dt>참고</dt><dd><b>{{TOTAL_3}}</b>건</dd></div>
+    </dl>
+    <p class="apart">자동 판정이 어려운 것 <b>{{TOTAL_4}}</b>건은 위 숫자에 넣지 않고 따로 셉니다.</p>
+  </section>
+
+  <section id="org" hidden></section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <h2>꼭 알아 두세요</h2>
+    <ul class="facts">
+      <li><b>자료 기준일</b> {{DATA_TEXT}}. 그 뒤에 고친 조례나 바뀐 법령은 반영되지 않았습니다.</li>
+      <li><b>정확도</b> <small>표본 측정 · 틀리게 잡은 것이 있을 수 있습니다</small>
+        <ul class="acc-list">{{ACC_MAIN}}</ul>
+        <details class="acc"><summary>정확도 자세히 보기</summary>
+          <div class="table-wrap"><table>
+            <caption>{{ACC_CAPTION}}</caption>
+            <thead><tr><th scope="col">구분</th><th scope="col">정확도</th><th scope="col">표본</th><th scope="col">95% 신뢰구간</th></tr></thead>
+            <tbody>{{ACC_ROWS}}</tbody>
+          </table></div>
+          <div class="table-wrap"><table>
+            <caption>{{ACC_OTHER_CAPTION}}</caption>
+            <thead><tr><th scope="col">지역</th><th scope="col">정확도</th><th scope="col">표본</th><th scope="col">95% 신뢰구간</th></tr></thead>
+            <tbody>{{ACC_OTHER_ROWS}}</tbody>
+          </table></div>
+        </details>
+      </li>
+      <li><b>자동 점검 결과이며 법률 자문이 아닙니다.</b> 최종 판단은 담당 부서가 합니다. 정해 둔 기준으로 찾은 결과라 AI가 짐작한 내용은 들어 있지 않습니다.</li>
+      <li><b>잘못 잡은 곳이 있으면</b> <a href="{{ISSUES_URL}}" target="_blank" rel="noopener">GitHub 이슈로 알려 주세요</a>. 다음 점검 기준에 반영합니다.</li>
+      <li><b>우리 기관 자료로 직접 점검하려면</b> <a href="{{REPO_URL}}" target="_blank" rel="noopener">법제비서 받기</a></li>
+    </ul>
+    <p class="credit">만든 사람 구자혁 · 2026 공공 AI 대전환 챌린지 최우수상(행정안전부 장관상)<br>출처: 법제처 국가법령정보센터 Open API · {{BUILT}} 만듦</p>
+  </div>
+</footer>
+<script id="boot" type="application/json">{{BOOT}}</script>
+<script>{{JS}}</script>
+</body>
+</html>

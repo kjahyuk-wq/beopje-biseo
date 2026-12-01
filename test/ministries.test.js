@@ -2,6 +2,7 @@
 // 문장은 2026. 11. 법제처 자치법규 본문에서 따온 것이다. 정확도측정_2026-11 재현율 조사에서 놓친 9곳(잡을 8곳 + 정상 인용 1곳)을 모두 담았다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems } from './_report.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -158,9 +159,11 @@ test('검진 묶음·보고서: 용어·충돌에 “옛 중앙부처 이름”�
   assert.equal(termCount(off.groups()), 0);
   const r = { home: { org: '대전광역시', level: 'sido' }, date: '2026-11-29', ordinances: 1, citations: 0, laws: 0, issues: [], gaps: [], covered: [], summary: { high: 0, medium: 0, gaps: 0, gapsMust: 0, ordinancesHit: 0, byType: {} }, errors: [], selfRefs: [], terms: groups };
   const html = renderCheckupReport(r);
-  assert.match(html, /<span class="tag">옛 중앙부처 이름<\/span>/);
-  assert.match(html, /“안전행정부장관” → <b>행정안전부장관<\/b> <span class="tag red">틀림<\/span>/);
-  assert.match(html, /⑥ 옛 중앙부처 이름/);
+  const its = reportItems(html);
+  assert.deepEqual(its.map((x) => [x.b, x.where, x.tags[0]]), [[1, '제9조 수정', '옛 부처 이름'], [2, '제22조 보고', '옛 부처 이름']]); // 하나로 이어진 개편은 고쳐야 할 것, 사무가 나뉜 개편은 확인이 필요한 것
+  assert.equal(its[0].prob, '“안전행정부장관”은 없어진 기관 이름입니다. 지금은 “행정안전부장관”입니다.');
+  assert.match(its[1].prob, /“국민안전처장관”은 없어진 기관 이름입니다\. 다만 옛 일을 가리킨 문장이거나 사무가 나뉜 경우일 수 있습니다/);
+  assert.match(html, /<li>옛 부처 이름: 정부조직 개편으로 없어진/);
 });
 
 test('정비안: 하나로 이어진 개편만 문구 바꾸기 — 직위·조사가 달라지면 그 글자까지, 그대로 둘 곳이 섞인 항은 사람이', () => {
@@ -243,11 +246,11 @@ test('일괄개정안: 옛 중앙부처 이름은 따옴표로 적고, 그것뿐
 test('설정 › 검진 범위와 개선 계획: 옛 중앙부처 이름은 “지금 보는 것”에 있고 “다음에 더할 것”에는 없다', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const scope = html.slice(html.indexOf('id="ckScope"'), html.indexOf('</details>', html.indexOf('id="ckScope"')));
-  const now = scope.match(/<p><b>지금 보는 것<\/b>([^<]*)<\/p>/)[1];
-  assert.match(now, /옛 중앙부처 이름/);
+  const now = scope.slice(scope.indexOf('<b>지금 보는 것</b>'), scope.indexOf('<b>다음에 더할 것</b>'));
+  assert.match(now, /<li>옛 기관·옛 부처 이름<\/li>/);
   const next = scope.slice(scope.indexOf('<b>다음에 더할 것</b>'), scope.indexOf('<b>사람이 판단할 것</b>'));
   assert.doesNotMatch(next, /중앙부처/);
-  assert.match(next, /<li>상위법의 요건·금액이 바뀐 것 알리기<\/li>/); // “다른 이름으로 정해 둔 조례”(test/gap-other-name.test.js)와 과태료 시행령 별표(test/fines-decree.test.js)는 2026. 11. 30. “지금 보는 것”으로
+  assert.match(next, /<li>상위법 요건·금액이 바뀐 것 알리기<\/li>/); // “다른 이름으로 정해 둔 조례”(test/gap-other-name.test.js)와 과태료 시행령 별표(test/fines-decree.test.js)는 2026. 11. 30. “지금 보는 것”으로
 });
 
 // ── 근거 조항으로 좁히기(refineMinistries, 2026. 11. 30.) — 인용 검진이 받아 둔 법령 본문만 읽는다(법제처 조회 없음) ──

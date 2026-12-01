@@ -501,7 +501,7 @@ async function loadLaw(pick) {
     const seq = String(b.별표서식파일링크 ?? '').match(/flSeq=(\d+)/)?.[1];
     return { label: `별표${n ? ' ' + n : ''}${n && sub ? '의' + sub : ''}`, title: stripTags(b.별표제목 ?? '').trim(), download: seq ? `${HOST}/flDownload.do?flSeq=${seq}` : '' };
   }).filter((a) => a.download);
-  return { name: pick.법령명한글, mst: pick.법령일련번호, effective: ymd(pick.시행일자), ministry: pick.소관부처명 ?? '', articles, link: `${HOST}/법령/${encodeURIComponent(pick.법령명한글)}`, structure, annexes, previousName: info.이전법령명 || null, lawId: pick.법령ID ?? null };
+  return { name: pick.법령명한글, mst: pick.법령일련번호, effective: ymd(pick.시행일자), promulgated: ymd(pick.공포일자), kind: pick.제개정구분명 ?? '', ministry: pick.소관부처명 ?? '', articles, link: `${HOST}/법령/${encodeURIComponent(pick.법령명한글)}`, structure, annexes, previousName: info.이전법령명 || null, lawId: pick.법령ID ?? null };
 }
 
 /**
@@ -563,6 +563,24 @@ export async function revisionsSince(name, lawId, date) {
   }
   return seen.size;
 }
+
+/**
+ * 법령의 지난 판들(연혁) — 같은 법령ID, 현행 판보다 먼저 시행된 것, 늦게 시행된 것부터. 본문은 받지 않는다(loadVersion)
+ * 인용 뒤에 적은 제도 이름이 지금 법령에 없을 때, 예전 판에는 그 조에 있었는지 볼 때 쓴다
+ * (학칙 「지방공무원 복무규정」 제7조의7제8항 “자녀돌봄휴가” — 지금 그 항은 육아시간, 자녀돌봄휴가는 가족돌봄휴가로 바뀜)
+ * @returns [{ mst, name, lawId, effective: 'YYYY-MM-DD', promulgated: 'YYYY-MM-DD', kind }]
+ */
+export async function pastVersions(law) {
+  const key = lawKey(law.name), now = String(law.effective ?? '').replace(/-/g, '');
+  const rows = (await lawHistory(String(law.name).trim()))
+    .filter((r) => (law.lawId && r.법령ID ? String(r.법령ID) === String(law.lawId) : lawKey(r.법령명한글) === key)
+      && String(r.법령일련번호) !== String(law.mst) && (!now || String(r.시행일자) < now));
+  return [...new Map(rows.map((r) => [String(r.법령일련번호), r])).values()]
+    .map((r) => ({ mst: String(r.법령일련번호), name: r.법령명한글, lawId: r.법령ID ?? null, effective: ymd(r.시행일자), promulgated: ymd(r.공포일자), kind: r.제개정구분명 ?? '' }))
+    .sort((a, b) => b.effective.localeCompare(a.effective) || b.promulgated.localeCompare(a.promulgated));
+}
+/** 지난 판 하나의 본문 (pastVersions 의 한 줄) — 현행 본문과 같은 꼴(structure 포함) */
+export const loadVersion = (v) => loadLaw({ 법령일련번호: v.mst, 법령명한글: v.name, 시행일자: String(v.effective ?? '').replace(/-/g, ''), 법령ID: v.lawId });
 
 /** 현행 법령 검색 결과 중 이름이 정확히 같은 것 (띄어쓰기·가운뎃점 차이는 같음) */
 async function exactLaw(name) {

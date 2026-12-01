@@ -1,6 +1,7 @@
 // 용어·충돌(규칙) — 건강검진 r.terms 묶음. 가짜 조례로 확인한다(법제처 조회 없음)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
 import { aliasRefsOf, termRefsOf, committeeNumbers, pairIssues, establishedBodies, parentNamesOf, termsCollector, termCount, loadTerms } from '../src/checkup/terms.js';
 import { renderCheckupReport } from '../src/report/checkup-html.js';
 
@@ -192,10 +193,11 @@ test('묶음: 조례와 시행규칙의 위원 수가 어긋나면 규칙 쪽에
   assert.deepEqual(groups[0].items.map((x) => `${x.kind}:${x.verdict}`), ['term:sure', 'pair:sure']);
   const r = { home: { org: '대전광역시', level: 'sido' }, date: '2026-10-24', ordinances: 2, citations: 0, laws: 0, issues: [], gaps: [], covered: [], errors: [], summary: { high: 0, medium: 0, byType: {}, ordinancesHit: 0, gaps: 0, gapsMust: 0, gapsAsk: 0, gapsOther: 0, gapsRest: 0, fixable: 0 }, selfRefs: [], terms: groups };
   const html = renderCheckupReport(r);
-  assert.match(html, /id="t-terms"/);
-  assert.match(html, /용어·충돌 <em>2<\/em>/);
-  assert.match(html, /조례·규칙 불일치/);
-  assert.match(html, /바뀐 용어/);
+  const its = reportItems(html);
+  assert.deepEqual(its.map((x) => [x.b, x.kind, x.tags[0]]), [[1, '규칙', '바뀐 용어'], [1, '규칙', '조례와 규칙의 숫자']]);
+  assert.deepEqual(reportCounts(html), { 1: 2, 2: 0, 3: 0 });
+  assert.match(its[0].prob, /“보육시설”은 법령이 “어린이집”으로 바꾼 말입니다/);
+  assert.match(its[1].prob, /조례와 시행규칙에 적힌 숫자가 서로 다릅니다/);
   assert.match(html, /config\/terms\.json/);
 });
 

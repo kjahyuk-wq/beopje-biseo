@@ -4,6 +4,7 @@
 process.env.LAW_OFFLINE = '1';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -180,10 +181,13 @@ test('6e·f·g [하]: 검진 보고서 칩·머리 안내 숫자도 거르기를
     summary: { high: 2, medium: 0, gaps: 0, ordinancesHit: 2, byType: { renamed: 2 } },
   };
   const html = renderCheckupReport(r);
-  assert.match(html, /<em data-sum="t-renamed">2<\/em>/); // 칩 숫자도 거른 숫자로 다시 셈
-  assert.match(html, /<span id="hitN">2<\/span>건/);
-  assert.match(html, /위임 <span data-sum="opt">1<\/span>건은/);
-  assert.match(html, /data-o="1"/);
+  // 머리 요약·칸 머리띠 숫자(data-cnt)와 조례 수(data-ords)는 거르면 보이는 항목으로 다시 센다
+  assert.deepEqual(reportCounts(html), { 1: 2, 2: 0, 3: 1 });
+  assert.equal(html.split('data-cnt="1"').length - 1, 2); assert.equal(html.split('data-ords="1"').length - 1, 2);
+  assert.match(html, /querySelectorAll\('\[data-cnt\]'\)\.forEach\(function \(e\) \{ e\.textContent = fmt\(cnt\[e\.dataset\.cnt\]\); \}\)/);
+  assert.match(html, /querySelectorAll\('\[data-ords\]'\)/);
+  assert.match(html, /그 일을 하기로 할 때만 조례가 필요한 위임 1건은 ‘참고’/);
+  assert.deepEqual(reportItems(html).map((x) => x.attrs.depts), ['가과', '가과', '']);
   // 정비안 보고서
   const fix = { packages: [], failed: [], manual: [] };
   const bulk = [{ kind: '조례', title: '가 일괄개정조례안', count: 3, rows: 9, places: 24, review: 12, reviewRows: 9, notes: [], files: { hwpx: 'a.hwpx', notice: 'b.hwpx', html: 'c.html' } }];

@@ -1,6 +1,7 @@
 // 조례 건강검진 — 인용 모으기·조문 위치 확인·위임 공백 규칙 (API 없이)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { reportItems, reportCounts } from './_report.js';
 import { citedLaws } from '../src/impact/citations.js';
 import { checkLoc, delegations, topicTerms, clauseTerms, mandatedIn, baseMayFor, listedMay, successorsOf, locText, goneLawKind, committeesOf, committeeMatch } from '../src/checkup/index.js';
 import { resolveHome } from '../src/home.js';
@@ -405,7 +406,8 @@ test('정비안: 전부개정된 법령의 조문 인용은 자동으로 고치�
   assert.deepEqual(splitFor('기초연구진흥 및 기술개발지원에 관한 법률').also, ['기업부설연구소등의 연구개발 지원에 관한 법률']);
   const c = cautionOf({ kind: 'renamed', from: '문화재보호법', to: '문화유산의 보존 및 활용에 관한 법률', issues: [{ split: splitFor('문화재보호법') }] }, []);
   assert.equal(c.tag, '분법');
-  assert.match(c.text, /「자연유산의 보존 및 활용에 관한 법률」·「국가유산기본법」/);
+  // 어느 법으로 갔는지 고르지 못했으면 후보를 모두 (2026. 12. 1. 다른 지역 표본 — 바꿀 이름 후보)
+  assert.match(c.text, /「자연유산의 보존 및 활용에 관한 법률」 또는 「국가유산기본법」으로 나뉘었습니다 — 인용한 내용에 맞는 쪽을 고르세요/);
   assert.equal(cautionOf(q.used[0], []).tag, '인용 글귀');
   assert.equal(editsFor(st, [{ from: '가나 법', to: '가나다 법률', kind: 'renamed' }]).used[0].quoted, undefined);
 });
@@ -579,6 +581,8 @@ test('건강검진: 현행에 없는 법 — 시행 예정 새 법·과거 사�
   // 새 법이 없으면: 과거 사실(날짜 이전·종전의)은 과거 인용, 지금 따르라는 인용은 그대로 “찾을 수 없음”
   assert.equal(goneLawKind('2021년 3월 24일 이전에 「저탄소 녹색성장 기본법」에 따라 지정된 지역', '저탄소 녹색성장 기본법', { past, upcoming: null }), 'pastLaw');
   assert.equal(goneLawKind('「저탄소 녹색성장 기본법」 제40조에 따라 녹색건축물을 조성한다', '저탄소 녹색성장 기본법', { past, upcoming: null }), 'notFound');
+  // 폐지 사실을 적은 인용(서울 도시개발 체비지 관리 조례 제2조 꼴)은 과거 인용
+  assert.equal(goneLawKind('「토지구획정리사업법」 폐지 법률에 따라 종전 사업을 시행한 체비지', '토지구획정리사업법', { past, upcoming: null }), 'pastLaw');
   // 지난 판도 없으면(오기) 날짜가 있어도 “찾을 수 없음”
   assert.equal(goneLawKind('2020년 1월 1일 이전 「공무원연급법」에 따라', '공무원연급법', { past: [], upcoming: null }), 'notFound');
 });
@@ -622,7 +626,8 @@ test('건강검진 보고서: 광역 위임 공백에 산하 시·군·구가 �
   const gap = { type: 'gap', law: '해수욕장의 이용 및 관리에 관한 법률', label: '제20조', title: '해수욕장협의회', sentence: '② 해수욕장협의회의 구성 … 조례로 정한다.', optional: false, citingOrdinances: [], link: 'https://example.invalid' };
   const r = { home: { org: '인천광역시', level: 'sido' }, date: '2026-10-13', ordinances: 1, citations: 0, issues: [], gaps: [gap], errors: [], summary: { high: 0, medium: 0, byType: {}, ordinancesHit: 0, gaps: 1, gapsMust: 1, gapsRest: 0 } };
   const html = renderCheckupReport(r, { local: new Map([['해수욕장의 이용 및 관리에 관한 법률|제20조', { have: ['영종구', '옹진군', '강화군'], lack: [], of: 3, all: 5 }]]) });
-  assert.ok(html.includes('이 법을 인용한 3곳 가운데 <b>3곳은 조례로 정해 두었습니다</b>'));
+  assert.ok(html.includes('이 법을 인용한 3곳 가운데 3곳은 조례로 정해 두었습니다'));
+  assert.equal(reportItems(html)[0].b, 1); // 의무 위임 공백은 ‘고쳐야 할 것’ 칸에 그대로 남는다(숨기지 않음)
   assert.ok(html.includes('나머지 2곳은 이 법을 인용하지 않았거나 그 단계가 맡는 일이 아니어서 따져 볼 일이 없었습니다'));
   assert.ok(html.includes('영종구·옹진군·강화군'));
   assert.ok(!renderCheckupReport(r).includes('관할 시·군·구'));
@@ -1148,14 +1153,13 @@ test('건강검진 보고서(18차 1바퀴): 위임 공백 “외 N건”·부�
   assert.ok(html.includes('<option>부서44</option>'));
   // 예전 결과(citingDepts 없음)는 담긴 자치법규의 부서로
   assert.ok(rep([gap({})]).includes('data-depts="부서0|부서1|부서2|부서3|부서4"'));
-  // 조건부만 있는 기관: 칩 “위임 공백 0”·절 제목 “0건”을 쓰지 않는다
-  // 거르기 때 다시 세는 숫자 칸(<span data-sum>)은 글자만 보고 맞춘다
-  const plain = (x) => x.replace(/<span data-sum="[^"]*">([^<]*)<\/span>/g, '$1');
-  const opt = plain(rep([gap({ optional: true })]));
-  assert.ok(!/위임 공백 <em[^>]*>0<\/em>/.test(opt) && !/>0건/.test(opt));
-  assert.ok(opt.includes('나중에 할 위임 <em data-sum="opt">1</em>') && opt.includes('나중에 할 것 1건만'));
-  // 볼 것이 있으면 그대로
-  assert.ok(plain(rep([gap({}), gap({ optional: true, label: '제21조' })])).includes('1건 · 나중에 할 것 1건 따로'));
+  // 조건부(그 일을 하기로 할 때만 필요한 위임)만 있는 기관: ‘참고’ 칸에만 1건, 고쳐야 할 것은 0건
+  const opt = rep([gap({ optional: true })]);
+  assert.deepEqual(reportCounts(opt), { 1: 0, 2: 0, 3: 1 });
+  assert.match(reportItems(opt)[0].prob, /그 일을 하기로 할 때만 조례가 필요합니다/);
+  assert.ok(opt.includes('고쳐야 할 것은 나오지 않았습니다.'));
+  // 볼 것이 있으면 그대로 — 의무는 고쳐야 할 것, 조건부는 참고
+  assert.deepEqual(reportCounts(rep([gap({}), gap({ optional: true, label: '제21조' })])), { 1: 1, 2: 0, 3: 1 });
   // 자료 안내 조사: 받침 따라 은/는
   assert.ok(rep([], '전남광주통합특별시 해남군', true).includes('해남군은 법제처 자치법규 자료가'));
   assert.ok(rep([], '전남광주통합특별시 목포시', true).includes('목포시는 법제처 자치법규 자료가'));
@@ -1204,6 +1208,6 @@ test('건강검진 보고서(14차 검토): 쉬운 말 상자 키가 판정 종�
   const base = { home: { org: '대전광역시', level: 'sido' }, date: '2026-10-20', ordinances: 3, citations: 5, issues: [], gaps: [], errors: [], summary: { high: 0, medium: 0, byType: {}, ordinancesHit: 0 } };
   const zero = renderCheckupReport(base);
   assert.ok(zero.includes('손볼 곳은 나오지 않았습니다.'));
-  assert.ok(!zero.includes('id="hitN"'));
-  assert.ok(zero.includes('“곳”은 조례의 한 조에서 인용한 법령 하나를 한 자리로 센 수입니다'));
+  assert.deepEqual(reportCounts(zero), { 1: 0, 2: 0, 3: 0 });
+  assert.ok(zero.includes('인용 오류: 조 하나에서 인용한 법령 하나가 1건'));
 });
