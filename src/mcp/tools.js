@@ -11,6 +11,10 @@
  *   start_draft_check / get_draft_check_result  조례안 점검 시작 → 진행률·결과 조회 (src/mcp/draft-check.js)
  *   make_amendment_text      개정문·신구조문대비표 글 (src/mcp/amend.js)
  *   write_amendment_hwpx     개정안·입법예고문 한글 파일을 out/mcp/에 만든다 (src/mcp/amend.js)
+ *   (영향·시점 — 읽기 전용)
+ *   ordinance_impact         법령(조)이 바뀔 때 영향받는 우리 자치법규·위임 공백 (src/mcp/impact.js)
+ *   applicable_version       기준일에 시행 중이던 판과 조문·경과규정 (src/mcp/version.js)
+ *   verify_citations         AI가 쓴 글의 법령·자치법규 인용 대조 — 있음·없음·삭제·이름 바뀜·분법·내용 다를 수 있음 (src/mcp/verify.js)
  *
  * 등급·칸·종류 말은 src/checkup/bucket.js 와 src/report/checkup-items*.js 의 것을 그대로 쓴다(여기서 다시 정하지 않는다).
  * 내보내지 않는 것: 의견·해제 기록(out/stats/opinions), 담당 부서, 작업 기록(작업 번호), .env 값, 담당자 정보(author.json).
@@ -28,6 +32,9 @@ import { collectReferences } from '../enact/reference.js';
 import { runWithContext } from '../context.js';
 import { DRAFT_TOOLS } from './draft-check.js';
 import { AMEND_TOOLS } from './amend.js';
+import { IMPACT_TOOL } from './impact.js';
+import { VERSION_TOOL } from './version.js';
+import { VERIFY_TOOLS } from './verify.js';
 
 export { CAUTION, NO_KEY, ToolError };
 
@@ -298,6 +305,11 @@ export const TOOLS = [
   // 2단계 — 조례안 점검(시작 → 결과 조회), 개정문·대비표, 한글 파일
   ...DRAFT_TOOLS,
   ...AMEND_TOOLS,
+  // 영향 지도·시점별 적용 법령 (읽기 전용, src/mcp/impact.js·version.js)
+  IMPACT_TOOL,
+  VERSION_TOOL,
+  // AI 초안 인용 검증
+  ...VERIFY_TOOLS,
 ];
 
 /**

@@ -35,3 +35,14 @@ const exampleStore = new AsyncLocalStorage();
 export const runAsExample = (on, fn) => (on ? exampleStore.run(true, fn) : fn());
 /** 지금 도는 작업이 예시 작업인가 */
 export const exampleRun = () => exampleStore.getStore() === true;
+
+/**
+ * 원격 MCP(src/mcp/http.js)로 들어온 요청 — 이 안에서는
+ *   서버 AI를 부르지 않는다(src/llm/index.js가 막는다),
+ *   법제처 키는 remote.oc(서버 운영자 키 또는 요청한 사람의 키, 하루 상한을 넘으면 null)를 쓰고 조회마다 remote.takeFetch()로 센다(src/law/api.js),
+ *   한글 파일은 서버 디스크에 남기지 않고 remote.putFile(name, buf)로 한 번만 받을 수 있는 주소를 받는다(src/mcp/amend.js).
+ */
+const remoteStore = new AsyncLocalStorage();
+export const runRemote = (remote, fn) => remoteStore.run(remote, fn);
+/** 지금 요청이 원격 MCP 요청이면 그 설정, 아니면 null */
+export const currentRemote = () => remoteStore.getStore() ?? null;

@@ -17,10 +17,14 @@ import { anthropicProvider } from './anthropic.js';
 import { openaiCompatibleProvider } from './openai-compatible.js';
 import { replayProvider, recordingProvider } from './replay.js';
 import { orgSettings } from '../admin.js';
-import { currentAi, exampleRun } from '../context.js';
+import { currentAi, exampleRun, currentRemote } from '../context.js';
 import { aiOff, personalProvider } from './personal.js';
 
+/** 원격 MCP 요청(src/mcp/http.js) 안에서는 어떤 AI도 부르지 않는다 — 서버 키·저장된 답 모두 */
+const REMOTE_NO_AI = '원격 MCP에서는 서버 AI를 쓰지 않습니다.';
+
 export function llmFromEnv(overrides = {}) {
+  if (currentRemote()) throw new Error(REMOTE_NO_AI);
   loadEnv();
   // AI 키가 없으면 저장된 AI 답(예시 입력만) — LLM_REPLAY=1이면 키가 있어도 저장된 답만 (심사 PC 재현)
   if (process.env.LLM_REPLAY && !overrides.provider) {
@@ -49,6 +53,7 @@ export function llmFromEnv(overrides = {}) {
 
 /** 설정 하나({ provider, model, baseURL, apiKey } — 빈 칸은 .env 값)로 공급자 만들기 (기관 설정의 ‘연결 시험’에도 쓴다) */
 export function llmFrom(overrides = {}) {
+  if (currentRemote()) throw new Error(REMOTE_NO_AI);
   loadEnv();
   const provider = overrides.provider ?? process.env.LLM_PROVIDER ?? (process.env.ANTHROPIC_API_KEY ? 'anthropic' : null);
   if (!provider) return null;

@@ -14,7 +14,8 @@
     "start": "node src/server.js",
     "mcp": "node src/mcp/server.js",
     "setup": "node scripts/setup.js",
-    "release": "node scripts/make-release.js"
+    "release": "node scripts/make-release.js",
+    "mcp:http": "node src/mcp/http.js"
   },
   "engines": {
     "node": ">=20"

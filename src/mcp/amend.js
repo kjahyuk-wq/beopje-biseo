@@ -11,8 +11,10 @@
  * 담당자 정보는 author.json을 읽지 않고 인자로만 받는다(없으면 ○○). 파일은 저장소 안 out/mcp/에만, 이름은 날짜·시각·조례 이름으로, 덮어쓰지 않는다.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ROOT } from '../config.js';
+import { currentRemote } from '../context.js';
 import { searchOwnOrdinances, getOrdinance, lawKey, maskOc } from '../law/api.js';
 import { structureOrdinance } from '../ordinance/structure.js';
 import { loadAnnexTables, isAnnexEdit } from '../ordinance/annex.js';
@@ -156,7 +158,7 @@ async function amendmentText(args) {
     ...(pkg.citeCheck?.length ? { 새_문구_인용_확인: pkg.citeCheck.map((x) => ({ 등급: LEVEL[x.level] ?? x.level, 조문: x.article ?? null, 내용: maskOc(x.title), ...(x.detail ? { 자세히: x.detail } : {}) })) } : {}),
     ...(pkg.relatedFixes?.length ? { 함께_고칠_곳: pkg.relatedFixes.map((x) => ({ 곳: x.where, 판정: VERDICT[x.verdict] ?? x.verdict, 까닭: x.reason, ...(x.text ? { 글: x.text } : {}) })) } : {}),
     ...(cited.length ? { 이_조례를_인용한_자치법규: cited.slice(0, 30).map((x) => ({ 자치법규: x.name, 곳: x.where ?? null, 판정: VERDICT[x.verdict] ?? x.verdict ?? null, 까닭: x.reason ?? null })) } : {}),
-    다음: '한글 파일은 write_amendment_hwpx에 같은 값을 넣으면 out/mcp/ 폴더에 만듭니다.',
+    다음: currentRemote() ? '한글 파일은 write_amendment_hwpx에 같은 값을 넣으면 한 번만 받는 내려받기 주소로 줍니다.' : '한글 파일은 write_amendment_hwpx에 같은 값을 넣으면 out/mcp/ 폴더에 만듭니다.',
     ...noteOf(r.notes),
     주의: CAUTION,
   };
@@ -199,20 +201,34 @@ async function amendmentHwpx(args) {
   const r = await prepare(args, { author, noticeDate, xref: false });
   if (!r.pkg) return { ...head(r), 결과: '쓸 수 있는 수정 지시가 없어 파일을 만들지 않았습니다.', ...rejectedOut(r), ...unreadOut(r), ...noteOf(r.notes), 주의: CAUTION };
   const { pkg } = r;
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-  if (dirBytes(OUT_DIR) > MAX_DIR_BYTES) throw new ToolError(`out/mcp 폴더가 ${kb(MAX_DIR_BYTES)}를 넘었습니다. 지난 파일을 정리한 뒤 다시 불러 주세요: ${OUT_DIR}`);
-  const work = fs.mkdtempSync(path.join(OUT_DIR, '.work-'));
+  // 원격 MCP(src/mcp/http.js): 서버 디스크에 남기지 않는다 — 임시 폴더에서 만들고 바로 지운 뒤, 한 번만 받을 수 있는 주소로 돌려준다
+  const remote = currentRemote()?.putFile ? currentRemote() : null;
+  const kind = r.st.kind === '규칙' || /규칙$/.test(r.st.name) ? '규칙' : '조례';
+  const base = `${kstStamp()}_${safeFileName(r.st.name).slice(0, 80)}`;
+  const files = [
+    { 종류: '개정안 — 의안 앞장, 개정문, 신구조문대비표', name: `${base}_일부개정${kind}안${pkg.warnings.length ? '_검토필요' : ''}.hwpx` },
+    { 종류: pkg.notice.format === 'daejeon' ? '입법예고문 — 대전광역시 본청 서식(공고문, 의안, 개정문·대비표, 관계법령)' : '입법예고문', name: `${base}_입법예고.hwpx` },
+  ];
+  if (!remote) {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    if (dirBytes(OUT_DIR) > MAX_DIR_BYTES) throw new ToolError(`out/mcp 폴더가 ${kb(MAX_DIR_BYTES)}를 넘었습니다. 지난 파일을 정리한 뒤 다시 불러 주세요: ${OUT_DIR}`);
+  }
+  const work = fs.mkdtempSync(remote ? path.join(os.tmpdir(), 'ra-mcp-') : path.join(OUT_DIR, '.work-'));
   const made = [];
   try {
     const billTmp = path.join(work, 'bill.hwpx'), noticeTmp = path.join(work, 'notice.hwpx');
     writeAmendPackageHwpx(pkg, billTmp, noticeTmp);
     for (const f of [billTmp, noticeTmp]) if (fs.statSync(f).size > MAX_FILE_BYTES) throw new ToolError(`만든 한글 파일이 너무 큽니다(${kb(fs.statSync(f).size)}, 상한 ${kb(MAX_FILE_BYTES)}). 저장하지 않았습니다.`);
-    const kind = r.st.kind === '규칙' || /규칙$/.test(r.st.name) ? '규칙' : '조례';
-    const base = `${kstStamp()}_${safeFileName(r.st.name).slice(0, 80)}`;
-    const bill = saveNew(billTmp, OUT_DIR, `${base}_일부개정${kind}안${pkg.warnings.length ? '_검토필요' : ''}.hwpx`);
-    made.push({ 종류: '개정안 — 의안 앞장, 개정문, 신구조문대비표', 경로: bill, 크기: kb(fs.statSync(bill).size) });
-    const notice = saveNew(noticeTmp, OUT_DIR, `${base}_입법예고.hwpx`);
-    made.push({ 종류: pkg.notice.format === 'daejeon' ? '입법예고문 — 대전광역시 본청 서식(공고문, 의안, 개정문·대비표, 관계법령)' : '입법예고문', 경로: notice, 크기: kb(fs.statSync(notice).size) });
+    for (const [i, tmp] of [billTmp, noticeTmp].entries()) {
+      if (remote) {
+        const buf = fs.readFileSync(tmp);
+        const link = remote.putFile(files[i].name, buf);
+        made.push({ 종류: files[i].종류, 파일_이름: files[i].name, 받는_주소: link.url, 크기: kb(buf.length), 받을_수_있는_때: link.until });
+      } else {
+        const saved = saveNew(tmp, OUT_DIR, files[i].name);
+        made.push({ 종류: files[i].종류, 경로: saved, 크기: kb(fs.statSync(saved).size) });
+      }
+    }
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -220,7 +236,7 @@ async function amendmentHwpx(args) {
     ...head(r),
     결과: `한글 파일 ${made.length}개를 만들었습니다.`,
     만든_파일: made,
-    폴더: OUT_DIR,
+    ...(remote ? { 받는_방법: '받는 주소를 사용자에게 그대로 보여 주세요. 주소마다 한 번만 받을 수 있고, 1시간이 지나면 사라집니다. 서버에는 파일을 남기지 않습니다.' } : { 폴더: OUT_DIR }),
     안_제목: pkg.title,
     개정문_줄수: pkg.amendLines.length,
     대비표_행수: pkg.compareRows.length,
@@ -267,6 +283,11 @@ const COMMON = {
   main_points: { type: 'array', items: { type: 'string' }, description: '주요내용 줄(선택). 없으면 수정 목록의 why와 자리로 만든다' },
   addenda: { type: 'array', items: { type: 'string' }, description: '부칙 문장(선택). 없으면 “이 조례는 공포한 날부터 시행한다.”' },
 };
+
+/** 원격 MCP(src/mcp/http.js)의 tools/list에서 write_amendment_hwpx 설명 — 서버에 저장하지 않고 한 번만 받는 주소를 준다 */
+export const REMOTE_HWPX_DESCRIPTION = '파일을 만듭니다. make_amendment_text와 같은 입력으로 개정안 한글 파일(의안 앞장, 개정문, 신구조문대비표)과 입법예고문 한글 파일(hwpx)을 만들고, '
+  + '파일마다 한 번만 받을 수 있는 다운로드 주소(1시간 뒤 사라짐)를 돌려준다. 받는 주소를 사용자에게 그대로 보여 주세요. 서버에는 파일을 남기지 않는다. '
+  + '대전광역시 본청은 본청 입법예고 서식. 담당자 정보는 넣은 값만 쓰고 없으면 빈칸(○○). 서버 AI는 쓰지 않는다.';
 
 export const AMEND_TOOLS = [
   {

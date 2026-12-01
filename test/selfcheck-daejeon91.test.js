@@ -22,25 +22,26 @@ const pick = (e) => rowsOf(e.name).find((r) => r.no === e.no && r.jo === jo(e.jo
 const D = (short) => `대전광역시 ${short}`;
 const one = (short, no, joLabel = '제1조') => rowsOf(D(short)).find((r) => r.no === no && (!joLabel || r.jo === joLabel));
 
-test('전수 점검 91건: 사라지는 줄이 없고, 맞음은 ‘확인 필요’·틀림은 ‘참고’ — 아직 못 가른 2건은 따로 적어 둔다', () => {
+test('전수 점검 91건: 사라지는 줄이 없고, 맞음은 ‘확인 필요’·틀림은 ‘참고’ — 아직 못 가른 1건은 따로 적어 둔다', () => {
   assert.equal(data.expected.length, 91); assert.equal(data.cases.length, 87);
   const got = data.expected.map((e) => ({ ...e, row: pick(e) }));
   assert.deepEqual(got.filter((e) => !e.row).map((e) => e.n), [], '놓침 금지 — 후보를 지우지 않는다');
   const fit = (e) => (e.verdict === '맞음' ? e.row.lv === 2 : e.verdict === '틀림' ? e.row.lv === 3 : true);
   // 맞음 11건은 모두 ‘확인 필요’
   assert.deepEqual(got.filter((e) => e.verdict === '맞음').map((e) => [e.n, e.row.lv]), [11, 24, 33, 46, 53, 66, 73, 74, 78, 81, 91].map((n) => [n, 2]));
-  // 틀림 69건 가운데 ‘참고’로 가지 못한 것 — 본문이 그 법을 줄여 부르며 여러 조에서 인용해 위임조례와 가르지 못했다(26 도시개발체비지 관리 조례, 68 절수설비 등 설치 촉진 조례)
-  assert.deepEqual(got.filter((e) => !fit(e)).map((e) => e.n), [26, 68]);
-  assert.equal(got.filter(fit).length, 89);
+  // 틀림 69건 가운데 ‘참고’로 가지 못한 것 — 본문이 그 법을 줄여 부르며 여러 조에서 인용해 위임조례와 가르지 못했다(26 도시개발체비지 관리 조례).
+  //   68 절수설비 조례는 재점검(2026. 12. 2.)에서 풀었다 — 제4조의 인용은 법의 대상을 “제외한” 곳을 가리킨 것이라 위임을 받은 조로 세지 않는다
+  assert.deepEqual(got.filter((e) => !fit(e)).map((e) => e.n), [26]);
+  assert.equal(got.filter(fit).length, 90);
   // 등급은 ‘확인 필요(2)’와 ‘참고(3)’뿐이고, 참고에는 까닭 한 줄이 붙는다. ‘낮춤’이라는 말은 쓰지 않는다
   for (const e of got) {
     assert.ok(e.row.lv === 2 || e.row.lv === 3, `#${e.n}`);
     if (e.row.lv === 3) assert.ok(e.row.why && e.row.detail.includes(' — '), `#${e.n} 참고에는 까닭`);
     assert.doesNotMatch(e.row.detail + e.row.why, /낮춤|낮춰/, `#${e.n}`);
   }
-  // 점검 항목별 수(91줄): 1번 75줄 가운데 확인 필요 12, 참고 63
+  // 점검 항목별 수(91줄): 1번 75줄 가운데 확인 필요 11, 참고 64
   const by = {}; for (const e of got) { by[e.no] ??= { 2: 0, 3: 0 }; by[e.no][e.row.lv]++; }
-  assert.deepEqual(by, { 1: { 2: 12, 3: 63 }, 2: { 2: 0, 3: 2 }, 3: { 2: 2, 3: 6 }, 4: { 2: 0, 3: 2 }, 6: { 2: 0, 3: 1 }, '7-1': { 2: 1, 3: 0 }, '7-2': { 2: 2, 3: 0 } });
+  assert.deepEqual(by, { 1: { 2: 11, 3: 64 }, 2: { 2: 0, 3: 2 }, 3: { 2: 2, 3: 6 }, 4: { 2: 0, 3: 2 }, 6: { 2: 0, 3: 1 }, '7-1': { 2: 1, 3: 0 }, '7-2': { 2: 2, 3: 0 } });
 });
 
 test('1번 위임근거 명시: 본문에 이름만 나온 법은 위임 근거로 보지 않고 참고로 — 법인 종류, 정의에서 빌린 용어, “제외한다” 괄호, 지원 수단', () => {
@@ -127,6 +128,6 @@ test('후보 목록 보고서: 줄마다 ‘확인 필요’ 또는 ‘참고’
   assert.match(html, /<span class="tag lvm chk">확인 필요<\/span>/); assert.match(html, /<span class="tag lvm ref">참고<\/span>/);
   assert.match(html, /<p class="state"><span class="sc-no">1\. 위임근거 명시<\/span>/); // 점검 항목은 문제 칸 윗줄 — 등급 칸에 겹쳐 붙이지 않는다
   assert.match(html, /id="hideRef"> 참고 \d+줄 감추기/);
-  assert.match(html, /1\. 위임근거 명시 <b>12<\/b><small>건 · 참고 63<\/small>/);
+  assert.match(html, /1\. 위임근거 명시 <b>11<\/b><small>건 · 참고 64<\/small>/);
   assert.doesNotMatch(html.replace(/<script[\s\S]*?<\/script>/g, ''), /낮춤|낮춰/);
 });

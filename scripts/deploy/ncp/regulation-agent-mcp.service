@@ -1,0 +1,41 @@
+# 법제비서 원격 MCP — systemd 서비스 (setup.sh가 /etc/systemd/system/에 복사한다)
+# 127.0.0.1:8787에서만 받고, 밖에서는 Caddy(HTTPS)를 거쳐 들어온다.
+[Unit]
+Description=법제비서 원격 MCP 서버
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=regagent
+Group=regagent
+WorkingDirectory=/opt/regulation-agent/app
+# .env: LAW_OC(법제처 키), MCP_PUBLIC_URL 등. 앞의 '-'는 파일이 없어도 시작한다는 뜻
+EnvironmentFile=-/opt/regulation-agent/app/.env
+Environment=NODE_ENV=production
+Environment=MCP_HOST=127.0.0.1
+Environment=MCP_PORT=8787
+Environment=MCP_TRUST_PROXY=1
+# 서버 AI는 쓰지 않는다(원격 요청은 코드에서도 막는다)
+Environment=AI_MODE=off
+ExecStart=/usr/bin/node src/mcp/http.js
+Restart=on-failure
+RestartSec=3
+# 메모리 상한 — 넘으면 다시 켠다(가장 작은 서버 기준)
+MemoryMax=1500M
+
+# 잠금: 앱 폴더의 out/(법제처 조회 저장본)만 쓸 수 있다
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/regulation-agent/app/out
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

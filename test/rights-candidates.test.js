@@ -102,11 +102,11 @@ test('사례 7: 공공하수도 일시사용 신고 — 「하수도법」 제65
   const o = ord([purpose('시험하수도법'), art(6, '일시사용 신고', '토목공사 또는 건축공사, 그 밖의 사유로 공공하수도를 일시 사용하고자 하는 자는 시장에게 신고하여야 한다.')], '대전광역시 하수도 사용 조례');
   const x = at(collect(o, lawMap(law)), '제6조');
   assert.deepEqual([x.tier, x.basisKind], [3, 'deleg']);
-  assert.equal(x.why, '법률이 조례에 맡긴 내용으로 보입니다(「시험하수도법」 제65조제1항 등).');
+  assert.equal(x.why, '법률이 조례에 맡긴 내용으로 보입니다(「시험하수도법」 제65조제1항).');
   assert.match(x.cands[0], /^「시험하수도법」 제65조제1항\(“공공하수도관리청은 공공하수도를 점용 또는 사용하는 자로부터/);
   const [it] = report(o, [x]);
   assert.equal(it.bucket, 3);
-  assert.equal(it.prob, '법률이 조례에 맡긴 내용으로 보입니다(「시험하수도법」 제65조제1항 등).');
+  assert.equal(it.prob, '법률이 조례에 맡긴 내용으로 보입니다(「시험하수도법」 제65조제1항).');
   assert.ok(it.more.some((m) => /^근거: 근거 후보: 「시험하수도법」 제65조제1항/.test(m)));
 });
 

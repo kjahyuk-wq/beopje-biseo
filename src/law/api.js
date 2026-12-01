@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CIRCLED, mokNum } from '../bill/text.js';
 import { kstDate } from '../config.js';
+import { currentRemote } from '../context.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // LAW_CACHE_DIR: 받아 둔 응답을 둘 곳 (시험에서 흉내 응답을 실제 저장본과 섞지 않으려고 — 보통은 out/.cache)
@@ -70,6 +71,9 @@ let ocValue;
 const OFFLINE = !!process.env.LAW_OFFLINE;
 export function lawOc() {
   if (OFFLINE) return null;
+  // 원격 MCP 요청: 서버가 정한 키(운영자 키·요청한 사람의 키, 하루 상한을 넘었으면 null)만 쓴다
+  const remote = currentRemote();
+  if (remote) return remote.oc || null;
   if (ocValue !== undefined) return ocValue;
   // LAW_OC=(빈 값)을 일부러 준 것이면 .env를 다시 읽지 않는다 (키 없는 PC 재현)
   if ('LAW_OC' in process.env && !process.env.LAW_OC) return (ocValue = null);
@@ -274,6 +278,12 @@ async function callApi(pathname, params) {
       ? '법제처 인증키가 없어 저장본으로 동작 중인데, 이 조회는 저장본에 없습니다. 예시(examples/)와 대전광역시·충청북도 기준 흐름만 저장본으로 됩니다 — 다른 조회는 .env에 LAW_OC=발급키 줄을 넣으세요.'
       : '법제처 인증키가 없습니다. 환경변수 LAW_OC 또는 .env 파일에 LAW_OC=발급키 줄을 넣으세요.');
   }
+  // 원격 MCP: 법제처 조회 하루 상한을 넘으면 저장본만
+  if (!remoteMayFetch()) {
+    const saved = fromSaved(cacheKey, cacheFile);
+    if (saved) return saved;
+    throw new Error(REMOTE_CAPPED);
+  }
   try {
     const res = await fetchApi(url, oc, cacheFile);
     note(Date.now()); // 실제로 받았을 때만 오늘 자료
@@ -284,6 +294,15 @@ async function callApi(pathname, params) {
     if (saved) { noteFallback(e.message); return saved; }
     throw e;
   }
+}
+/** 원격 MCP 요청이면 조회 한 번을 하루 상한에서 뺀다 — 상한을 넘으면 false(그 요청은 저장본만 쓴다) */
+export const REMOTE_CAPPED = '오늘 이 서버의 법제처 조회 횟수 상한에 닿아 저장본만 씁니다. 이 조회는 저장본에 없습니다. 내일 다시 하거나 자기 법제처 키(oc)를 넣어 주세요.';
+function remoteMayFetch() {
+  const remote = currentRemote();
+  if (!remote?.takeFetch) return true;
+  if (remote.takeFetch()) return true;
+  remote.capped = true;
+  return false;
 }
 async function fetchApi(url, oc, cacheFile) {
   url.searchParams.set('OC', oc);
@@ -380,7 +399,7 @@ export async function ordinanceVersions(name, org, { max = 80 } = {}) {
   const own = (r) => !org || lawKey(r.지자체기관명) === lawKey(org);
   const ids = new Set(rows.filter((r) => own(r) && lawKey(r.자치법규명) === key).map((r) => String(r.자치법규ID)));
   const seen = new Map();
-  for (const r of rows) if (own(r) && ids.has(String(r.자치법규ID)) && r.자치법규일련번호 && !seen.has(r.자치법규일련번호)) seen.set(r.자치법규일련번호, { mst: r.자치법규일련번호, effective: ymd(r.시행일자), revision: r.제개정구분명 ?? '' });
+  for (const r of rows) if (own(r) && ids.has(String(r.자치법규ID)) && r.자치법규일련번호 && !seen.has(r.자치법규일련번호)) seen.set(r.자치법규일련번호, { mst: r.자치법규일련번호, effective: ymd(r.시행일자), revision: r.제개정구분명 ?? '', promulgated: ymd(r.공포일자), no: r.공포번호 ? String(r.공포번호) : '' });
   return [...seen.values()].sort((a, b) => b.effective.localeCompare(a.effective)).slice(0, max);
 }
 
@@ -501,7 +520,14 @@ async function loadLaw(pick) {
     const seq = String(b.별표서식파일링크 ?? '').match(/flSeq=(\d+)/)?.[1];
     return { label: `별표${n ? ' ' + n : ''}${n && sub ? '의' + sub : ''}`, title: stripTags(b.별표제목 ?? '').trim(), download: seq ? `${HOST}/flDownload.do?flSeq=${seq}` : '' };
   }).filter((a) => a.download);
-  return { name: pick.법령명한글, mst: pick.법령일련번호, effective: ymd(pick.시행일자), promulgated: ymd(pick.공포일자), kind: pick.제개정구분명 ?? '', ministry: pick.소관부처명 ?? '', articles, link: `${HOST}/법령/${encodeURIComponent(pick.법령명한글)}`, structure, annexes, previousName: info.이전법령명 || null, lawId: pick.법령ID ?? null };
+  // 조별 시행일(판 시행일과 다른 조만)과 부칙 — 시점별 적용 법령(src/mcp/version.js)이 쓴다
+  const articleStarts = {};
+  for (const a of arr(L.조문?.조문단위).filter((x) => x.조문여부 === '조문')) {
+    const d = ymd(String(a.조문시행일자 ?? '')), jo = +a.조문번호, joSub = +(a.조문가지번호 || 0);
+    if (d && d !== ymd(pick.시행일자)) articleStarts[`제${jo}조${joSub ? '의' + joSub : ''}`] = d;
+  }
+  const addenda = arr(L.부칙?.부칙단위).map((b) => ({ promulgated: ymd(String(b.부칙공포일자 ?? '')), lines: arr(b.부칙내용).flat(Infinity).map((t) => stripTags(t).trim()).filter(Boolean) }));
+  return { name: pick.법령명한글, mst: pick.법령일련번호, effective: ymd(pick.시행일자), promulgated: ymd(pick.공포일자), kind: pick.제개정구분명 ?? '', ministry: pick.소관부처명 ?? '', articles, link: `${HOST}/법령/${encodeURIComponent(pick.법령명한글)}`, structure, annexes, previousName: info.이전법령명 || null, lawId: pick.법령ID ?? null, articleStarts, addenda };
 }
 
 /**
@@ -875,6 +901,7 @@ export async function getOrdinance(mst) {
     kind: /규칙$/.test(info.자치법규명 ?? '') ? '규칙' : '조례',
     org: info.지자체기관명,
     effective: ymd(info.시행일자),
+    promulgated: ymd(info.공포일자), promulgationNo: info.공포번호 ? String(info.공포번호) : '', // 판의 공포일·번호 — 시점별 적용 법령(src/mcp/version.js)
     department: info.담당부서명 || '',
     articles,
     // 별표·별지: 본문은 비어 있고 한글 첨부로만 온다 — 내용은 getAnnex(download)로 받아 읽는다
@@ -906,6 +933,7 @@ export async function getAnnex(url) {
   if (!OFFLINE && fs.existsSync(file)) buf = fs.readFileSync(file);
   else if (!lawOc() && saved()) buf = saved(); // 인증키 없는 PC(저장본으로 동작)
   else if (OFFLINE) throw new Error('이 별표 파일은 저장본에 없습니다 (LAW_OFFLINE — 인터넷으로 받지 않음)');
+  else if (!remoteMayFetch()) { buf = saved(); if (!buf) throw new Error(REMOTE_CAPPED); }
   else try {
     await throttle();
     // 다른 곳으로 넘기는 응답은 따라가지 않고, 20MB가 넘는 파일은 받지 않는다
