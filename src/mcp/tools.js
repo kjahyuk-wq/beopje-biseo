@@ -7,6 +7,10 @@
  *   get_ordinance_text       자치법규 원문 (법제처, 키 없으면 저장본)
  *   find_delegation_clauses  상위법의 조례 위임 조항 (법제처, 키 없으면 저장본)
  *   compare_other_regions    다른 시·도의 비슷한 조례 (법제처, 키 없으면 저장본)
+ *   (2단계 — 규칙으로 점검·작성, 서버 AI 없음)
+ *   start_draft_check / get_draft_check_result  조례안 점검 시작 → 진행률·결과 조회 (src/mcp/draft-check.js)
+ *   make_amendment_text      개정문·신구조문대비표 글 (src/mcp/amend.js)
+ *   write_amendment_hwpx     개정안·입법예고문 한글 파일을 out/mcp/에 만든다 (src/mcp/amend.js)
  *
  * 등급·칸·종류 말은 src/checkup/bucket.js 와 src/report/checkup-items*.js 의 것을 그대로 쓴다(여기서 다시 정하지 않는다).
  * 내보내지 않는 것: 의견·해제 기록(out/stats/opinions), 담당 부서, 작업 기록(작업 번호), .env 값, 담당자 정보(author.json).
@@ -18,27 +22,14 @@ import { checkupItems, bucketCounts, bucketGroups, KINDS, tagLabel } from '../re
 import { BUCKET_UI, GRADE } from '../report/checkup-items-view.js';
 import { CERTAINTY } from '../checkup/bucket.js';
 import { delegationSourcesOf } from '../checkup/rights.js';
-import { lawOc, maskOc, lawKey, dotDate, snapshotInfo, searchOwnOrdinances, getOrdinance, findLaw, trackFallback } from '../law/api.js';
+import { maskOc, lawKey, searchOwnOrdinances, getOrdinance, findLaw } from '../law/api.js';
+import { CAUTION, NO_KEY, ToolError, str, clampInt, dot, homeOf, withLaw, noteOf } from './common.js';
 import { collectReferences } from '../enact/reference.js';
+import { runWithContext } from '../context.js';
+import { DRAFT_TOOLS } from './draft-check.js';
+import { AMEND_TOOLS } from './amend.js';
 
-export const CAUTION = '자동 점검 결과이며 법률 자문이 아닙니다. 고치기 전에 원문과 현행 법령을 확인하세요.';
-export const NO_KEY = '법제처 키가 없어 저장본만 봤습니다';
-
-/** 도구가 사용자에게 그대로 알릴 오류(이름을 못 읽음 등) — 서버가 isError 응답으로 바꾼다 */
-export class ToolError extends Error {}
-
-const str = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
-const clampInt = (v, d, lo, hi) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-const dot = (d) => (d ? dotDate(d) : null);
-
-/** 지자체 이름 읽기 — 줄임말·옛 이름은 src/home.js resolveHome 이 푼다. 빈 이름은 받지 않는다(조용히 대전으로 돌리지 않게) */
-function homeOf(input) {
-  const name = str(input);
-  if (!name) throw new ToolError('지자체 이름을 적어 주세요. 예) 대전광역시, 대전 서구, 경기도 수원시');
-  try { return resolveHome(name); } catch (e) {
-    throw new ToolError(`${e.message}. 시·도 이름부터 적어 주세요(시·군·구는 “대전 서구”처럼 시·도 뒤에).`);
-  }
-}
+export { CAUTION, NO_KEY, ToolError };
 
 /** 저장된 검진 결과 — 없으면 그 시·도에서 결과가 있는 곳을 알려 준다 */
 function checkupOf(home) {
@@ -160,22 +151,6 @@ export function detailFrom(home, r, args = {}) {
     주의: CAUTION,
   };
 }
-
-/** 법제처 조회를 돌리고 키 없음·연결 실패 안내를 붙인다. 오류 글의 인증키는 가린다 */
-async function withLaw(fn) {
-  const keyless = !lawOc();
-  const notes = [];
-  if (keyless) notes.push(`${NO_KEY}${snapshotInfo()?.date ? ` (저장본 ${dotDate(snapshotInfo().date)} 기준)` : ''}. 저장본에 없는 자료는 나오지 않습니다.`);
-  try {
-    const { result, fallback } = await trackFallback(fn);
-    if (!keyless && fallback.count) notes.push('법제처에 닿지 못해 일부는 지난 조회 저장본으로 답했습니다.');
-    return { result, notes, keyless };
-  } catch (e) {
-    if (e instanceof ToolError) throw e;
-    return { result: null, notes, keyless, failed: keyless ? '저장본에 이 자료가 없습니다. 법제처 인증키(LAW_OC)를 설정하면 조회할 수 있습니다.' : maskOc(e.message) };
-  }
-}
-const noteOf = (notes) => (notes.length ? { 안내: notes.join(' ') } : {});
 
 /** 3. 조례 원문 */
 async function ordinanceText(args) {
@@ -320,11 +295,21 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { topic: { type: 'string', description: '주제나 조례 이름. 예) 경계선지능인 평생교육 지원 조례, 청년 기본 조례' }, jurisdiction: { ...JUR, description: '우리 지자체(이곳 조례는 빼고 찾는다). 비우면 대전광역시 기준. 시·군·구를 적으면 다른 시·군·구 조례까지 본다.' }, max_items: { type: 'integer', description: '몇 곳까지 보일지 (기본 5, 최대 10)', minimum: 1, maximum: 10 } }, required: ['topic'] },
     run: compareRegions,
   },
+  // 2단계 — 조례안 점검(시작 → 결과 조회), 개정문·대비표, 한글 파일
+  ...DRAFT_TOOLS,
+  ...AMEND_TOOLS,
 ];
 
-/** 도구 부르기 — 결과 객체를 돌려준다. 이름을 못 읽은 것 같은 사용자 쪽 문제는 ToolError */
+/**
+ * 도구 부르기 — 결과 객체를 돌려준다. 이름을 못 읽은 것 같은 사용자 쪽 문제는 ToolError
+ * 도구 안에서 쓰는 “우리 기관·담당자”는 요청 저장소(src/context.js)에 넣어 둔다 — 그래야 getHome()·loadAuthor()가
+ * 설정 파일(author.json)을 읽지 않는다. 기관은 넣은 지자체 이름(없으면 대전광역시), 담당자는 비워 둔다(○○).
+ */
 export async function callTool(name, args = {}) {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new ToolError(`모르는 도구입니다: ${name}`);
-  return tool.run(args && typeof args === 'object' ? args : {});
+  const a = args && typeof args === 'object' ? args : {};
+  let home;
+  try { home = resolveHome(str(a.jurisdiction) || '대전광역시'); } catch { home = resolveHome('대전광역시'); }
+  return runWithContext({ home, author: null }, () => tool.run(a));
 }

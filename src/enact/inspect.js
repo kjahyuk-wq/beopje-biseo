@@ -98,7 +98,23 @@ export function draftFromBlocks(blocks) {
  */
 export async function runDraftCheck({ file, outDir = 'out/inspect', home = getHome(), regions, log = () => {} }) {
   const { blocks } = extractBlocks(file);
-  const read = draftFromBlocks(blocks);
+  const { draft, refs, check, self } = await inspectDraft(draftFromBlocks(blocks), { home, regions, log });
+  fs.mkdirSync(outDir, { recursive: true });
+  const base = path.join(outDir, `${safeFileName(draft.title)}안`);
+  const files = { html: `${base}_검사.html`, checklist: `${base}_자가진단체크리스트.hwpx`, source: path.basename(file) };
+  const [y, m, d] = kstToday().split('-').map(Number);
+  fillSelfCheckForm(files.checklist, self, { date: `${y}. ${m}. ${d}.` });
+  const purpose = draft.articles.find((a) => /목적/.test(a.title))?.text ?? '';
+  fs.writeFileSync(files.html, renderEnactReport({ name: draft.title, purpose, refs, draft, check, lines: [], matrix: tocMatrix(refs.similar), files, inspect: true, self }));
+  return { draft, refs, check, self, files };
+}
+
+/**
+ * 읽은 조례안 하나를 규칙으로 점검 — 파일을 쓰지 않고 AI도 부르지 않는다. runDraftCheck와 MCP 조례안 점검(src/mcp/draft-check.js)이 함께 쓴다.
+ * @param read draftFromBlocks 결과 { title, articles, addenda }
+ * @returns { draft, refs, check, self }
+ */
+export async function inspectDraft(read, { home = getHome(), regions, log = () => {} } = {}) {
   const draft = {
     title: read.title,
     articles: read.articles.map((a) => ({ ...a, title: curlyQuotes(a.title), text: curlyQuotes(a.text), basis: [] })),
@@ -118,12 +134,5 @@ export async function runDraftCheck({ file, outDir = 'out/inspect', home = getHo
   // 필수 위임조례 자가진단 — 대전 법무담당관-2411 체크리스트 항목을 같은 근거(상위법 위임 조항)로 보고 서식에 채운다
   const self = selfCheck(draft, refs);
   log(`자가진단 체크리스트: 자동 판정 ${self.items.filter((x) => x.answer).length}개 항목 · 고칠 것 ${self.items.filter((x) => x.ok === false).length} · 담당자 확인 ${self.items.filter((x) => !x.answer).length}`);
-  fs.mkdirSync(outDir, { recursive: true });
-  const base = path.join(outDir, `${safeFileName(draft.title)}안`);
-  const files = { html: `${base}_검사.html`, checklist: `${base}_자가진단체크리스트.hwpx`, source: path.basename(file) };
-  const [y, m, d] = kstToday().split('-').map(Number);
-  fillSelfCheckForm(files.checklist, self, { date: `${y}. ${m}. ${d}.` });
-  const purpose = draft.articles.find((a) => /목적/.test(a.title))?.text ?? '';
-  fs.writeFileSync(files.html, renderEnactReport({ name: draft.title, purpose, refs, draft, check, lines: [], matrix: tocMatrix(refs.similar), files, inspect: true, self }));
-  return { draft, refs, check, self, files };
+  return { draft, refs, check, self };
 }

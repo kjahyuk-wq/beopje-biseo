@@ -1,0 +1,300 @@
+/**
+ * MCP 2단계 — 개정문·신구조문대비표와 한글 파일(규칙만, 서버 AI 없음).
+ *
+ *   make_amendment_text   현행 조례(이름 또는 원문) + 수정 목록 → 개정문 글, 신구조문대비표(표 글), 자체 대조, 새 문구 인용 확인, 함께 고칠 곳
+ *   write_amendment_hwpx  같은 입력 → 개정안 한글 파일(의안 앞장·개정문·대비표)과 입법예고문 한글 파일을 out/mcp/에 새로 만든다
+ *
+ * 수정 목록은 앱이 쓰는 수정 지시(src/ordinance/edits.js, 별표는 src/ordinance/annex.js)와 같은 모양이고, 검증도 같은 함수(validateAll)를 쓴다
+ * — 번호를 밀어내는 신설 거부, “그 밖에 …” 호 뒤 신설 거부(가지번호로), 바꿀 문구가 실제로 있는지, 조사 받침 등.
+ * 개정문·대비표·의안 앞장·입법예고문은 앱의 개정안 만들기(src/amend-cli.js composeAmendPackage)를 그대로 쓴다. 대전광역시 본청은 본청 예고문 서식.
+ *
+ * 담당자 정보는 author.json을 읽지 않고 인자로만 받는다(없으면 ○○). 파일은 저장소 안 out/mcp/에만, 이름은 날짜·시각·조례 이름으로, 덮어쓰지 않는다.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT } from '../config.js';
+import { searchOwnOrdinances, getOrdinance, lawKey, maskOc } from '../law/api.js';
+import { structureOrdinance } from '../ordinance/structure.js';
+import { loadAnnexTables, isAnnexEdit } from '../ordinance/annex.js';
+import { validateAll } from '../ordinance/draft.js';
+import { composeAmendPackage, writeAmendPackageHwpx } from '../amend-cli.js';
+import { selfCheckText } from '../report/amend-html.js';
+import { safeFileName } from '../bill/text.js';
+import { validNoticeDate } from '../notice/index.js';
+import { CAUTION, ToolError, str, dot, homeOf, withLaw, noteOf } from './common.js';
+
+export const OUT_DIR = path.join(ROOT, 'out', 'mcp');
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;  // 한글 파일 하나의 상한
+export const MAX_DIR_BYTES = 500 * 1024 * 1024;  // out/mcp 폴더 전체 상한 — 넘으면 새로 만들지 않고 정리를 부탁한다
+export const MAX_EDITS = 100;
+const MAX_ORD_TEXT = 300_000;
+
+const EDIT_TYPES = ['replace', 'rewrite', 'insert', 'delete', 'title', 'annex_replace', 'annex_rewrite'];
+const EDIT_KEYS = ['type', 'target', 'row', 'find', 'replace', 'title', 'text', 'why'];
+const VERDICT = { fix: '고쳐야 함', check: '확인', ok: '그대로 둬도 됨' };
+const LEVEL = { error: '고쳐야 함', warn: '확인 필요', info: '참고' };
+
+/** 수정 목록 다듬기 — 빈 칸은 뺀다(앱의 AI 답 다듬기와 같게). 모양이 틀리면 ToolError */
+export function editsOf(list) {
+  if (!Array.isArray(list) || !list.length) throw new ToolError('수정 목록(edits)을 배열로 넣어 주세요. 예) [{"type":"replace","target":"제8조제3호","find":"50퍼센트","replace":"70퍼센트"}]');
+  if (list.length > MAX_EDITS) throw new ToolError(`수정 목록이 너무 많습니다(${list.length}건, 상한 ${MAX_EDITS}건). 나눠서 만들어 주세요.`);
+  return list.map((e, i) => {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) throw new ToolError(`edits[${i}]가 객체가 아닙니다.`);
+    const o = {};
+    for (const k of EDIT_KEYS) if (typeof e[k] === 'string' && e[k].trim()) o[k] = k === 'type' || k === 'target' || k === 'row' ? e[k].trim() : e[k];
+    if (!o.type || !o.target) throw new ToolError(`edits[${i}]에 type과 target이 있어야 합니다. type은 ${EDIT_TYPES.join('·')} 가운데 하나, target은 “제8조제3호”·“별표 1”·“제명”처럼.`);
+    return o;
+  });
+}
+
+/** 원문 글 → 자치법규 객체(법제처 조회 결과와 같은 모양). 조 머리 “제N조(제목)”로 나누고 “부칙” 뒤는 부칙으로 */
+export function ordinanceFromText(text, name, home) {
+  let body = String(text ?? '').replace(/\r\n?/g, '\n');
+  if ((body.match(/\n/g) ?? []).length < 3) body = body.replace(/\s+(?=제\d+조(?:의\d+)?\s*\()/g, '\n').replace(/\s+(?=부\s*칙(?:\s|$))/g, '\n');
+  const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
+  const articles = [], addenda = [];
+  let found = str(name), inAddenda = false;
+  for (const l of lines) {
+    if (/^부\s*칙(?:\s|<|\(|$)/.test(l)) { inAddenda = true; addenda.push(l); continue; }
+    if (inAddenda) { addenda.push(l); continue; }
+    if (/^제\d+(?:장|절)\s/.test(l)) continue; // 장·절 제목
+    const m = l.match(/^제(\d+)조(?:의(\d+))?\s*(?:\(([^)]*)\)|(?=삭\s*제))/);
+    if (m) { articles.push({ jo: +m[1], joSub: m[2] ? +m[2] : 0, label: `제${m[1]}조${m[2] ? '의' + m[2] : ''}`, title: (m[3] ?? '').trim(), text: l }); continue; }
+    if (articles.length) articles.at(-1).text += '\n' + l;
+    else if (!found && /(조례|규칙)$/.test(l) && l.length <= 80) found = l;
+  }
+  if (!found) throw new ToolError('현행 조례 이름을 알 수 없습니다. ordinance에 조례 이름을 적어 주세요.');
+  if (!articles.length) throw new ToolError('원문에서 조(“제1조(목적) …”)를 찾지 못했습니다. 한 줄에 한 조로 넣어 주세요.');
+  return { mst: null, name: found, kind: /규칙$/.test(found) ? '규칙' : '조례', org: home.org, effective: null, link: null, department: null, articles, annexes: [], addenda: [addenda.join('\n')].filter(Boolean) };
+}
+
+/** 현행 조례 — 원문을 받았으면 그것, 아니면 이름으로 법제처(키 없으면 저장본)에서 */
+async function ordinanceOf(args, home) {
+  const raw = typeof args.ordinance_text === 'string' ? args.ordinance_text : '';
+  if (raw.trim()) {
+    if (raw.length > MAX_ORD_TEXT) throw new ToolError(`원문이 너무 깁니다(${raw.length.toLocaleString()}자, 상한 ${MAX_ORD_TEXT.toLocaleString()}자).`);
+    return { ord: ordinanceFromText(raw, args.ordinance, home), from: '넣은 원문', notes: [] };
+  }
+  const want = str(args.ordinance);
+  if (!want) throw new ToolError('현행 조례 이름(ordinance)이나 원문(ordinance_text)을 넣어 주세요. 예) 대전광역시인재개발원 시설사용료 징수조례');
+  const { result, notes, failed, keyless } = await withLaw(async () => {
+    const found = (await searchOwnOrdinances(want, home, { limit: 30 })).filter((f) => f.org === home.org);
+    if (!found.length) return { none: true };
+    const key = lawKey(want);
+    const pick = found.find((f) => lawKey(f.name) === key) ?? (found.length === 1 ? found[0] : null);
+    if (!pick) return { cands: found };
+    return { ord: await getOrdinance(pick.mst) };
+  });
+  if (failed) throw new ToolError(`현행 조례를 가져오지 못했습니다. ${failed} 원문을 ordinance_text로 넣어도 됩니다.`);
+  if (result.none) throw new ToolError(`${home.org} 자치법규에서 “${want}”을(를) 찾지 못했습니다.${keyless ? ' 법제처 키가 없어 저장본만 봤습니다.' : ''} 이름을 확인하거나 원문을 ordinance_text로 넣어 주세요.`);
+  if (result.cands) throw new ToolError(`이름에 “${want}”이(가) 든 자치법규가 ${result.cands.length}건입니다. 이름을 그대로 적어 주세요: ${result.cands.slice(0, 10).map((f) => f.name).join(', ')}`);
+  return { ord: result.ord, from: keyless ? '저장본' : '법제처', notes };
+}
+
+const lines = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean) : []);
+
+/** 입력 → 검증 → 개정안 묶음(파일 없음). 쓸 수 있는 지시가 없으면 pkg null */
+async function prepare(args, { author = {}, noticeDate = null, xref = true } = {}) {
+  const home = homeOf(args.jurisdiction);
+  const edits = editsOf(args.edits);
+  const { ord, from, notes } = await ordinanceOf(args, home);
+  const st = structureOrdinance(ord);
+  // 별표는 별표를 고치는 지시가 있을 때만 받는다(한글 첨부를 표로 읽는 데 시간이 걸린다)
+  const annexes = edits.some(isAnnexEdit) && ord.annexes?.length ? await loadAnnexTables(ord).catch(() => []) : [];
+  const { ok, errors } = validateAll(st, annexes, edits);
+  const rejected = errors.map((e) => ({ 지시: [e.edit.type, e.edit.target, e.edit.row].filter(Boolean).join(' '), 까닭: e.message }));
+  const base = { home, st, ord, from, notes, rejected, unread: annexes.unread ?? [] };
+  if (!ok.length) return { ...base, pkg: null };
+  const draft = {
+    summary: '', reason: str(args.reason), mainPoints: lines(args.main_points),
+    addenda: lines(args.addenda).length ? lines(args.addenda) : ['이 조례는 공포한 날부터 시행한다.'],
+    edits: ok, rejected: errors, warnings: [], trustedNames: [], provider: 'manual', model: 'MCP 수정 목록',
+  };
+  const pkg = await composeAmendPackage(st, draft, { author, noticeDate, annexes, xref });
+  return { ...base, pkg };
+}
+
+const cell = (s) => String(s ?? '').replace(/\|/g, '\\|');
+/** 신구조문대비표 — 행마다 { 현행, 개정안 }과 표 글(마크다운, 칸 안 줄은 <br>) */
+export function compareTable(rows) {
+  const list = rows.map(([o, n]) => ({ 현행: o.join('\n'), 개정안: n.join('\n') }));
+  const md = ['| 현행 | 개정안 |', '|---|---|', ...rows.map(([o, n]) => `| ${o.map(cell).join('<br>')} | ${n.map(cell).join('<br>')} |`)].join('\n');
+  return { list, md };
+}
+
+function head(r) {
+  return {
+    자치법규: r.st.name, 지자체: r.home.org, ...(r.home.note ? { 이름_읽은_방법: r.home.note } : {}),
+    현행_원문: r.from, ...(r.ord.effective ? { 시행일: dot(r.ord.effective) } : {}), ...(r.ord.link ? { 원문주소: r.ord.link } : {}),
+  };
+}
+const rejectedOut = (r) => (r.rejected.length ? { 거부된_지시: r.rejected, 거부_안내: '거부된 지시는 빠졌습니다. 까닭대로 고쳐 다시 불러 주세요.' } : {});
+const unreadOut = (r) => (r.unread.length ? { 읽지_못한_별표: r.unread } : {});
+const checkOut = (pkg) => ({
+  자체_대조: `${selfCheckText(pkg.check.summary, !!pkg.annexCheck)}${pkg.check.summary.errors ? ` · 오류 ${pkg.check.summary.errors}건 — 개정문과 대비표가 서로 맞지 않습니다` : ''}`,
+  ...(pkg.annexCheck ? { 별표_반영: `${pkg.annexCheck.summary.ok}/${pkg.annexCheck.summary.ops} 반영${pkg.annexCheck.summary.sums ? ` · 합계가 맞지 않는 칸 ${pkg.annexCheck.summary.sums}곳` : ''}` } : {}),
+  ...(pkg.warnings.length ? { 검토할_것: pkg.warnings } : {}),
+});
+
+/** 1. 개정문·대비표 글 */
+async function amendmentText(args) {
+  const r = await prepare(args, { author: {}, xref: true });
+  if (!r.pkg) return { ...head(r), 결과: '쓸 수 있는 수정 지시가 없어 개정문을 만들지 못했습니다.', ...rejectedOut(r), ...unreadOut(r), ...noteOf(r.notes), 주의: CAUTION };
+  const { pkg } = r;
+  const table = compareTable(pkg.compareRows);
+  const cited = pkg.citedBy?.items ?? [];
+  return {
+    ...head(r),
+    안_제목: pkg.title,
+    개정문: pkg.amendLines.join('\n'),
+    부칙: pkg.draft.addenda,
+    신구조문대비표: table.list,
+    대비표_글: table.md,
+    ...checkOut(pkg),
+    ...rejectedOut(r),
+    ...unreadOut(r),
+    ...(pkg.citeCheck?.length ? { 새_문구_인용_확인: pkg.citeCheck.map((x) => ({ 등급: LEVEL[x.level] ?? x.level, 조문: x.article ?? null, 내용: maskOc(x.title), ...(x.detail ? { 자세히: x.detail } : {}) })) } : {}),
+    ...(pkg.relatedFixes?.length ? { 함께_고칠_곳: pkg.relatedFixes.map((x) => ({ 곳: x.where, 판정: VERDICT[x.verdict] ?? x.verdict, 까닭: x.reason, ...(x.text ? { 글: x.text } : {}) })) } : {}),
+    ...(cited.length ? { 이_조례를_인용한_자치법규: cited.slice(0, 30).map((x) => ({ 자치법규: x.name, 곳: x.where ?? null, 판정: VERDICT[x.verdict] ?? x.verdict ?? null, 까닭: x.reason ?? null })) } : {}),
+    다음: '한글 파일은 write_amendment_hwpx에 같은 값을 넣으면 out/mcp/ 폴더에 만듭니다.',
+    ...noteOf(r.notes),
+    주의: CAUTION,
+  };
+}
+
+// ── 파일 쓰기 ────────────────────────────────────────────────────────────
+const pad = (n) => String(n).padStart(2, '0');
+/** 한국 시각 “20261201-153012” */
+export function kstStamp(ms = Date.now()) {
+  const d = new Date(ms + 9 * 3600e3);
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
+}
+const inside = (dir, f) => { const rel = path.relative(dir, path.resolve(f)); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
+function dirBytes(dir) {
+  let n = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    n += e.isDirectory() ? dirBytes(f) : fs.statSync(f).size;
+  }
+  return n;
+}
+/** 새 이름으로만 저장 — 같은 이름이 있으면 _2, _3 …(덮어쓰지 않는다) */
+export function saveNew(src, dir, name) {
+  for (let k = 1; k <= 99; k++) {
+    const dst = path.join(dir, k === 1 ? name : name.replace(/\.hwpx$/, `_${k}.hwpx`));
+    if (!inside(dir, dst)) throw new ToolError('저장 경로가 out/mcp 폴더 밖입니다.');
+    try { fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL); return dst; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  throw new ToolError('같은 이름의 파일이 너무 많습니다. out/mcp 폴더를 정리해 주세요.');
+}
+const kb = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+
+/** 2. 한글 파일 */
+async function amendmentHwpx(args) {
+  const a = args.author && typeof args.author === 'object' ? args.author : {};
+  // 담당자 — 받은 칸만(author.json은 읽지 않는다). 비우면 서식의 빈칸(○○)
+  const author = Object.fromEntries([['org', a.org], ['dept', a.dept], ['rank', a.rank], ['name', a.name]].map(([k, v]) => [k, str(v)]).filter(([, v]) => v));
+  const given = str(args.notice_date);
+  const noticeDate = given && validNoticeDate(given) ? given : null;
+  const r = await prepare(args, { author, noticeDate, xref: false });
+  if (!r.pkg) return { ...head(r), 결과: '쓸 수 있는 수정 지시가 없어 파일을 만들지 않았습니다.', ...rejectedOut(r), ...unreadOut(r), ...noteOf(r.notes), 주의: CAUTION };
+  const { pkg } = r;
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  if (dirBytes(OUT_DIR) > MAX_DIR_BYTES) throw new ToolError(`out/mcp 폴더가 ${kb(MAX_DIR_BYTES)}를 넘었습니다. 지난 파일을 정리한 뒤 다시 불러 주세요: ${OUT_DIR}`);
+  const work = fs.mkdtempSync(path.join(OUT_DIR, '.work-'));
+  const made = [];
+  try {
+    const billTmp = path.join(work, 'bill.hwpx'), noticeTmp = path.join(work, 'notice.hwpx');
+    writeAmendPackageHwpx(pkg, billTmp, noticeTmp);
+    for (const f of [billTmp, noticeTmp]) if (fs.statSync(f).size > MAX_FILE_BYTES) throw new ToolError(`만든 한글 파일이 너무 큽니다(${kb(fs.statSync(f).size)}, 상한 ${kb(MAX_FILE_BYTES)}). 저장하지 않았습니다.`);
+    const kind = r.st.kind === '규칙' || /규칙$/.test(r.st.name) ? '규칙' : '조례';
+    const base = `${kstStamp()}_${safeFileName(r.st.name).slice(0, 80)}`;
+    const bill = saveNew(billTmp, OUT_DIR, `${base}_일부개정${kind}안${pkg.warnings.length ? '_검토필요' : ''}.hwpx`);
+    made.push({ 종류: '개정안 — 의안 앞장, 개정문, 신구조문대비표', 경로: bill, 크기: kb(fs.statSync(bill).size) });
+    const notice = saveNew(noticeTmp, OUT_DIR, `${base}_입법예고.hwpx`);
+    made.push({ 종류: pkg.notice.format === 'daejeon' ? '입법예고문 — 대전광역시 본청 서식(공고문, 의안, 개정문·대비표, 관계법령)' : '입법예고문', 경로: notice, 크기: kb(fs.statSync(notice).size) });
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+  return {
+    ...head(r),
+    결과: `한글 파일 ${made.length}개를 만들었습니다.`,
+    만든_파일: made,
+    폴더: OUT_DIR,
+    안_제목: pkg.title,
+    개정문_줄수: pkg.amendLines.length,
+    대비표_행수: pkg.compareRows.length,
+    ...checkOut(pkg),
+    ...rejectedOut(r),
+    ...unreadOut(r),
+    담당자_칸: author.dept ? '입법예고문의 담당 부서 칸에 넣은 부서를 썼습니다. 전화·팩스·전자우편은 빈칸(000)입니다.' : '담당 부서를 넣지 않아 입법예고문의 담당자 칸은 빈칸(○○)입니다.',
+    ...(given && !noticeDate ? { 알림: `공고일 “${given}”을(를) 읽지 못해 비워 두었습니다. YYYY-MM-DD로 적어 주세요.` } : {}),
+    ...noteOf(r.notes),
+    주의: '만든 파일은 초안입니다. 한글에서 열어 개정문·대비표와 예고문 내용을 확인한 뒤 쓰세요. 법률 자문이 아닙니다.',
+  };
+}
+
+const JUR = { type: 'string', description: '조례를 가진 지자체 이름. 예) 대전광역시, 대전 서구' };
+const EDITS = {
+  type: 'array',
+  description: '수정 목록 — 법제비서 수정 지시 모양 그대로. 한 건에 한 자리. '
+    + 'replace: target 자리의 find 글자를 replace로(그 자리의 같은 글자는 모두 바뀜) · rewrite: target 자리 글 전체를 text로 · insert: 새 항·호·조를 text로(조 신설은 title도) · '
+    + 'delete: target 자리 삭제 · title: 조 제목을 replace로 · 제명 바꾸기: target “제명”, type replace(find·replace) 또는 rewrite(text) · '
+    + 'annex_replace: 별표 칸 글자(target “별표 1”, row 란 이름, find, replace) · annex_rewrite: 별표 새로 쓰기(title, text는 한 줄에 한 행, 칸은 “ | ”). '
+    + '번호를 밀어내는 신설은 거부(가지번호 “제4호의2”·“제8조의2”를 쓴다), “그 밖에 …” 호 바로 뒤 신설도 거부(내용이 가장 가까운 호 뒤 가지번호로). '
+    + '예) [{"type":"replace","target":"제8조제3호","find":"50퍼센트","replace":"70퍼센트"},{"type":"insert","target":"제8조제5호","text":"대전광역시가 출자·출연한 기관이 주관하는 직원 교육행사 : 50퍼센트 경감"},{"type":"annex_replace","target":"별표 1","row":"생활관","find":"10,000원","replace":"12,000원"}]',
+  items: {
+    type: 'object',
+    properties: {
+      type: { type: 'string', enum: EDIT_TYPES },
+      target: { type: 'string', description: '자리. 예) 제8조, 제8조제3호, 제4조제2항, 제12조의2, 별표 1, 제명' },
+      find: { type: 'string', description: 'replace·annex_replace: 현행에 실제로 있는 글자' },
+      replace: { type: 'string', description: 'replace·annex_replace: 바꿀 글자 / title: 새 조 제목' },
+      text: { type: 'string', description: 'insert·rewrite: 새 글(항·호 번호는 빼도 됨) / annex_rewrite: 새 표' },
+      title: { type: 'string', description: '조 신설(insert)의 조 제목 / annex_rewrite의 별표 제목' },
+      row: { type: 'string', description: 'annex_replace: 란 이름(예: 생활관)' },
+      why: { type: 'string', description: '고치는 까닭(주요내용에 씀, 선택)' },
+    },
+    required: ['type', 'target'],
+  },
+};
+const COMMON = {
+  jurisdiction: JUR,
+  ordinance: { type: 'string', description: '현행 조례 이름(그대로). 예) 대전광역시인재개발원 시설사용료 징수조례. ordinance_text를 넣으면 그 조례의 이름' },
+  ordinance_text: { type: 'string', description: '현행 조례 원문(선택). 넣으면 법제처에서 찾지 않고 이 글로 만든다. 한 줄에 한 조(“제1조(목적) …”), 항·호는 줄을 나눠도 됨. 별표는 고칠 수 없다' },
+  edits: EDITS,
+  reason: { type: 'string', description: '개정이유(선택) — 의안 앞장·입법예고문에 쓴다' },
+  main_points: { type: 'array', items: { type: 'string' }, description: '주요내용 줄(선택). 없으면 수정 목록의 why와 자리로 만든다' },
+  addenda: { type: 'array', items: { type: 'string' }, description: '부칙 문장(선택). 없으면 “이 조례는 공포한 날부터 시행한다.”' },
+};
+
+export const AMEND_TOOLS = [
+  {
+    name: 'make_amendment_text',
+    description: '현행 조례(이름 또는 원문)와 수정 목록(조·항·호 단위)을 받아 법제비서 규칙으로 일부개정 개정문 글과 신구조문대비표(표 글)를 만든다. '
+      + '자체 대조(개정문과 대비표가 맞는지), 거부된 지시와 까닭, 새 문구의 인용 법령 확인, 같은 조례에서 함께 고칠 곳도 준다. 파일은 만들지 않는다. 서버 AI는 쓰지 않는다. '
+      + '조례 이름으로 찾을 때 법제처 키가 없으면 저장본에 있는 조례만 된다.',
+    inputSchema: { type: 'object', properties: COMMON, required: ['jurisdiction', 'edits'] },
+    run: amendmentText,
+  },
+  {
+    name: 'write_amendment_hwpx',
+    description: '파일을 만듭니다. make_amendment_text와 같은 입력으로 개정안 한글 파일(의안 앞장, 개정문, 신구조문대비표)과 입법예고문 한글 파일(hwpx)을 법제비서 폴더의 out/mcp/에 새로 만들고 저장 경로를 돌려준다. '
+      + '파일 이름은 날짜·시각·조례 이름, 같은 이름이 있으면 덮어쓰지 않고 번호를 붙인다. 대전광역시 본청은 본청 입법예고 서식. 담당자 정보는 넣은 값만 쓰고 없으면 빈칸(○○). 서버 AI는 쓰지 않는다.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...COMMON,
+        notice_date: { type: 'string', description: '입법예고 공고일(선택, YYYY-MM-DD). 없으면 날짜 칸을 비워 둔다' },
+        author: {
+          type: 'object',
+          description: '담당자(모두 선택). 비우면 서식의 빈칸(○○)으로 둔다',
+          properties: { org: { type: 'string', description: '기관' }, dept: { type: 'string', description: '부서. 예) 교육운영과' }, rank: { type: 'string', description: '직급' }, name: { type: 'string', description: '이름' } },
+        },
+      },
+      required: ['jurisdiction', 'edits'],
+    },
+    readOnly: false,
+    run: amendmentHwpx,
+  },
+];

@@ -203,10 +203,34 @@ function bodyAfter(st, applied) {
 }
 
 /**
- * 개정안 + 절차 안내 + 입법예고문
+ * 개정안 + 절차 안내 + 입법예고문 — 파일(한글·보고서)까지 쓴다
  * @param opts { author, noticeDate, annexes: loadAnnexTables 결과 (별표 수정 지시가 있을 때) }
  */
-export async function buildAmendPackage(st, draft, outDir, { author = loadAuthor(), noticeDate = null, annexes = [], citeLookups = {}, xref = true, citedByFrom = null } = {}) {
+export async function buildAmendPackage(st, draft, outDir, opts = {}) {
+  const pkg = await composeAmendPackage(st, draft, opts);
+  const base = path.join(outDir, safe(pkg.title) + (pkg.warnings.length ? '_검토필요' : ''));
+  fs.mkdirSync(outDir, { recursive: true });
+  const noticeFile = path.join(outDir, safe(pkg.notice.title) + '.hwpx');
+  // 같은 이름의 지난 결과 — 덮어쓴다고 알린다 (파일 이름 규칙은 그대로)
+  const overwritten = existingFiles([base + '.hwpx', base + '.html', noticeFile]);
+  writeAmendPackageHwpx(pkg, base + '.hwpx', noticeFile);
+  Object.assign(pkg, { overwritten, files: { hwpx: base + '.hwpx', html: base + '.html', notice: noticeFile } });
+  fs.writeFileSync(base + '.html', renderAmendReport(pkg));
+  return pkg;
+}
+
+/** 개정안 한글 파일(의안 앞장 + 안 + 신·구조문대비표)과 입법예고문 한글 파일을 쓴다 — 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안·대비표 + 관계법령) */
+export function writeAmendPackageHwpx(pkg, billFile, noticeFile) {
+  writeAmendHwpx(billFile, { ...pkg.billDoc, cover: pkg.cover });
+  if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'amend', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related });
+  else writeNoticeHwpx(noticeFile, pkg.notice);
+}
+
+/**
+ * 개정안 만들기에서 파일을 쓰지 않는 부분 — 개정문·신구조문대비표·자체 대조·새 문구 인용 확인·함께 고칠 곳·절차 안내·입법예고문 내용.
+ * buildAmendPackage(앱·명령줄)와 MCP 도구(src/mcp/amend.js)가 함께 쓴다. AI는 부르지 않는다(수정 지시는 받은 것을 그대로 쓴다).
+ */
+export async function composeAmendPackage(st, draft, { author = loadAuthor(), noticeDate = null, annexes = [], citeLookups = {}, xref = true, citedByFrom = null } = {}) {
   const kind = st.kind === '규칙' || /규칙$/.test(st.name) ? '규칙' : '조례';
   // 새로 쓰는 조문 글의 곧은따옴표("시")는 “시”로, 규칙의 부칙은 “이 규칙은 …”으로 (AI 답·기본값을 코드에서 맞춘다)
   // 다만 바꿀 문구(replace)는 현행 조문의 따옴표 꼴을 따른다 — find가 현행 글자 그대로이므로, 현행이 곧은따옴표("제한장소")면 새 문구도 곧은따옴표
@@ -278,9 +302,6 @@ export async function buildAmendPackage(st, draft, outDir, { author = loadAuthor
     ...(annexChk?.summary.sums ? [`별표 합계가 맞지 않는 칸 ${annexChk.summary.sums}곳 — 고친 칸의 소계·계·총계도 함께 고치세요`] : []),
     ...(draft.warnings ?? []), // 지시를 만든 쪽이 남긴 확인 사항 (건강검진 정비안의 오기 정정 등)
   ];
-  const base = path.join(outDir, safe(title) + (warnings.length ? '_검토필요' : ''));
-  fs.mkdirSync(outDir, { recursive: true });
-  const before = existingFiles([base + '.hwpx', base + '.html']); // 같은 이름의 지난 결과 — 덮어쓴다고 알린다 (파일 이름 규칙은 그대로)
   // 절차·예고문 근거: 이 자치법규를 가진 기관의 입법예고·비용추계·심의회 등 규정
   const local = await findLocalRules(st.org).catch(() => null);
   const procedure = procedureFor({ kind, mode: 'amend', org: st.org, text: amendClauseText(draft), addenda: (draft.addenda ?? []).join('\n'), target: amendTargetText(st, draft.edits, annexes), lead: listLeadText(st, draft.edits), edits: draft.edits, reason: draft.reason, summary: draft.summary, local, orgRules: loadOrgProcedure(st.org) });
@@ -296,21 +317,15 @@ export async function buildAmendPackage(st, draft, outDir, { author = loadAuthor
     // _검토필요의 까닭은 앞장(note)에 넣지 않는다 — 정비안 앞장이 한 줄 넘쳐 빈 쪽이 생김(32차 5-2, 10. 28. 한글 실측). 파일 이름·보고서로 알린다
   });
   const billDoc = { title, numberLine: `${numberPrefix(st.org)}${kind} 제        호`, amendLines, addenda: draft.addenda, compareRows, annexPages };
-  writeAmendHwpx(base + '.hwpx', { ...billDoc, cover });
-  const noticeFile = path.join(outDir, safe(notice.title) + '.hwpx');
-  const overwritten = [...before, ...existingFiles([noticeFile])];
   // 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안·대비표 + 관계법령)으로 한 파일에 — 나머지 기관은 공통 틀 그대로
-  if (notice.format === 'daejeon') {
-    const sheet = daejeonSheet({ mode: 'amend', kind, reason: draft.reason, mainPoints, laws, cost: procedure.flags.cost, regulation: procedure.flags.regulation, submitter: submitterOf(st.org, notice), year: notice.year, month: notice.month });
-    // 약칭(이하 “법”이라 한다)은 조례 어디서든 정할 수 있어 전체 글에서 찾는다
-    const abbrText = [...(st.articles ?? []).flatMap((a) => (a.units ?? []).map((u) => u.text)), ...(cited.texts ?? [])].join('\n');
-    // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
-    const related = await relatedOrNames(laws, cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw });
-    writeDaejeonNoticeHwpx(noticeFile, notice, { type: 'amend', doc: billDoc, sheet, related });
-  } else writeNoticeHwpx(noticeFile, notice);
-  const pkg = { st, draft, warnings, citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten, applied, annexApplied, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, files: { hwpx: base + '.hwpx', html: base + '.html', notice: noticeFile } };
-  fs.writeFileSync(base + '.html', renderAmendReport(pkg));
-  return pkg;
+  const daejeon = notice.format === 'daejeon';
+  const sheet = daejeon ? daejeonSheet({ mode: 'amend', kind, reason: draft.reason, mainPoints, laws, cost: procedure.flags.cost, regulation: procedure.flags.regulation, submitter: submitterOf(st.org, notice), year: notice.year, month: notice.month }) : null;
+  // 약칭(이하 “법”이라 한다)은 조례 어디서든 정할 수 있어 전체 글에서 찾는다
+  const abbrText = daejeon ? [...(st.articles ?? []).flatMap((a) => (a.units ?? []).map((u) => u.text)), ...(cited.texts ?? [])].join('\n') : '';
+  // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
+  //   (본청 서식이 아니면 관계법령 발췌를 쓰지 않으므로 조회하지 않는다 — 빈 목록)
+  const related = await relatedOrNames(daejeon ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw });
+  return { st, draft, warnings, citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
 }
 
 /**

@@ -38,7 +38,7 @@ test('initialize → tools/list → tools/call 왕복', async () => {
   assert.deepEqual((await rpc('ping')).result, {});
 
   const list = await rpc('tools/list');
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['checkup_summary', 'ordinance_checkup_detail', 'get_ordinance_text', 'find_delegation_clauses', 'compare_other_regions']);
+  assert.deepEqual(list.result.tools.map((t) => t.name).slice(0, 5), ['checkup_summary', 'ordinance_checkup_detail', 'get_ordinance_text', 'find_delegation_clauses', 'compare_other_regions'], '1단계 다섯 개가 먼저(2단계는 test/mcp-stage2.test.js)');
   for (const t of list.result.tools) {
     assert.match(t.name, /^[a-z]+(_[a-z]+)*$/, '이름은 영어 snake_case');
     assert.match(t.description, /[가-힣]/, '설명은 한국어');
