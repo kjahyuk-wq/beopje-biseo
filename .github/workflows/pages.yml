@@ -6,7 +6,7 @@ name: 결과 사이트 올리기
 on:
   workflow_dispatch:            # 손으로 실행
   push:
-    branches: [master]
+    branches: [main]
     paths: ['snapshot/stats.json.gz', 'scripts/build-site.js', 'scripts/site/**', 'public/index.html', 'src/report/checkup-items*.js', 'src/checkup/bucket.js']
 permissions:
   contents: read
