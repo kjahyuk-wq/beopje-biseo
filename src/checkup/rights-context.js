@@ -11,6 +11,8 @@
  * 낱말 목록을 늘리는 대신 이 세 가지를 따로 판단하고, 판단한 근거(어느 정의·어느 항을 보았는지)를 함께 돌려준다.
  * 여기서는 판단만 한다. 단을 정하는 것은 rights.js의 rightsItems다(찾은 줄은 지우지 않고 ‘참고’로만 내린다).
  */
+import { ruleLowers } from './rights-basis.js';
+
 const nsp = (x) => String(x ?? '').replace(/\s+/g, '');
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 // 받침에 맞춘 조사 — “조례는”, “규정은”
@@ -37,6 +39,9 @@ const BROAD_WORD = /^(?:자|사람|주민|시민|구민|군민|도민|사업자|
 const ENTITY = /(공사|공단|재단|법인|연구원|진흥원|의료원)/;
 const ENTITY_NAME = new RegExp(`${ENTITY.source}\\s*[가-힣]{0,8}\\s*(?:의\\s*)?설립`);
 const ENTITY_PURPOSE = new RegExp(`${ENTITY.source}[^.]{0,40}설립|설립[^.]{0,40}${ENTITY.source}`);
+const ENTITY_NAME2 = /(?:공사|공단|주식회사)\s*(?:설립|설치)/;
+// 세운 기관의 직원·그 기관이 돌리는 시설의 운영자 — 그 기관 안의 사람이다
+const ENTITY_STAFF = /^(?:지출원|분임지출원|출납원|회계직원|임직원|직원|임원|사장|이사장|대표이사|시설운영자|운영자)$/;
 // 시설 이름의 끝말 — 건물·터를 가리키는 말(사업장·공사장처럼 주민이 가진 곳은 뺀다)
 const PLACE_NOUN = /(?:관|장|원|실|센터|시설|공원|회관|마을|숲|터|타운|청사|공간)$/;
 const PRIVATE_NOUN = /(?:사업장|공사장|영업장|작업장|공장|매장|농장|목장|병원|의원|학원|유치원|직원|위원|정원|지원)$/;
@@ -51,6 +56,8 @@ export function ordNatureOf(name = '', purpose = '') {
   const toks = n.replace(/^\S*(?:특별시|광역시|특별자치시|특별자치도|도)(?=\s|$)\s*/, '').split(/[\s,ㆍ·]+/).filter(Boolean);
   const out = { notOrdinance: !!n && !/조례/.test(n), entity: null, facility: null, entrust: /위탁|대행/.test(n) };
   if (ENTITY_NAME.test(n) || (ENTITY.test(n) && ENTITY_PURPOSE.test(p))) out.entity = uniq(['법인', ...(n.match(new RegExp(ENTITY.source, 'g')) ?? [])]);
+  // 일반 규칙 affiliate-staff(2026. 12. 2., 지방공기업법 제73조제1항·출자출연법 제18조제1항) — “○○공사 설치 조례”, “○○ 주식회사 설립 및 운영 조례”도 세운 조례다
+  else if (ruleLowers('affiliate-staff') && ENTITY_NAME2.test(n)) out.entity = uniq(['법인', ...(n.match(/공사|공단|회사/g) ?? [])]);
   // 시설 조례 — “○○관 관리 및 운영 조례”, “○○장 설치ㆍ운영 조례”, “○○실 운영 조례”: 시설 이름 바로 뒤에 설치·관리·운영이 오고, 이름에 ‘운영’이 있다
   const i = toks.findIndex((t) => NAME_VERB.test(t));
   if (i > 0 && /운영/.test(toks.slice(i).join(' '))) {
@@ -154,7 +161,7 @@ export function targetRelation(g, ctx) {
   const nature = ctx.nature ?? {};
   // 산하기관 — 그 조례가 세운 기관에게 한 말이거나, 대상을 따로 적지 않은 감독 조항
   if (nature.entity) {
-    const ent = nature.entity, hitEnt = to.find((w) => ent.some((e) => w.endsWith(e))), entName = ent.filter((e) => e !== '법인').join('·') || '법인';
+    const ent = nature.entity, hitEnt = to.find((w) => ent.some((e) => w.endsWith(e)) || (ruleLowers('affiliate-staff') && !admin && ENTITY_STAFF.test(w))), entName = ent.filter((e) => e !== '법인').join('·') || '법인';
     if (hitEnt || (admin && !to.length)) return { rel: 'affiliate', say: '시가 세운 기관(산하기관)', word: hitEnt ?? ent[ent.length - 1], via: 'name', evidence: `「${ctx.name}」${eun(ctx.name)} ${entName}${eul(entName)} 세우고 운영하는 조례입니다.` };
   }
   // 세운 조례가 아니어도, 명령·검사를 받는 쪽이 재단·공단·진흥원·출연기관이거나 조례가 그 낱말을 시 소속·출연·출자기관으로 정의했으면 산하기관이다
@@ -202,6 +209,7 @@ export function targetRelation(g, ctx) {
 const PROVIDE_ACT = /개방|공급|수거|대출|대여|대관/;
 // 시설 안에서의 이용 — 시가 운영하는 시설일 때만 이용 조건이다(퇴장·퇴관·퇴실·퇴원: 시설에서 나가게 하는 것)
 const USE_ACT = /이용|사용|출입|입장|관람|주차|열람|행사|퇴[장관실원]/;
+const OPEN_SPACE = /공원|숲|길|하천|녹지|산림|계곡|해변|해수욕장|유원지/;
 const isAct = (re) => (a) => new RegExp(`^(?:${re.source})$`).test(a); // “의류수거함”은 수거가 아니다 — 낱말 전체가 그 행위일 때만
 /** 행정기관이 제한·명령하는 대상 행위 — “○○을 제한/중지/명/거부”의 ○○ */
 export function limitedActs(sentence) {
@@ -220,5 +228,9 @@ export function facilityNature(sentence, ctx, { publicPlace = false, privatePlac
   if (provide) return { kind: 'provide', act: provide, facility: fac };
   const use = acts.find(isAct(USE_ACT));
   if (use && (fac || publicPlace)) return { kind: 'use', act: use, facility: fac };
+  // 일반 규칙 facility-inside(2026. 12. 2., 지방자치법 제161조제2항) — 시설 조례에서 시설 안이나 그 이용객(관람객·참배객·이용자)의 행위를 제한하는 것
+  // 공원·숲길·하천처럼 금지행위를 개별 법률이 정한 열린 곳은 빼고 건물형 시설만(법제처 의견제시 13-0261 둘레길 금지행위, 13-0053 공원 사용허가 — 위임 필요)
+  if (fac && ruleLowers('facility-inside') && !OPEN_SPACE.test(fac) && acts.some((a) => /행위$|행동수칙$/.test(a))
+    && /(?:내|안)에서|관람객|참배객|이용객|이용자|입장객|방문객/.test(noParen(sentence))) return { kind: 'use', act: '시설 안의 행위', facility: fac };
   return null;
 }

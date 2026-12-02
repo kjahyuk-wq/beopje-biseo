@@ -1,0 +1,137 @@
+// 권리 제한 검사 — 손으로 확인한 근거 표(config/rights-basis.json)와 근거를 단 일반 규칙(2026. 12. 2.)
+// 실제 조례 문형을 지역 이름만 바꿔 쓴다(법제처·AI 조회 없음). 사례: regulation-review/정확도측정_2026-11/권리제한_근거수작업_2026-12-02.md
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { rightsCollector } from '../src/checkup/rights.js';
+import { loadRightsBasis, manualBasis, ruleLowers, isSidoOrdinance } from '../src/checkup/rights-basis.js';
+
+const art = (jo, title, body) => ({ label: `제${jo}조`, title, text: `제${jo}조(${title}) ${body}` });
+const ord = (articles, name) => ({ name, mst: String(name.length * 100 + articles.length), link: `https://example.test/${name.length}`, articles, kind: '조례', addenda: [], annexes: [] });
+const meta = (o) => ({ name: o.name, mst: o.mst, link: o.link, department: '', kind: o.kind });
+const collect = (o) => { const c = rightsCollector(); c.add(o, meta(o)); const gs = c.groups(new Map()); return gs.flatMap((g) => g.items); };
+// 한 항만 있는 조는 ‘제N조’로 잡힌다
+const at = (items, where) => items.find((x) => x.where === where) ?? items.find((x) => where.startsWith(`${x.where}제`));
+const purpose = (law) => art(1, '목적', `이 조례는 「${law}」에서 위임된 사항과 그 시행에 필요한 사항을 규정함을 목적으로 한다.`);
+
+test('근거 표: 모든 줄에 법령·조문·확인한 원문·핵심어가 있고, 일반 규칙마다 근거 칸이 있다', () => {
+  const t = loadRightsBasis();
+  assert.ok(t.entries.length >= 30);
+  for (const e of t.entries) {
+    assert.ok(e.id && e.law && e.at && e.quote && e.keys?.length, e.id);
+    assert.match(e.at, /^제\d+조/, e.id);
+    assert.ok(['direct', 'deleg', 'fine'].includes(e.kind), e.id);
+  }
+  for (const r of t.rules) {
+    assert.ok(r.basis?.length, r.id);
+    // 근거가 ‘우리 판단’뿐인 규칙은 낮추지 않는다
+    if (r.basis.every((b) => /우리 판단/.test(b))) assert.equal(r.lower, false, r.id);
+    if (r.lower) assert.ok(r.basis.some((b) => /^[①②③]/.test(b)), `${r.id}: 낮추는 규칙은 ①②③ 근거가 있어야`);
+  }
+  assert.equal(ruleLowers('applicant'), false);
+  assert.equal(ruleLowers('basis-table'), true);
+});
+
+test('근거 표가 없으면 아무것도 낮추지 않는다(놓침 금지)', () => {
+  const empty = { entries: [], rules: [] };
+  const g = { title: '저공해조치 명령', sentences: ['시장은 저공해조치대상자동차를 소유한 자에게 저공해조치를 하도록 명령할 수 있다'] };
+  assert.equal(manualBasis(g, { ordName: '가나광역시 자동차 배출가스 저감에 관한 조례', allText: '「대기환경보전법」' }, empty), null);
+});
+
+test('시ㆍ도 조례 가리기', () => {
+  assert.equal(isSidoOrdinance('가나광역시 위험물안전관리 조례'), true);
+  assert.equal(isSidoOrdinance('가나특별시무형유산 보전 및 진흥에 관한 조례'), true);
+  assert.equal(isSidoOrdinance('경기도 가나시 수도 조례'), false);
+  assert.equal(isSidoOrdinance('가나시 수도 조례'), false);
+  assert.equal(isSidoOrdinance('가나광역시 다라구 주차장 조례'), false);
+});
+
+test('대기환경보전법 제58조제1항: 저공해조치 명령은 법률이 조례에 맡긴 것 — 참고로 내리고 근거와 원문을 보인다(부산·수원·서울·대전 같은 문형)', () => {
+  const o = ord([purpose('대기환경보전법'), art(7, '저공해조치 명령', '① 시장은 저공해조치대상자동차를 소유한 자에게 저공해조치를 하도록 명령할 수 있다.')], '가나광역시 자동차 배출가스 저감에 관한 조례');
+  const x = at(collect(o), '제7조제1항');
+  assert.equal(x.tier, 3);
+  assert.equal(x.basisKind, 'manual');
+  assert.equal(x.basisId, 'air-58-1');
+  assert.equal(x.why, '법률이 조례에 맡긴 내용으로 보입니다(근거: 「대기환경보전법」 제58조제1항).');
+  assert.match(x.ground, /“시ㆍ도지사 또는 시장ㆍ군수는 … 자동차 및 건설기계의 소유자에게 그 시ㆍ도 또는 시ㆍ군의 조례에 따라/);
+  assert.match(x.ground, /config\/rights-basis\.json/);
+  // 조례가 그 법령을 인용하지 않았으면 표를 쓰지 않는다
+  const o2 = ord([art(7, '저공해조치 명령', '① 시장은 저공해조치대상자동차를 소유한 자에게 저공해조치를 하도록 명령할 수 있다.')], '가나광역시 자동차 배출가스 저감에 관한 조례');
+  assert.notEqual(at(collect(o2), '제7조제1항')?.basisKind, 'manual');
+});
+
+test('물환경보전법 제51조: 공공폐수처리시설 유입처리 승인·배수설비 승인은 법률이 직접 정함', () => {
+  const o = ord([purpose('물환경보전법'),
+    art(4, '유입처리 승인', '① 공공폐수처리시설에 오수ㆍ폐수를 유입 처리하고자 하는 사업자는 별지 제1호서식에 따라 시장에게 유입처리 승인을 받아야 한다.'),
+    art(5, '배수설비 설치', '② 제1항에 따른 배수설비를 설치하고자 하는 자는 별지 제3호서식에 따라 시장의 사전 승인을 받아야 한다.')], '가나광역시 공공폐수처리시설 운영 및 비용부담 조례');
+  const items = collect(o);
+  assert.equal(at(items, '제4조제1항').basisId, 'water-51-3');
+  assert.equal(at(items, '제5조제2항').basisId, 'water-51-5');
+  assert.match(at(items, '제4조제1항').why, /직접 정한 의무·권한.*「물환경보전법」 제51조제3항/);
+});
+
+test('놓침 막기: 법 이름만 같고 조례가 넓힌 것은 표로 내리지 않는다', () => {
+  // 비산먼지 조례의 개선명령(수원 W1-058, 진짜 문제) — 소음ㆍ진동관리법 제38조는 운행차 개선명령이다
+  const dust = ord([purpose('소음ㆍ진동관리법'), art(13, '개선명령', '③ 시장은 제8조 및 제9조를 위반한 공사장의 사업자에게 개선명령을 할 수 있다.')], '가나시 생활소음ㆍ진동과 비산먼지 저감에 관한 조례');
+  assert.notEqual(at(collect(dust), '제13조제3항')?.basisKind, 'manual');
+  // 시지정문화유산을 시 밖으로 반출하는 허가(부산 B1-054, 애매) — 제74조제1항은 국외 수출·반출만 준용
+  const out = ord([purpose('문화유산의 보존 및 활용에 관한 법률'), art(12, '반출 허가', '② 시지정문화유산을 시 관할구역 밖으로 반출하려는 자는 시장의 허가를 받아야 한다.')], '가나광역시 문화유산의 보존 및 활용에 관한 조례');
+  assert.notEqual(at(collect(out), '제12조제2항')?.basisKind, 'manual');
+  // 도로법 제35조 공사시행 명령에 조례가 더한 기한(“20일 이내에 완료”)
+  const road = ord([purpose('도로법'), art(3, '횡단차도 설치', '① 시장은 보도구역 내에 횡단차도를 설치할 때 해당 원인자에게 횡단차도설치공사의 시행을 명할 수 있다. ② 제1항의 공사시행명령을 받은 원인자는 명령서 접수일부터 20일 이내에 횡단차도설치공사를 완료하여야 한다.')], '가나광역시 보도구역 내 횡단차도 설치에 관한 조례');
+  const items = collect(road);
+  assert.equal(at(items, '제3조제1항').basisId, 'road-35-1');
+  assert.notEqual(at(items, '제3조제2항')?.basisKind, 'manual', '조례가 더한 기한은 남긴다');
+});
+
+test('‘누구든지’ 금지: 법률이 ‘누구든지’ 금지를 직접 정한 줄로만 내린다', () => {
+  const smoke = ord([purpose('국민건강증진법'), art(5, '금연구역의 지정', '④ 누구든지 제1항에 따라 지정된 금연구역에서 흡연을 해서는 아니된다.')], '가나특별시 금연환경 조성 및 간접흡연 피해방지조례');
+  const x = at(collect(smoke), '제5조제4항');
+  assert.equal(x.basisId, 'smoke-9-7');
+  assert.equal(x.tier, 3);
+  // 같은 도로법을 인용해도 ‘누구든지 방치 금지’는 표에 없다 — 그대로 둔다
+  const pm = ord([purpose('도로법'), art(3, '이용자의 준수사항', '③ 누구든지 개인형 이동장치를 보도에 방치하여서는 아니 된다. 도로를 점용하는 경우 원상회복하여야 한다.')], '가나시 개인형 이동장치 안전 조례');
+  assert.notEqual(at(collect(pm), '제3조제3항')?.basisKind, 'manual');
+});
+
+test('과태료 줄: 법이 정한 상한 안이고 시ㆍ도 조례일 때만(위험물안전관리법 제39조제6항 200만원)', () => {
+  const body = (won) => [purpose('위험물안전관리법'), art(8, '과태료', `① 소방본부장은 다음 각 호의 어느 하나에 해당하는 자에 대하여 ${won} 이하의 과태료를 부과한다. 1. 제4조를 위반하여 승인을 받지 아니한 자`)];
+  assert.equal(at(collect(ord(body('100만원'), '가나광역시 위험물안전관리 조례')), '제8조제1항').basisId, 'danger-39-6');
+  assert.notEqual(at(collect(ord(body('300만원'), '가나광역시 위험물안전관리 조례')), '제8조제1항')?.basisKind, 'manual', '상한을 넘으면 남긴다');
+  assert.notEqual(at(collect(ord(body('100만원'), '경기도 가나시 위험물안전관리 조례')), '제8조제1항')?.basisKind, 'manual', '시ㆍ도 조례가 아니면');
+});
+
+test('일반 규칙 affiliate-staff: 공사 설치 조례의 지출원, 주식회사 설립 조례의 회사(지방공기업법 제73조·출자출연법 제18조)', () => {
+  const a = ord([art(16, '회계처리', '② 지출원은 회계업무 처리 시 제1항에 따른 전자적 회계시스템을 이용하여야 한다.')], '가나교통공사 설치 조례');
+  assert.deepEqual([at(collect(a), '제16조제2항').tier, at(collect(a), '제16조제2항').basisKind], [3, 'staff']);
+  const b = ord([art(6, '사업계획', '① 회사는 회계연도마다 사업계획 등을 작성하고, 그에 따른 예산을 회계연도 개시 전까지 편성하여야 한다.')], '가나그린에너지 주식회사 설립 및 운영에 관한 조례');
+  assert.deepEqual([at(collect(b), '제6조제1항').tier, at(collect(b), '제6조제1항').basisKind], [3, 'staff']);
+  // 세운 조례가 아니면 ‘직원’이라도 묶지 않는다
+  const c = ord([art(6, '준수사항', '① 사업자는 회계연도마다 사업계획을 작성하여 시장에게 제출하여야 한다.')], '가나시 에너지 조례');
+  assert.notEqual(at(collect(c), '제6조제1항')?.basisKind, 'staff');
+});
+
+test('일반 규칙 civil-servant: 공무국외출장 조례의 출장자 의무는 공무원 복무(지방공무원법 제59조)', () => {
+  const o = ord([art(11, '출장 중 보고', '① 공무국외출장자는 국외에서 업무 수행 중 특수한 사정이 발생하였을 때에는 즉시 시장에게 보고하여야 한다.')], '가나광역시 공무국외출장 조례');
+  const x = at(collect(o), '제11조제1항');
+  assert.deepEqual([x.tier, x.basisKind], [3, 'internal']);
+  assert.match(x.ground, /지방공무원법 제59조: 공무원의 복무에 필요한 사항은/);
+});
+
+test('일반 규칙 facility-inside: 시설 조례 안의 행위 제한, 공중화장실 개방시간(지방자치법 제161조제2항)', () => {
+  const m = ord([art(6, '관람 제한', '② 시장은 박물관 내에서 다음 각 호의 행위를 제한할 수 있다. 1. 흡연 2. 음식물 반입')], '가나근현대역사관 운영 조례');
+  assert.deepEqual([at(collect(m), '제6조제2항').tier, at(collect(m), '제6조제2항').basisKind], [3, 'facility']);
+  const t = ord([art(11, '개방시간', '② 다만, 공중화장실의 상시 개방이 어려운 경우에는 다음 각 호와 같이 개방시간을 제한할 수 있다.')], '가나시 공중화장실 설치 및 관리 조례');
+  assert.deepEqual([at(collect(t), '제11조제2항').tier, at(collect(t), '제11조제2항').basisKind], [3, 'facility']);
+  // 시설 조례가 아니면 ‘행위 제한’을 내리지 않는다
+  const n = ord([art(6, '행위 제한', '② 시장은 하천구역 내에서 다음 각 호의 행위를 제한할 수 있다.')], '가나시 하천 관리 조례');
+  assert.notEqual(at(collect(n), '제6조제2항')?.basisKind, 'facility');
+});
+
+test('일반 규칙 fee-evasion: 부정한 방법으로 사용료를 내지 아니한 자의 3배 과태료(지방자치법 제156조제2항)', () => {
+  const o = ord([art(69, '과태료', '② 시장은 거짓 그 밖의 부정한 방법으로 제33조에 따른 사용료를 내지 아니한 자에게는 내야 할 사용료의 3배에 해당하는 과태료를 부과한다.')], '가나특별시 국가유산 보존 및 활용에 관한 조례');
+  const x = at(collect(o), '제69조제2항');
+  assert.deepEqual([x.tier, x.basisKind], [3, 'law156']);
+  // 6배는 범위 밖 — 1단
+  const o6 = ord([art(69, '과태료', '② 시장은 거짓 그 밖의 부정한 방법으로 제33조에 따른 사용료를 내지 아니한 자에게는 내야 할 사용료의 6배에 해당하는 과태료를 부과한다.')], '가나특별시 국가유산 보존 및 활용에 관한 조례');
+  assert.equal(at(collect(o6), '제69조제2항').tier, 1);
+});
