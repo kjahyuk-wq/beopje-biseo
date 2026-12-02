@@ -184,7 +184,7 @@ function impactTab(r, idx) {
 
   const groups = new Map();
   for (const o of im.ordinances) { if (!groups.has(o.org)) groups.set(o.org, []); groups.get(o.org).push(o); }
-  const orgs = [...groups.keys()].sort((a, b) => orgOrder(a) - orgOrder(b) || a.localeCompare(b, 'ko'));
+  const orgs = [...groups.keys()].sort((a, b) => orgOrder(a) - orgOrder(b) || String(a).localeCompare(String(b), 'ko'));
   const countBy = (list, lv) => list.filter((o) => o.level === lv).length;
 
   const filters = `<div class="filters" data-bill="${idx}">

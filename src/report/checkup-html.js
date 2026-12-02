@@ -292,7 +292,7 @@ export function renderCheckupReport(r, { local = new Map(), fresh = null } = {})
   const dirN = d && !d.error ? new Set(d.issues.map(placeKey)).size : 0;
 
   // 부서 목록 — 항목에 적힌 부서 모두(위임 공백은 그 법령을 인용한 우리 자치법규의 부서)
-  const depts = [...new Set(items.flatMap((x) => x.depts).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const depts = [...new Set(items.flatMap((x) => x.depts).filter((d) => typeof d === 'string' && d))].sort((a, b) => a.localeCompare(b, 'ko'));
   const anyNoDept = items.some((x) => x.depts.every((v) => !v));
   // 조례·규칙 가운데 부서가 적힌 것 — 법제처 자치법규 자료는 담당부서명이 대부분 비어 있다(대전 942건 중 5건, 2026. 11. 22.)
   const ordDeptKnown = r.issues.filter((x) => x.ordinance.department).length;

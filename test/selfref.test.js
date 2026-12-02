@@ -170,3 +170,11 @@ test('검진 수집기·보고서: 자치법규별 묶음, 0건이면 칸을 숨
   assert.equal(reportItems(renderCheckupReport({ ...base, selfRefs: [] })).length, 0);
   assert.equal(reportItems(renderCheckupReport(base)).length, 0); // 예전 결과(칸 없음)
 });
+
+test('조 이동 연혁 메모 “[제10조에서 이동, 종전 제9조는 제8조로 이동 <…>]” 안의 조 번호는 인용이 아니다 — 서울시립대 운영위원회 규칙 제9조 꼴', () => {
+  const o = ord([
+    art(1, '목적', '이 규칙은 운영위원회에 필요한 사항을 정한다.'),
+    art(9, '운영세칙', '이 규칙에 규정한 것 이외에 필요한 사항은 위원회의 의결을 거쳐 위원장이 정한다. [제10조에서 이동, 종전 제9조는 제8조로 이동 <2017.4.6.>]'),
+  ]);
+  assert.deepEqual(targets(selfRefsOf(o)), []);
+});
