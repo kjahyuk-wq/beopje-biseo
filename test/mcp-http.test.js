@@ -102,8 +102,9 @@ test('세션: 헤더 없으면 400, 모르는 값이면 404, DELETE로 끝내면
   assert.equal(bad.status, 404);
   assert.equal((await req(s.port, 'DELETE', '/mcp', { headers: { 'mcp-session-id': sid } })).status, 204);
   assert.equal((await rpc(s.port, sid, { jsonrpc: '2.0', id: 3, method: 'tools/list' })).status, 404, '끝낸 세션');
-  const oldVer = await rpc(s.port, 'x', { jsonrpc: '2.0', id: 4, method: 'ping' }, { 'mcp-protocol-version': '1999-01-01' });
-  assert.equal(oldVer.status, 400, '모르는 MCP 판');
+  // 모르는 MCP 판 헤더는 거절하지 않는다(커넥터가 새 판을 보낼 수 있음) — 세션 검사만 한다
+  const oldVer = await rpc(s.port, 'x', { jsonrpc: '2.0', id: 4, method: 'ping' }, { 'mcp-protocol-version': '2099-01-01' });
+  assert.equal(oldVer.status, 404, '모르는 판이어도 판 때문에 400이 아니다(모르는 세션이라 404)');
 });
 
 test('GET /mcp는 405, Accept가 SSE뿐이면 SSE 한 건, Content-Type이 JSON이 아니면 415', async () => {

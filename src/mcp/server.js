@@ -15,7 +15,7 @@ import { TOOLS, callTool, ToolError } from './tools.js';
 import { maskOc } from '../law/api.js';
 
 export const SERVER_INFO = { name: 'regulation-agent', title: '법제비서', version: '0.2.0' };
-export const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+export const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const INSTRUCTIONS = '법제비서: 지자체 자치법규(조례·규칙) 건강검진 결과와 근거 자료를 읽어 주는 도구입니다. 판정은 법제비서의 규칙이 한 것이고, 자동 점검 결과이며 법률 자문이 아닙니다. '
   + '검진 요약은 checkup_summary, 조례 하나는 ordinance_checkup_detail, 원문은 get_ordinance_text, 조례를 새로 만들 때는 find_delegation_clauses와 compare_other_regions를 쓰세요. '
   + '조례안 초안 점검은 start_draft_check로 시작해 get_draft_check_result로 결과를 받고, 일부개정은 make_amendment_text로 개정문·신구조문대비표를 만든 뒤 write_amendment_hwpx로 한글 파일을 만드세요(파일을 만드는 도구는 이것 하나). '

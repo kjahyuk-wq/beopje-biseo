@@ -231,8 +231,7 @@ export function createRemoteServer(opts = {}) {
   async function onMcpPost(req, res, url) {
     const ct = String(req.headers['content-type'] ?? '');
     if (!/application\/json/i.test(ct)) return send(res, 415, jsonErr(null, -32600, 'Content-Type은 application/json이어야 합니다.'));
-    const pv = req.headers['mcp-protocol-version'];
-    if (pv && !PROTOCOLS.includes(String(pv))) return send(res, 400, jsonErr(null, -32600, `지원하지 않는 MCP 판입니다: ${String(pv).slice(0, 20)}`));
+    // MCP 판 헤더는 모르는 값이어도 거절하지 않는다 — Claude.ai 커넥터가 더 새 판을 보내 400으로 끊긴 일(2026. 12. 2.). 도구 동작은 판과 무관하다.
     // 사용자 키(선택) — 주소의 ?oc= 또는 X-Law-Oc 헤더
     const given = String(req.headers['x-law-oc'] ?? url.searchParams.get('oc') ?? '').trim();
     if (given && !OC_RE.test(given)) return send(res, 400, jsonErr(null, -32600, '법제처 키(oc) 모양이 올바르지 않습니다.'));
