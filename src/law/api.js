@@ -312,6 +312,8 @@ async function fetchApi(url, oc, cacheFile) {
   const text = await res.text();
   if (!text.trim().startsWith('{')) throw new Error('법제처 API가 JSON 대신 안내 페이지를 돌려줬습니다 — 인증키(OC) 승인 상태를 확인하세요. 다른 PC에서 처음 쓰는 경우 open.law.go.kr의 OPEN API 신청 정보에 이 PC의 IP(또는 도메인) 등록이 필요할 수 있습니다.');
   const json = JSON.parse(text);
+  // IP 미등록 등 인증 실패: {"result":"사용자 정보 검증에 실패하였습니다.","msg":…} — 저장하면 빈 목록으로 굳는다(2026. 12. 2. 서울 목록 0건 사고)
+  if (typeof json?.result === 'string' && /검증에\s*실패|인증/.test(json.result)) throw new Error(`법제처 API 오류(인증): ${json.result} ${json.msg ?? ''}`.trim());
   // HTTP 200이어도 검색 결과가 오류 코드일 수 있다 — 캐시하지 않고 오류로 (빈 결과로 보면 “찾을 수 없음”으로 오판한다)
   const body = Object.values(json)[0];
   if (body && typeof body === 'object' && body.resultCode && body.resultCode !== '00') throw new Error(`법제처 API 오류(${body.resultCode}): ${body.resultMsg ?? ''}`);

@@ -1,6 +1,7 @@
 /**
  * 자가진단 회귀 시험 — 대전광역시 후보 91건 전수 점검(2026. 12. 1.)의 판정을 기대값으로 고정한다.
- *   맞음 11건은 ‘확인 필요’로 남고, 틀림 69건은 지우지 않고 ‘참고’로, 애매 11건은 어느 쪽이든 된다.
+ *   맞음 10건은 ‘확인 필요’로 남고, 틀림 70건은 지우지 않고 ‘참고’로, 애매 11건은 어느 쪽이든 된다.
+ *   24번(도시 및 주거환경정비 조례 제60조④)은 처음 ‘맞음’이었으나 2026. 12. 2. 사용자 판단으로 ‘틀림’ — 골자는 ①~③에 있고 세부만 규칙에 맡겼다.
  *   놓침 금지: 91줄 가운데 사라지는 줄이 없어야 한다.
  * 자료(test/fixtures/selfcheck-daejeon91.json.gz)는 그때 판정에 쓴 자치법규 조문과 인용한 법령 조(법제처 공개 자료)다.
  * 법제처·AI를 부르지 않는다.
@@ -13,6 +14,9 @@ import { selfCheck } from '../src/enact/selfcheck.js';
 import { renderSelfCheckAll } from '../src/enact/selfcheck-all.js';
 
 const data = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('./fixtures/selfcheck-daejeon91.json.gz', import.meta.url))).toString('utf8'));
+// 사용자 판단으로 바뀐 판정(2026. 12. 2.) — 자료 파일은 그때 판정 그대로 두고 여기서 고친다
+const REJUDGED = { 24: '틀림' };
+for (const e of data.expected) if (REJUDGED[e.n]) e.verdict = REJUDGED[e.n];
 const jo = (a) => String(a ?? '').replace(/\(.*$/, '').replace(/\s+/g, '');
 // 자치법규마다 판정 — 이미 있는 자치법규를 훑는 방식(existing)
 const run = (existing = true) => new Map(data.cases.map((c) => [c.draft.title, selfCheck(c.draft, { home: data.home, laws: c.laws, existing })]));
@@ -27,9 +31,9 @@ test('전수 점검 91건: 사라지는 줄이 없고, 맞음은 ‘확인 필�
   const got = data.expected.map((e) => ({ ...e, row: pick(e) }));
   assert.deepEqual(got.filter((e) => !e.row).map((e) => e.n), [], '놓침 금지 — 후보를 지우지 않는다');
   const fit = (e) => (e.verdict === '맞음' ? e.row.lv === 2 : e.verdict === '틀림' ? e.row.lv === 3 : true);
-  // 맞음 11건은 모두 ‘확인 필요’
-  assert.deepEqual(got.filter((e) => e.verdict === '맞음').map((e) => [e.n, e.row.lv]), [11, 24, 33, 46, 53, 66, 73, 74, 78, 81, 91].map((n) => [n, 2]));
-  // 틀림 69건 가운데 ‘참고’로 가지 못한 것 — 본문이 그 법을 줄여 부르며 여러 조에서 인용해 위임조례와 가르지 못했다(26 도시개발체비지 관리 조례).
+  // 맞음 10건은 모두 ‘확인 필요’
+  assert.deepEqual(got.filter((e) => e.verdict === '맞음').map((e) => [e.n, e.row.lv]), [11, 33, 46, 53, 66, 73, 74, 78, 81, 91].map((n) => [n, 2]));
+  // 틀림 70건 가운데 ‘참고’로 가지 못한 것 — 본문이 그 법을 줄여 부르며 여러 조에서 인용해 위임조례와 가르지 못했다(26 도시개발체비지 관리 조례).
   //   68 절수설비 조례는 재점검(2026. 12. 2.)에서 풀었다 — 제4조의 인용은 법의 대상을 “제외한” 곳을 가리킨 것이라 위임을 받은 조로 세지 않는다
   assert.deepEqual(got.filter((e) => !fit(e)).map((e) => e.n), [26]);
   assert.equal(got.filter(fit).length, 90);
@@ -41,7 +45,7 @@ test('전수 점검 91건: 사라지는 줄이 없고, 맞음은 ‘확인 필�
   }
   // 점검 항목별 수(91줄): 1번 75줄 가운데 확인 필요 11, 참고 64
   const by = {}; for (const e of got) { by[e.no] ??= { 2: 0, 3: 0 }; by[e.no][e.row.lv]++; }
-  assert.deepEqual(by, { 1: { 2: 11, 3: 64 }, 2: { 2: 0, 3: 2 }, 3: { 2: 2, 3: 6 }, 4: { 2: 0, 3: 2 }, 6: { 2: 0, 3: 1 }, '7-1': { 2: 1, 3: 0 }, '7-2': { 2: 2, 3: 0 } });
+  assert.deepEqual(by, { 1: { 2: 11, 3: 64 }, 2: { 2: 0, 3: 2 }, 3: { 2: 1, 3: 7 }, 4: { 2: 0, 3: 2 }, 6: { 2: 0, 3: 1 }, '7-1': { 2: 1, 3: 0 }, '7-2': { 2: 2, 3: 0 } });
 });
 
 test('1번 위임근거 명시: 본문에 이름만 나온 법은 위임 근거로 보지 않고 참고로 — 법인 종류, 정의에서 빌린 용어, “제외한다” 괄호, 지원 수단', () => {
@@ -101,9 +105,10 @@ test('3번 재위임: 골자는 조례에 두고 나머지·세부만 규칙에 
   const c = rowsOf(D('공유재산 관리 조례')).find((r) => r.no === '3');
   assert.equal(c.lv, 3); assert.equal(c.why, '시청 내부 사무'); assert.match(c.detail, /시청 내부 사무라 대체로 괜찮습니다/);
   assert.equal(rowsOf(D('행정기구 및 정원 조례')).find((r) => r.no === '3').why, '시청 내부 사무');
-  // 도시 및 주거환경정비 조례 제60조제4항 — 조 제목의 핵심(지급기준)까지 통째로 넘김: ‘세부적인’이라는 말이 있어도 그대로
+  // 도시 및 주거환경정비 조례 제60조제4항 — 조 제목의 핵심(지급기준)이 있어도 ①~③에 대상·요건·절차·제외 사유가 있고 “세부적인 사항”만 넘김: 참고(2026. 12. 2. 사용자 판단)
   const d = rowsOf(D('도시 및 주거환경정비 조례')).find((r) => r.no === '3');
-  assert.equal(d.lv, 2); assert.match(d.detail, /기준 없이 규칙으로 넘긴 것으로 보입니다/);
+  assert.equal(d.lv, 3); assert.equal(d.why, '골자(대상·요건·절차)는 조례에 있고 세부만 규칙에 맡겼습니다');
+  assert.match(d.detail, /금액 상한\(지급한도 등\)이 규칙에만 있으면 조례에 두는 것도 검토하세요\.$/);
   // 항 번호 앞에서 끊어 그 항만 인용한다(조 전체를 한 문장으로 읽지 않는다)
   assert.ok(a.detail.indexOf('”') < 60);
 });

@@ -117,7 +117,23 @@ function matterWords(s) {
 const REMAINDER = /그\s*밖[에의]|(?:규정|정)(?:한|하고\s*있는|하는|된)\s*(?:것|사항)\s*(?:외에|이외에|밖에)|규정하지\s*아니한\s*사항/;
 // 나머지라도 넘기면 안 되는 핵심 — 한도액·조건, 지급·선정 기준(서울 기후대응기금 조례 제6조⑤, 도시 및 주거환경정비 조례 제91조)
 const KEY_MATTER = /한도액|조건|지급\s*기준|선정\s*기준/;
-function softRedelegation(s, a, hit = null) {
+// 세부만 넘기는 꼴 — “세부적인 사항”, “세부사항”, “구체적인 사항”
+const DETAIL_ONLY = /(?:세부적인|세부|구체적인)\s*사항/;
+/**
+ * 조례 문장들에 든 골자 — 대상(누구에게), 요건(어떤 경우), 절차(신청·심의·통지), 제외 사유
+ * (대전 도시 및 주거환경정비 조례 제60조①~③: 신고·고발한 자, 형 확정 등의 경우, 위원회 의결·자료 제출·통지, 이미 신고된 건·익명 제외 — 2026. 12. 2. 사용자 판단)
+ */
+function gistOf(sentences) {
+  const got = new Set();
+  for (const x of sentences) {
+    if (/(?:한|하는|된|받은|있는)\s*자(?:에게|에\s*대하여|를|는|가)|대상(?:은|으로|자)/.test(x)) got.add('대상');
+    if (/그러하지\s*아니|제외(?:한다|하고|하며)|(?:지급|지원)하지\s*아니|할\s*수\s*없다/.test(x)) got.add('제외');
+    else if (/(?:경우|때)(?:에는|에|)\s/.test(x) && /할\s*수\s*있다|하여야\s*한다|지급|지원|선정/.test(x) || /요건/.test(x)) got.add('요건');
+    if (/의결|심의|심사|신청|제출|통지|공고|거쳐/.test(x)) got.add('절차');
+  }
+  return [...got];
+}
+function softRedelegation(s, a, hit = null, articles = []) {
   const lead = s.split(/사항은|사항을/)[0] ?? '';
   const others = sentencesOf(a.text).filter((x) => x !== s && !/^제\s*\d+\s*조/.test(x.replace(/\s+/g, '')) && x.replace(/\s+/g, '').length >= 15);
   const PUBLIC = /요금|사용료|수수료|부담금|과태료|이용료|감면|자격|허가|신고|제한|의무|대상자|지급\s*기준|선정\s*기준/;
@@ -134,6 +150,13 @@ function softRedelegation(s, a, hit = null) {
   if (REMAINDER.test(lead) && !KEY_MATTER.test(lead) && !lawRest && (others.length >= 1 || /하되|하고,|하며,/.test(lead))) return { why: '골자는 조례에 있고 나머지만 규칙에 맡김', how: HOW };
   if (/하되,?[^.]*?(?:세부|자세한|구체적인)[^.]*?$/.test(lead)) return { why: '같은 문장에서 원칙을 정하고 세부만 규칙에 맡김', how: HOW.replace('앞 항에서', '같은 문장이나 앞 항에서') };
   if (/세부|자세한|구체적인/.test(lead) && others.length >= 2 && !core) return { why: '골자는 조례에 있고 세부만 규칙에 맡김', how: HOW };
+  // 조 제목의 핵심 낱말이 있어도, 같은 조의 다른 항(또는 이 문장이 가리킨 앞 조)에 골자가 둘 이상 있고 세부만 넘기면 참고.
+  // 한도액·조건·지급기준을 넘기면 조례에 요건이 있어야 한다 — 골자 없이 통째로 넘긴 것(서울 도시정비 조례 제91조)은 그대로 확인 필요
+  if (DETAIL_ONLY.test(s) && !lawRest) {
+    const cited = [...String(lead).matchAll(/(?<!(?:법|영|령|」)\s*)제(\d+)조(?:의(\d+))?/g)].map((m) => articles.find((b) => b !== a && +b.jo === +m[1] && +(b.joSub || 0) === +(m[2] || 0))).filter(Boolean);
+    const gist = gistOf([...others, ...cited.flatMap((b) => sentencesOf(b.text))]);
+    if (gist.length >= 2 && (!KEY_MATTER.test(lead) || gist.includes('요건'))) return { why: '골자(대상·요건·절차)는 조례에 있고 세부만 규칙에 맡겼습니다', how: '같은 조의 다른 항이나 앞 조에 골자가 있으면 대체로 괜찮습니다. 금액 상한(지급한도 등)이 규칙에만 있으면 조례에 두는 것도 검토하세요.' };
+  }
   return null;
 }
 
@@ -300,11 +323,11 @@ export function selfCheck(draft, refs) {
         const w0 = matterWords(blob);
         const old = blob && blob !== s ? deleg.find((d) => d.delegation.some((x) => { const w = matterWords(x); return w.length && w0.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length); })) : null;
         if (!old) continue;
-        const soft0 = softRedelegation(s, a);
+        const soft0 = softRedelegation(s, a, null, articles);
         res['3'].found.push({ article: joName(a), lv: 3, why: soft0?.why ?? '짝지은 위임 조항과 같은 일인지 분명하지 않음', detail: `“${clip(s)}” — 상위법(「${old.law}」 ${old.label})이 조례에 맡긴 일과 같은 일인지 분명하지 않습니다. ${soft0?.how ?? '같은 일이 아니면 그대로 두어도 됩니다. 같은 일이면 기준·절차의 골자가 조례에 있는지 보세요.'}`, law: old.law });
         continue;
       }
-      const soft = existing ? softRedelegation(s, a, hit2) : null;
+      const soft = existing ? softRedelegation(s, a, hit2, articles) : null;
       if (soft) res['3'].found.push({ article: joName(a), lv: 3, why: soft.why, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례에 맡긴 일과 이어진 조에서 규칙으로 넘긴 문장입니다. ${soft.how}`, law: hit2.law });
       else res['3'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례로 정하라고 한 사항을 기준 없이 규칙으로 넘긴 것으로 보입니다. 기준·절차의 골자는 조례에 쓰고 세부만 규칙에 맡기세요.`, law: hit2.law });
     }
