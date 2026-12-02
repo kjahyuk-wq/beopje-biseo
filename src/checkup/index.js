@@ -29,6 +29,7 @@ import { fineDecreeItems } from './fines-decree.js';
 import { loadAnnexTables } from '../ordinance/annex.js';
 import { kstToday } from '../config.js';
 import { pickSplitLaw } from './split-pick.js';
+import { applyCommonGaps } from './common-gaps.js';
 
 // 보고서도 이 순서로 보여 준다 — 확실한 것(법제처가 확인해 준 이름 변경·삭제)부터
 export const ISSUE = {
@@ -2337,6 +2338,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   const order = Object.keys(ISSUE);
   const byOrder = (a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.ordinance.name.localeCompare(b.ordinance.name, 'ko');
   issues.sort(byOrder);
+  // 법은 의무인데 같은 급 자치단체 대부분(80% 이상)이 조례를 두지 않은 위임(옥외광고발전기금 등)은 ‘확인할 것’으로 — 지우지 않고 전국 현황을 까닭으로 (config/common-gaps.json)
+  if (!limit) applyCommonGaps(gaps, home.level);
   gaps.sort((a, b) => a.optional - b.optional);
   // 셈은 “곳” 단위 — 한 자치법규에서 같은 법령·같은 위치를 여러 조가 인용한 것은 한 곳
   const placesIn = (list, f) => new Set(list.filter(f).map(placeKey)).size;
