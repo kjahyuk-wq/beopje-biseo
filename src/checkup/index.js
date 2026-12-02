@@ -877,7 +877,14 @@ export function delegations(law, home) {
       const residual = residualClause;
       // 나머지 위임인데 같은 조가 그 기관을 “둘 수 있다”고 했으면 법령이 못 박지 않은 것 — 본법을 못 읽었어도 공백이 아니다 (24차 C9 — 「지하수법 시행령」 제40조 지역지하수관리위원회)
       const selfMay = residualClause && (canPara || hangCan);
-      const optional = residualClause || canPara || hangCan || others.some((x) => canOwn(x, words, shorts, home))
+      const ownMay = canPara || hangCan || others.some((x) => canOwn(x, words, shorts, home));
+      // 임의 제도 — 같은 조가 그 제도 자체를 “설치할 수 있다”·“둘 수 있다”·“지정·운영·지원·조성할 수 있다”로 정한 것 (2026. 12. 2. 사용자 판단)
+      // 그 제도를 두지 않았으면 조례가 없어도 된다. 보여 줄 이름은 위임 문장·조 제목에서 잡은 주제어 (옥외광고물법 제6조의2 옥외광고발전기금 꼴)
+      const instName = [...terms, ...named].find(topicOk) ?? null;
+      // 주제어에 조사 “의”가 붙어 잡힌 것(“주민자치회의 구성” → 주민자치회의)은 떼어 보여 준다 — 본문에 뗀 이름이 따로 나올 때만
+      const mayInst = !residualClause && ownMay && instName && MAY_INST.test(unparen(a.text))
+        ? (/의$/.test(instName) && new RegExp(escRe(instName.slice(0, -1)) + '(?:을|를|은|는|이|가|에|\\()').test(a.text) ? instName.slice(0, -1) : instName) : null;
+      const optional = residualClause || ownMay
         // “농림축산식품부장관이 정하거나 해당 지방자치단체의 조례로 정한다” — 장관이 정하면 조례가 없어도 된다 (24차 C11, 「김치산업 진흥법 시행령」 제8조)
         || /(?:장관|청장|도지사|시장)이\s*정하거나\s*[^.]{0,40}?조례로/.test(sentence)
         || /경우|때에는|하려는|새로이|도달|하는\s*지방자치단체/.test(lead)
@@ -922,7 +929,9 @@ export function delegations(law, home) {
       const lawRefs = refsIn(hang).length ? refsIn(hang) : refsIn(a.text);
       // “다만, … 다른 위원회가 … 기능을 수행할 수 있다” — 이름이 달라도 같은 일을 하는 위원회가 있으면 둔 것 (사회복지사법 제3조의2 처우개선위원회)
       const substitutable = /다른\s*위원회[^.]{0,80}?(?:기능|역할|업무)[^.]{0,40}?(?:수행|대신|대행)/.test(a.text);
-      out.push({ jo: a.jo, joSub: a.joSub, label: a.label, title: a.title, sentence: sentence.slice(0, 300), optional, residual, ...(selfMay ? { selfMay } : {}), terms, lawRefs, ...(substitutable ? { substitutable } : {}), ...(ask ? { ask } : {}) });
+      // 대상이 있을 때만 필요한 위임 — 등급은 두고 어떤 대상을 맡을 때 필요한지 안내한다 (도로법 제52조③ “그 밖의 도로에 관하여는 해당 도로관리청이 속해 있는 …”)
+      const only = optional ? null : onlyForTargets(a.text, sentence);
+      out.push({ jo: a.jo, joSub: a.joSub, label: a.label, title: a.title, sentence: sentence.slice(0, 300), optional, residual, ...(selfMay ? { selfMay } : {}), ...(optional && mayInst ? { mayInst } : {}), ...(only ? { onlyFor: only } : {}), terms, lawRefs, ...(substitutable ? { substitutable } : {}), ...(ask ? { ask } : {}) });
       break;
     }
   }
@@ -940,6 +949,39 @@ function ownerAsk(sentence, home) {
   const name = m[0].match(/(?:해당|그)\s*([가-힣ㆍ]{1,15}(?:청|권자|기관))/)?.[1] ?? '관리청';
   return `우리 기관이 이 위임 대상의 ${name}인지 확인하세요 — 법령은 그 ${name}이 속한 지방자치단체에만 조례를 맡깁니다. 우리가 맡은 것이 법령(시행령 등)이 정한 대상에 들면 조례로 정해야 합니다`;
 }
+/** 그 제도 자체를 두는 일을 고를 수 있게 한 말 — 임의 제도 (설치·둘·지정·운영·지원·조성할 수 있다) */
+const MAY_INST = /(?:설치|둘|두거나|지정|운영|지원|조성|설립)\S{0,6}\s*수\s*있(?:다|으며|고)/;
+/**
+ * 위임 대상을 특정 대상으로 좁힌 위임에서 그 대상 이름 — 도로법 제52조
+ *   ① “… 고속국도, 자동차전용도로, 그 밖에 대통령령으로 정하는 도로에 … 연결시키려는 경우에는 … 허가를 받아야”
+ *   ③ “… 고속국도 및 일반국도(…)에 관하여는 국토교통부령으로 정하고, 그 밖의 도로에 관하여는 해당 도로관리청이 속해 있는 지방자치단체의 조례로”
+ *   → [자동차전용도로, 대통령령으로 정하는 도로]. 문장에 대상이 적힌 이 꼴만 본다 (없으면 null)
+ */
+export function onlyForTargets(text, sentence) {
+  const s = String(sentence ?? '').replace(/·/g, 'ㆍ');
+  const m = s.match(/그\s*밖의\s*([가-힣]{1,10})에\s*관하여는\s*(?:해당|그)\s*[가-힣ㆍ]{1,15}(?:청|권자|기관)(?:이|가)\s*(?:속해\s*있는|속하는|속한|소속된)/);
+  if (!m) return null;
+  const noun = m[1];
+  // 부령 등에 맡긴 앞쪽 대상(“고속국도 및 일반국도(…)에 관하여는 …으로 정하고”)은 조례 몫이 아니다
+  const head = unparen(s.slice(0, m.index));
+  const ruled = [...head.matchAll(/([가-힣ㆍ,\s]{2,60}?)에\s*관하여는/g)].flatMap((x) => x[1].split(/\s*(?:및|또는|,|ㆍ)\s*/)).map((w) => w.trim().split(/\s+/).pop()).filter(Boolean);
+  const list = unparen(String(text ?? '')).replace(/·/g, 'ㆍ').match(new RegExp(`((?:[가-힣]{2,15}\\s*,\\s*)+)그\\s*밖에\\s*(대통령령|[가-힣]+부령|조례)으로\\s*정하는\\s*${noun}`));
+  if (!list) return null;
+  const items = list[1].split(/\s*,\s*/).map((w) => w.trim()).filter((w) => w && !ruled.includes(w));
+  return [...items, `${list[2]}으로 정하는 ${noun}`];
+}
+/** 대상이 있을 때만 필요한 위임의 안내 — “해당 대상(예: 자동차전용도로)을 관리하는 경우에만 필요합니다 — 관리하지 않으면 해당 없음.” */
+export const onlyForText = (targets) => `해당 대상(예: ${targets.join(', ')})을 관리하는 경우에만 필요합니다 — 관리하지 않으면 해당 없음.`;
+const josa = (w, a, b) => { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? a : b; };
+/** 임의 제도 안내 — 까닭(짧게)과 자세히 */
+export const mayInstText = (name) => `임의 제도입니다 — ${name}${josa(name, '을', '를')} 두지 않았으면 조례가 없어도 됩니다.`;
+export const MAY_INST_MORE = '두었다면 근거 조례가 있는지 확인하세요.';
+/** 임의 제도를 둔 흔적 — 그 제도 이름이 우리 자치법규 본문(nameKey로 띄어쓰기·가운뎃점 지운 글)에 나오는지 */
+export const mayInstTrace = (name, texts) => {
+  const k = nameKey(name ?? '');
+  return k.length >= 3 && (texts ?? []).some((t) => String(t).includes(k));
+};
+export const mayInstTraceText = (name) => `${name}${josa(name, '이', '가')} 다른 자치법규에 나옵니다 — 근거 조례를 확인하세요`;
 /**
  * 단서 예외의 범위를 조례에 맡긴 위임 — “① … 하여서는 아니 된다. 다만, ○○는 예외로 한다. ② 제1항 단서에 규정된 ○○의 범위는 조례로 정한다”(예: 지방공무원법 제58조).
  * 그 예외에 드는 사람·대상이 우리 기관에 있어야 정할 것이 생긴다 — 담당자가 확인하게 한다.
@@ -2122,7 +2164,12 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       }
       // 통합 직후라 자료가 덜 들어온 기관(전남광주 — 기관코드 없음)은 옛 광역시 조례(「광주광역시 건축 조례」)를 못 봤을 수 있다 — 의무는 확인할 것으로 (24차 C12)
       const partialAsk = !REGIONS[home.sidoKey]?.org && !d.optional && !d.ask ? { ask: '통합 직후 자료라 옛 광역시·도 조례를 보지 못했을 수 있습니다 — 옛 조례에 이미 정해져 있는지 확인하세요' } : {};
-      gaps.push({ type: 'gap', ...ISSUE.gap, law: r.law.name, link: r.law.link, ...d, ...partialAsk, ...(otherAsk && !d.ask ? { other: otherAsk, ...(otherName ? { otherName } : {}) } : {}), optional: d.optional || baseMay, ...(baseMay ? { baseMay: true } : {}), terms, ...(d.residual ? { baseUnchecked: mandate === null } : {}), citingBase: shown !== citing, citingOrdinances: [...new Map(shown.map((x) => [x.ord.mst, x.ord])).values()].slice(0, 5), /* 보고서 “외 N건”·부서 거르기는 자르기 전 전체로 */ citingCount: new Set(shown.map((x) => x.ord.mst)).size, citingDepts: [...new Set(shown.map((x) => x.ord.department).filter(Boolean))] });
+      // 임의 제도인데 그 제도 이름이 우리 다른 자치법규 본문에 나오면(둔 흔적) 참고로 내리지 않고 확인할 것으로 둔다 — 놓침 막기
+      const traced = d.optional && d.mayInst && mayInstTrace(d.mayInst, texts);
+      const guide = traced ? { ask: mayInstTraceText(d.mayInst) }
+        : d.optional && d.mayInst ? { fix: `${mayInstText(d.mayInst)} ${MAY_INST_MORE}` }
+          : d.onlyFor ? { fix: `${onlyForText(d.onlyFor)} 관리한다면 다른 이름의 조례에 이미 있는지 확인하고, 없으면 정비를 검토합니다.` } : {};
+      gaps.push({ type: 'gap', ...ISSUE.gap, law: r.law.name, link: r.law.link, ...d, ...guide, ...partialAsk, ...(otherAsk && !d.ask ? { other: otherAsk, ...(otherName ? { otherName } : {}) } : {}), optional: !traced && (d.optional || baseMay), ...(baseMay ? { baseMay: true } : {}), terms, ...(d.residual ? { baseUnchecked: mandate === null } : {}), citingBase: shown !== citing, citingOrdinances: [...new Map(shown.map((x) => [x.ord.mst, x.ord])).values()].slice(0, 5), /* 보고서 “외 N건”·부서 거르기는 자르기 전 전체로 */ citingCount: new Set(shown.map((x) => x.ord.mst)).size, citingDepts: [...new Set(shown.map((x) => x.ord.department).filter(Boolean))] });
     }
   }
 
