@@ -114,7 +114,7 @@ export function planFixes(issues) {
   const blocked = new Set(issues.filter((x) => x.type === 'renamed' && x.wholeRevision && (x.locs?.length || x.annex)).map((x) => `${x.ordinance.mst}|${x.law}`));
   // 같은 자치법규가 새 이름 법령의 삭제·없는 조·항·호·목도 인용하면 이름만 바꾼 개정문이 틀린 인용을 담는다 — 경고가 아니라 자동에서 뺀다
   // (24차 C6·C8: 「재생에너지법」 제2조제1호(신에너지 삭제), 「농업ㆍ농촌 및 식품산업 기본법」 제3조제1호가목(목 없음))
-  const broken = new Set(issues.filter((x) => ['deletedArticle', 'deletedPart', 'missingArticle', 'missingPart', 'changedPart', 'namedPart', 'renamedPart'].includes(x.type) && x.current).map((x) => `${x.ordinance.mst}|${x.current}`));
+  const broken = new Set(issues.filter((x) => ['deletedArticle', 'deletedPart', 'missingArticle', 'missingPart', 'changedPart', 'namedPart', 'renamedPart', 'movedPart'].includes(x.type) && x.current).map((x) => `${x.ordinance.mst}|${x.current}`));
   for (const x of issues) if (x.type === 'renamed' && broken.has(`${x.ordinance.mst}|${x.current}`)) blocked.add(`${x.ordinance.mst}|${x.law}`);
   // 분법: 인용한 내용이 이름을 이어받은 법이 아닌 다른 법으로 간 것이 뚜렷하면(split.pick) 이름만 바꾸면 틀린 법을 가리킨다 — 사람 몫
   // (「부동산 가격공시 및 감정평가에 관한 법률」의 감정평가 절차 → 「감정평가 및 감정평가사에 관한 법률」, 서울 SH08)

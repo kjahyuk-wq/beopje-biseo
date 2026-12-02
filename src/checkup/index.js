@@ -58,6 +58,8 @@ export const ISSUE = {
   namedPart: { level: 'low', title: '인용 뒤에 적은 이름이 그 항·호에 없음', fix: '인용한 항·호는 현행에 있고, 그 뒤에 적은 이름이 그 항·호에(같은 조의 다른 항·호에도) 글자 그대로는 없습니다. 조례가 붙인 부름말이거나 같은 뜻을 다른 말로 적은 것이면 그대로 두어도 됩니다. 법령이 쓰던 제도 이름이 바뀐 것이면 지금 이름으로 고칩니다.' },
   // 인용 뒤에 적은 이름이 지금은 없지만 그 법령의 지난 판에는 그 조에 있던 것 — 법령이 제도 이름·자리를 바꿨다 (namedPart 가운데 연혁으로 확인된 것)
   renamedPart: { level: 'high', title: '인용한 제도의 이름·자리가 법령에서 바뀜', fix: '인용 뒤에 적은 이름은 그 법령의 지난 판에 있던 제도 이름입니다. 법령이 고쳐지며 그 제도의 이름이나 항·호 번호가 바뀌었으니, 인용 조항 번호와 제도 이름을 지금 법령에 맞게 고칩니다.' },
+  // 현행에 없는 항·호인데 그 법령의 지난 판에서 그 자리 글이 지금 다른 번호에 있는 것 — 법령이 조·항을 끼워 넣어 번호가 밀렸다 (missingPart 가운데 연혁으로 확인된 것)
+  movedPart: { level: 'high', title: '인용한 조항 번호가 법령 개정으로 바뀜', fix: '인용한 자리의 글은 그 법령의 지난 판에 있던 것이고, 지금은 다른 번호에 있습니다. 법령이 고쳐지며 조·항 번호가 밀렸으니 인용 조항 번호를 지금 법령에 맞게 고칩니다.' },
   // 현행에는 없지만 공포되어 시행을 기다리는 판에는 있는 조·항·호
   upcomingPart: { level: 'low', title: '시행 예정인 조·항·호를 인용', fix: '인용한 조·항·호가 현행 법령에는 없지만, 이미 공포되어 시행을 기다리는 판에는 있습니다. 그 법령이 시행되면 맞는 인용이라 고칠 것은 없습니다 — 시행일 전까지는 근거가 비어 있다는 점만 알아 둡니다.' },
   gap: { level: 'low', title: '위임 공백', fix: '상위법이 조례로 정하라고 한 사항입니다. 다른 이름의 조례에 이미 있는지 확인하고, 없으면 정비를 검토합니다.' },
@@ -502,6 +504,99 @@ export async function pastName(law, loc, word, { versions, load, max = PAST_MAX 
       }
     }
     return { word, was: { at: spotLabel(was, loc), effective: list[i].effective ?? null }, changed, now };
+  }
+  return null;
+}
+// 지난 판의 인용 자리 글과 지금 어느 자리 글이 이만큼 닮아야 옮겨 간 것으로 본다 — 둘째로 닮은 자리보다 이만큼 앞서야 한다
+// (서울시립대 조례 「교육공무원법」 제11조의5제4항 ↔ 지금 제11조의6제4항은 글이 거의 같다. 다른 조의 항끼리는 0.3 안팎)
+const MOVED_SPOT = 0.6, MOVED_MARGIN = 0.1;
+const KEY_STOP = /^(?:부터|까지|따른|따라|관한|대한|위한|의한|정하는|정한|정한다|정하여|규정|규정된|해당|해당하는|같이|같은|한다|하는|있는|있다|별표|다음|각호|이|그|및|또는|조례|법|영|규칙)$/;
+/** 인용 바로 뒤 조례 글의 핵심 낱말(“제11조의5제4항에 따른 교원의 성별 구성에 관한 연도별 목표비율은” → 교원·성별·구성·연도별·목표비율) */
+export function citeKeywords(context, loc) {
+  const t = String(context ?? '');
+  const m = loc ? t.match(new RegExp(`${locPattern(loc)}(?![\\d조항호의])`)) : null;
+  const after = (m ? t.slice(m.index + m[0].length) : t.replace(/「[^」]*」/g, ' ')).split('「')[0].slice(0, 60);
+  const out = [];
+  for (const raw of after.replace(/[·]/g, 'ㆍ').split(/[^가-힣ㆍ]+/)) {
+    let w = raw;
+    for (let i = 0; i < 2 && w.length > 2 && PARTICLE_END.test(w); i++) w = w.replace(PARTICLE_END, '');
+    if (w.length >= 2 && !KEY_STOP.test(w) && !CONTENT_GENERIC.test(w) && !out.includes(w)) out.push(w);
+  }
+  return out;
+}
+/**
+ * 없는 항·호(missingPart) — 그 법령의 지난 판에서 인용한 자리의 글을 찾아, 지금 법령에서 그 글과 가장 닮은 자리로 옮겨 갔는지 본다.
+ * 글이 거의 같고(MOVED_SPOT), 둘째 후보보다 뚜렷이 앞서고(MOVED_MARGIN), 인용 뒤 조례 글의 핵심 낱말이 그 자리에도 있으면 옮겨 간 것.
+ *   서울시립대학교 운영에 관한 조례 제9조①: 「교육공무원법」 제11조의5제4항(교원 성별 구성 목표비율) — 2025. 3. 18. 개정(2025. 9. 19. 시행)으로
+ *   제11조의5가 새로 들어오며 원래 조가 제11조의6이 되었다.
+ * 확실하지 않거나 지난 판에서 그 자리를 못 찾으면 null — 부르는 쪽이 지금처럼 확인 필요로 둔다(올리기만 하고 내리지 않는다).
+ * @param law 현행 본문(structure)  @param loc 인용 위치  @param context 조례 문장
+ * @param versions 지난 판 목록(늦게 시행된 것부터 — api.pastVersions)  @param load 판 → 본문(api.loadVersion)
+ * @returns { was: { at, effective }, changed: { effective, promulgated, kind }, now: { at, score, words } } | null
+ */
+export async function pastSpot(law, loc, context, { versions, load, max = PAST_MAX }) {
+  if (!loc?.jo || loc.annex || loc.inRange || loc.mok || (!loc.hang && !loc.ho)) return null;
+  const art = `${loc.jo}-${loc.joSub || 0}`;
+  const keys = citeKeywords(context, loc);
+  const artLabel = (k) => { const [jo, sub] = k.split('-'); return `제${jo}조${+sub ? '의' + sub : ''}`; };
+  // 지금 법령 전체에서 같은 크기의 자리(항이면 항, 호면 호)마다 지난 판 글과의 닮음 점수 — 기준을 넘고 둘째보다 뚜렷이 앞선 곳만
+  const rank = (oldText, ho) => {
+    const scored = [];
+    for (const [k, b] of Object.entries(law.structure ?? {})) {
+      if (!b?.texts || b.deleted || b.moved) continue;
+      for (const u of Object.keys(b.texts)) {
+        if ((ho ? u.endsWith('-') : !u.endsWith('-') || u === '0-') || (b.deletedParts ?? []).includes(u)) continue;
+        scored.push({ k, u, s: textSimilarity(oldText, b.texts[u]) });
+      }
+    }
+    scored.sort((p, q) => q.s - p.s);
+    const [best, second] = scored;
+    return best && best.s >= MOVED_SPOT && best.s - (second?.s ?? 0) >= MOVED_MARGIN ? best : null;
+  };
+  // 조례 글의 핵심 낱말이 그 자리에도 있는지 — 없어도 글이 아주 같으면(0.85) 옮겨 간 것으로 본다
+  const fits = (best) => {
+    const body = pastKey(law.structure[best.k].texts[best.u]);
+    const words = keys.filter((w) => body.includes(pastKey(w)));
+    return { words, ok: words.length >= 2 || words.some((w) => w.length >= 4) || best.s >= 0.85 };
+  };
+  const list = (versions ?? []).slice(0, max);
+  for (let i = 0; i < list.length; i++) {
+    const a = (await load(list[i]))?.structure?.[art];
+    if (!a?.texts || a.deleted || a.moved) continue;
+    const del = a.deletedParts ?? [];
+    let hit = null;
+    // 항 단위: 지난 판의 그 항(호까지 담은 글)과 지금 가장 닮은 항 — 조는 그대로 두고 항만 밀린 것도 잡는다
+    // (서울 도시숲 조례 「도시숲법」 제12조제2항제1호: 2024. 1. 23. 개정으로 ② 진단조사가 끼워져 승인 항이 ③으로). 호를 인용했으면 그 호 글끼리도 맞댄다
+    const oldHang = loc.hang && !del.includes(`${loc.hang}-`) ? a.texts[`${loc.hang}-`] : null;
+    const hb = oldHang && rank(oldHang, false);
+    if (hb) {
+      const h2 = hb.u.slice(0, -1);
+      if (!loc.ho) { const f = fits(hb); if (f.ok) hit = { was: locText(loc), now: `${artLabel(hb.k)}제${h2}항`, s: hb.s, words: f.words }; }
+      else {
+        const hk = `${loc.hang}-${hoKey(loc)}`, oldHo = a.texts[hk], newHo = law.structure[hb.k].texts[`${h2}-${hoKey(loc)}`];
+        if (oldHo && newHo && !del.includes(hk) && textSimilarity(oldHo, newHo) >= MOVED_SPOT)
+          hit = { was: locText({ ...loc, ho: 0, hoSub: 0 }), now: `${artLabel(hb.k)}제${h2}항`, s: hb.s, words: fits(hb).words };
+      }
+    }
+    // 호 단위: 지난 판의 그 호와 지금 가장 닮은 호
+    if (!hit && loc.ho) {
+      const h = loc.hang || Object.keys(a.hangs ?? {}).find((n) => (a.hangs[n] ?? []).includes(hoKey(loc)));
+      const ck = h == null ? null : `${h}-${hoKey(loc)}`;
+      const oldText = ck && !del.includes(ck) ? a.texts[ck] : null;
+      const best = oldText && rank(oldText, true);
+      const f = best && fits(best);
+      // 다른 조로 갔으면 그 조에 항이 하나뿐일 때 항 번호를 붙이지 않는다(「지방공무원 징계 및 소청 규정」 제1조의2제1호 → 지금 제1조의3제1호)
+      const sole = Object.keys(law.structure[best?.k]?.hangs ?? {}).length <= 1;
+      if (f?.ok) hit = { was: locText(loc), now: `${artLabel(best.k)}${spotLabel(best.u, best.k === art ? loc : { ...loc, hang: sole ? 0 : loc.hang || 1 })}`, s: best.s, words: f.words };
+    }
+    // 그 판의 그 자리가 조례가 뜻한 글이 아닐 수 있다(번호만 남고 내용이 바뀐 판) — 더 지난 판을 본다
+    if (!hit) continue;
+    const next = i > 0 ? list[i - 1] : { effective: law.effective, promulgated: law.promulgated ?? null, kind: law.kind ?? '' };
+    return {
+      was: { at: hit.was, effective: list[i].effective ?? null },
+      changed: { effective: next.effective ?? null, promulgated: next.promulgated ?? null, kind: next.kind ?? '' },
+      now: { at: hit.now, score: Math.round(hit.s * 100) / 100, words: hit.words },
+    };
   }
   return null;
 }
@@ -1951,6 +2046,17 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       const p = await pastName(law, loc, x.drift.word, { versions: await pastOf.get(law.mst), load: loadPast });
       if (p) Object.assign(x, { type: 'renamedPart', ...ISSUE.renamedPart, past: p });
     } catch { /* 연혁을 받지 못하면 참고 그대로 */ }
+  }
+  // 없는 항·호(확인 필요) — 지난 판의 그 자리 글이 지금 다른 번호에 거의 그대로 있으면 번호가 밀린 것이라 고쳐야 할 곳으로 올린다
+  // (서울시립대 조례 「교육공무원법」 제11조의5제4항 → 지금 제11조의6제4항, 서울 도시숲 조례 「도시숲법」 제12조제2항 → 지금 제3항).
+  // 확실하지 않거나 연혁을 받지 못하면 확인 필요 그대로(올리기만 하고 내리지 않는다)
+  for (const x of issues.filter((i) => i.type === 'missingPart' && locOf.has(i))) {
+    const { law, loc } = locOf.get(x);
+    try {
+      if (!pastOf.has(law.mst)) pastOf.set(law.mst, pastVersions(law));
+      const m = await pastSpot(law, loc, x.context, { versions: await pastOf.get(law.mst), load: loadPast });
+      if (m) Object.assign(x, { type: 'movedPart', ...ISSUE.movedPart, moved: m });
+    } catch { /* 연혁을 받지 못하면 확인 필요 그대로 */ }
   }
 
   // 위임 공백 후보: 인용 중인 법률·시행령이 우리 단계에 조례로 정하라고 했는데, 그 조를 인용한 우리 자치법규가 없음

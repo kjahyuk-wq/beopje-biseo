@@ -24,7 +24,7 @@ const issue = (type, o, label, extra = {}) => ({ type, ...ISSUE[type], law: `${t
 const EXTRA = {
   renamed: { current: '새 이름 법' }, notFound: { similar: [{ name: '닮은 법' }] }, upcomingLaw: { upcoming: { number: '1', promulgated: '2026-01-01', effective: '2027-01-01' } },
   pastLaw: { past: [{ number: '2', promulgated: '2001-01-01' }] }, bracket: { unclosed: { replace: '「가 법」' } }, joHo: { typo: { from: '제2조의4호', to: '제2조제4호' } },
-  nameTypo: { typo: {} }, guide: { guide: { why: 'known', by: '한국은행' } }, namedPart: { drift: { word: '가', now: '나' } }, changedPart: { drift: { word: '가', now: '나' } }, renamedPart: { drift: { word: '가', now: '나' }, past: { word: '가', was: { at: '제2항' }, changed: { promulgated: '2020-10-20', kind: '일부개정' }, now: { at: '제3항', name: '다' } } }, upcomingPart: { upcoming: { effective: '2027-01-01' } },
+  nameTypo: { typo: {} }, guide: { guide: { why: 'known', by: '한국은행' } }, namedPart: { drift: { word: '가', now: '나' } }, changedPart: { drift: { word: '가', now: '나' } }, movedPart: { moved: { was: { at: '제2조제1항' }, changed: { promulgated: '2020-10-20', effective: '2020-10-20', kind: '일부개정' }, now: { at: '제2조의2제1항' } } }, renamedPart: { drift: { word: '가', now: '나' }, past: { word: '가', was: { at: '제2항' }, changed: { promulgated: '2020-10-20', kind: '일부개정' }, now: { at: '제3항', name: '다' } } }, upcomingPart: { upcoming: { effective: '2027-01-01' } },
 };
 const TYPES = Object.keys(ISSUE).filter((t) => t !== 'gap');
 const gap = (label, extra = {}) => ({ type: 'gap', law: '위임 법', label, title: '위원회', sentence: '… 조례로 정한다.', optional: false, link: 'https://example.invalid/g', citingOrdinances: [], ...extra });
@@ -85,7 +85,7 @@ test('놓침 금지: 세 칸의 합은 개편 전 화면의 모든 묶음 줄 �
 test('칸 규칙(승인된 대응표): 등급을 칸으로 옮기기만 한다', () => {
   // 인용 오류: high → 1, medium → 2, low → 3
   for (const t of TYPES) assert.equal(issueBucket(ISSUE[t].level), { high: 1, medium: 2, low: 3 }[ISSUE[t].level], t);
-  assert.deepEqual(TYPES.filter((t) => issueBucket(ISSUE[t].level) === 1).sort(), ['deletedArticle', 'deletedPart', 'localMissing', 'missingArticle', 'notFound', 'renamed', 'renamedPart']);
+  assert.deepEqual(TYPES.filter((t) => issueBucket(ISSUE[t].level) === 1).sort(), ['deletedArticle', 'deletedPart', 'localMissing', 'missingArticle', 'movedPart', 'notFound', 'renamed', 'renamedPart']);
   assert.deepEqual(TYPES.filter((t) => issueBucket(ISSUE[t].level) === 3).sort(), ['guide', 'joHo', 'namedPart', 'selfAbbrev', 'soleHang', 'upcomingPart']);
   // 위임 공백: 의무 1 / 다른 이름·우리 지역 해당·다른 조례 2 / 나머지 위임·나중에 3
   const g = (o) => [gapKind(o), gapBucketNo(o)];

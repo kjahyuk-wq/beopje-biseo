@@ -181,6 +181,7 @@ const reason = (x) => {
     case 'deletedPart': return x.where ? `${x.where} 삭제됨` : '인용한 항·호가 삭제됨';
     case 'missingArticle': return x.where ? `${x.where} — 지금 법에 없는 조문` : '지금 법에 없는 조문';
     case 'missingPart': return x.where ? `${x.where} — 지금 법에 없는 항·호` : '지금 법에 없는 항·호';
+    case 'movedPart': return x.where ? `${x.where} — 법령 개정으로 조항 번호가 바뀜` : '인용한 조항 번호가 법령 개정으로 바뀜';
     case 'renamedPart': return x.where ? `${x.where}에 적은 제도 이름·자리가 법령에서 바뀜` : '인용한 제도의 이름·자리가 법령에서 바뀜';
     case 'changedPart': return x.where ? `${x.where} 내용이 바뀌었을 수 있음` : '인용한 항·호의 내용이 바뀌었을 수 있음';
     case 'notFound': return x.note ? `법령을 찾을 수 없음 — ${x.note}` : '법령을 찾을 수 없음';
