@@ -70,8 +70,8 @@ test('결과 사이트: 공개 자료만 — 의견·해제 기록, 담당자·�
     }
   };
   for (const f of files) walk(JSON.parse(f), '');
-  // 주소는 공개 원문(법제처·자치법규정보시스템)뿐
-  for (const u of all.match(/https?:\/\/[^\s"'<>)]+/g) ?? []) assert.match(u, /^https:\/\/(www\.)?(law\.go\.kr|elis\.go\.kr|github\.com\/kjahyuk-wq\/beopje-biseo)/, u);
+  // 주소는 공개 원문(법제처·자치법규정보시스템), 공개 저장소, 공개 원격 MCP 주소뿐
+  for (const u of all.match(/https?:\/\/[^\s"'<>)]+/g) ?? []) assert.match(u, /^https:\/\/(www\.)?(law\.go\.kr|elis\.go\.kr|github\.com\/kjahyuk-wq\/beopje-biseo|211-233-218-7\.sslip\.io\/mcp$)/, u);
   // 결과 파일에서 정해 둔 칸만 읽는다
   assert.deepEqual(Object.keys(publicResult(fake('가상도', 'sido'))).filter((k) => !PUBLIC_KEYS.includes(k)), []);
   fs.rmSync(outDir, { recursive: true, force: true });
