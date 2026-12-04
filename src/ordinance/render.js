@@ -353,6 +353,17 @@ export function dashDiff(oldText, newText) {
   }).join('').replace(/\s{2,}/g, ' ');
 }
 
+/**
+ * 바뀐 줄의 개정안 칸 — 대시로 줄일지, 전문을 싣고 바뀐 어절에 밑줄(attachMarks)만 그을지.
+ *   기본은 현업 관행대로 대시(항·호를 “다음과 같이 한다”로 고쳐 써도 대시, amend-review-r39·amend-rewrite-fixes 시험).
+ *   대시 덩어리가 3개 이상으로 쪼개질 때만 전문 — 대시 사이 조각만 남아 읽을 수 없음
+ *   기준(3개)은 법제처 자료가 아닌 우리 판단(2026. 12. 4., 인재개발원 학칙 9호 사례)
+ */
+export function changedCell(oldText, newText) {
+  const d = dashDiff(oldText, newText);
+  return (d.match(/-{3,}/g) ?? []).length >= 3 ? newText : d;
+}
+
 const leadRange = (a, b) => (a === b ? a : `${a} ∼ ${b}`);
 
 /**
@@ -383,7 +394,7 @@ export function buildCompareRows(applied) {
     const headText = oldByKey.get(L)?.text ?? '';
     let pendingHead = null; // 머리 본문이 비어 있으면 첫 항과 한 줄로
     if (headText) {
-      const newText = head.status === 'changed' ? dashDiff(headText, head.text) : dashLine(headText);
+      const newText = head.status === 'changed' ? changedCell(headText, head.text) : dashLine(headText);
       // 항이 없던 조에 제2항을 신설하면 기존 본문이 제1항이 된다 — 개정안 쪽 본문 앞에 ①
       const becomesHang1 = !art.old.some((u) => u.level === 'hang') && art.new.some((u) => u.level === 'hang' && u.status === 'inserted');
       const row = [[`${oldHead} ${headText}`], [`${titleChanged ? newHead : oldHead} ${becomesHang1 ? '① ' : ''}${newText}`]];
@@ -410,7 +421,7 @@ export function buildCompareRows(applied) {
           continue;
         }
         else if (u.status === 'deleted') pushRow(display(old), '<삭  제>', indent, u.lead);
-        else if (u.status === 'changed') attachMarks(pushRow(display(old), `${u.lead} ${dashDiff(old.text, u.text)}`, indent), { oldBody: old.text, newBody: u.text });
+        else if (u.status === 'changed') attachMarks(pushRow(display(old), `${u.lead} ${changedCell(old.text, u.text)}`, indent), { oldBody: old.text, newBody: u.text });
         else pushRow(display(old), old.text ? `${u.lead} ${dashLine(old.text)}` : u.lead, indent);
         const next = { hang: 'ho', ho: 'mok' }[level];
         if (next) emitLevel(u.loc, next, indent + 1);
@@ -494,6 +505,11 @@ export function numberAddenda(addenda) {
  * 조례면 그대로.
  */
 export function addendaForKind(addenda, kind) {
+  // 훈령·예규: “이 조례는 공포한 날부터” → “이 훈령은 발령한 날부터”(행정규칙은 공포가 아니라 발령)
+  if (kind === '훈령' || kind === '예규') {
+    const J = kind === '훈령' ? { 는: '은', 가: '이', 를: '을', 로: '으로', 와: '과' } : { 는: '는', 가: '가', 를: '를', 로: '로', 와: '와' };
+    return addenda.map((s) => String(s).replace(/(?<![가-힣A-Za-z0-9])이(\s*)(?:조례|규칙)(?!안)(으로|는|은|가|이|를|을|로|와|과)?/g, (_, sp, j) => `이${sp}${kind}${j ? J[{ 은: '는', 이: '가', 을: '를', 으로: '로', 과: '와' }[j] ?? j] : ''}`).replace(/공포한\s*날/g, '발령한 날'));
+  }
   if (kind !== '규칙') return addenda;
   const JOSA = { 는: '은', 가: '이', 를: '을', 로: '으로', 와: '과' };
   // “이 조례” 지시어만 바꾼다 — 앞이 줄 처음·공백·문장부호일 때(“시장이 조례에 따라”의 조사 “이”는 그대로)

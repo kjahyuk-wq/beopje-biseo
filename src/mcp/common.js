@@ -41,3 +41,6 @@ export async function withLaw(fn) {
 /** 조례안 붙임 서류 갈래 (src/mcp/cost.js) — 제정·개정 한글 도구의 cost_docs 칸이 함께 쓴다 */
 export const COST_DOCS = ['비용추계서', '미첨부 사유서', '둘 다'];
 export const noteOf = (notes) => (notes.length ? { 안내: notes.join(' ') } : {});
+
+/** 한글 파일을 응답에 담아 받기(write_*_hwpx) — 받는 주소가 막히는 곳에서 */
+export const RETURN_FILE = { type: 'boolean', description: '참이면 한글 파일을 응답에 바로 담아 준다(선택, 파일 하나 2MB까지). 받는 주소가 막히는 곳(허용 도메인만 되는 클라우드·행정망 PC)에서 쓴다' };

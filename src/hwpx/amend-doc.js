@@ -315,7 +315,7 @@ const GA = '가나다라마바사아자차카타파하';
  * @returns { blocks: [{ style, text }], lines(미리보기) }
  */
 export const COVER_LAWS_MAX = 6; // 앞장 관계법령에 이름을 다 적는 최대 개수 (넘으면 5개 + “외 N개”)
-export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws = [], cost = null, submitter = '', council = false, note = '', period = null } = {}) {
+export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws = [], cost = null, submitter = '', council = false, note = '', period = null, noticeLine = true } = {}) {
   const year = kstYear(); // 한국 시각의 올해
   const tidy = (s) => String(s ?? '').replace(/[ \t]+/g, ' ').trim();
   const why = mode === 'enact' ? '제정이유' : '제안이유';
@@ -353,7 +353,8 @@ export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws =
   i(`나. 예산조치: ${cost ? '비용추계서(또는 미첨부 사유서) 첨부(확인)' : '별도 조치 필요 없음(확인)'}`);
   i('다. 합의사항: ');
   // 공고일을 주면 예고문과 같은 기간(period: { start, end } — buildNotice의 start·deadline)으로 채운다(24차 L15)
-  i(`라. 기타: 입법예고 기간(${period?.start && period?.end ? `${period.start} ~ ${period.end}` : '    .    .    . ~     .    .    .'})`);
+  // 훈령·예규는 입법예고 대상이 아니라 예고 기간 줄을 뺀다(noticeLine false)
+  if (noticeLine) i(`라. 기타: 입법예고 기간(${period?.start && period?.end ? `${period.start} ~ ${period.end}` : '    .    .    . ~     .    .    .'})`);
   if (note) i(`   ※ ${tidy(note)}`); // 결재 전에 확인할 것 — 같은 제명의 현행 조례 등(24차 L1)
   return { blocks: fitCover(B, council), lines: B.map((b) => b.text) };
 }

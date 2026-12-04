@@ -14,8 +14,8 @@ import { searchOwnOrdinances, getLaw, lawKey } from '../law/api.js';
 import { safeFileName } from '../bill/text.js';
 import { validNoticeDate } from '../notice/index.js';
 import { readDraftText, MAX_TEXT } from './draft-check.js';
-import { emitHwpx, remoteFiles, kstStamp, OUT_DIR } from './amend.js';
-import { CAUTION, ToolError, str, homeOf, withLaw, noteOf, COST_DOCS } from './common.js';
+import { emitHwpx, remoteFiles, kstStamp, OUT_DIR, withFiles } from './amend.js';
+import { CAUTION, ToolError, str, homeOf, withLaw, noteOf, COST_DOCS, RETURN_FILE } from './common.js';
 import { costAttachments } from './cost.js';
 
 const MODES = ['제정', '전부개정'];
@@ -84,20 +84,21 @@ async function enactmentHwpx(args) {
   // 붙임 서류(선택) — 받은 값부터 확인해 잘못 적었으면 파일을 하나도 만들지 않는다
   const costWant = str(args.cost_docs);
   if (costWant && !COST_DOCS.includes(costWant)) throw new ToolError(`cost_docs는 ${COST_DOCS.join(', ')} 가운데 하나입니다.`);
-  const made = emitHwpx(files, (billTmp, noticeTmp) => writeEnactPackageHwpx(pkg, billTmp, noticeTmp));
+  const inline = args.return_file === true;
+  const made = emitHwpx(files, (billTmp, noticeTmp) => writeEnactPackageHwpx(pkg, billTmp, noticeTmp), { inline });
   // 비용추계서·미첨부 사유서 (src/mcp/cost.js)
-  const cost = costWant ? await costAttachments({ home, bill: pkg.title, reason: draft.reason, which: costWant, author, stem: base }) : null;
+  const cost = costWant ? await costAttachments({ home, bill: pkg.title, reason: draft.reason, which: costWant, author, stem: base, inline }) : null;
   if (cost) made.push(...cost.made);
   const remote = !!remoteFiles();
   const alert = full
     ? (same.length ? null : `${home.org} 자치법규에서 “${draft.title}”을(를) 찾지 못했습니다. 전부개정할 현행 이름이 맞는지 확인하세요.`)
     : (same.length ? `${home.org}에 같은 이름의 현행 자치법규가 있습니다. 제정이 아니라 개정·전부개정 대상인지 보세요. 파일 이름과 의안 앞장에 표시했습니다.` : null);
-  return {
+  return withFiles({
     자치법규: draft.title, 지자체: home.org, ...(home.note ? { 이름_읽은_방법: home.note } : {}),
     갈래: mode,
     결과: `한글 파일 ${made.length}개를 만들었습니다.`,
     만든_파일: made,
-    ...(remote ? { 받는_방법: '받는 주소를 사용자에게 그대로 보여 주세요. 주소마다 한 번만 받을 수 있고, 1시간이 지나면 사라집니다. 서버에는 파일을 남기지 않습니다.' } : { 폴더: OUT_DIR }),
+    ...(inline ? { 받는_방법: '파일을 응답에 담았습니다(MCP resource). 사용자가 받을 수 있게 그대로 전해 주세요.' } : remote ? { 받는_방법: '받는 주소를 사용자에게 그대로 보여 주세요. 주소마다 한 번만 받을 수 있고, 1시간이 지나면 사라집니다. 서버에는 파일을 남기지 않습니다.' } : { 폴더: OUT_DIR }),
     안_제목: pkg.title,
     조수: draft.articles.length,
     부칙: draft.addenda,
@@ -108,7 +109,7 @@ async function enactmentHwpx(args) {
     다음: '조문 점검은 start_draft_check에 같은 글을 넣어 받으세요. 이 도구는 글을 서식에 옮기기만 합니다.',
     ...noteOf([...new Set([...notes, ...(cost?.notes ?? [])])]),
     주의: '만든 파일은 초안입니다. 한글에서 열어 조문과 예고문 내용을 확인한 뒤 쓰세요. 법률 자문이 아닙니다.',
-  };
+  }, made);
 }
 
 const AUTHOR = {
@@ -130,6 +131,7 @@ const SCHEMA = {
     addenda: { type: 'array', items: { type: 'string' }, description: '부칙 문장(선택). 글에 부칙이 없을 때만 쓴다. 없으면 “이 조례는 공포한 날부터 시행한다.”' },
     notice_date: { type: 'string', description: '입법예고 공고일(선택, YYYY-MM-DD). 없으면 날짜 칸을 비워 둔다' },
     author: AUTHOR,
+    return_file: RETURN_FILE,
     cost_docs: { type: 'string', enum: COST_DOCS, description: '붙임 서류도 함께 만들기(선택). 비용추계서, 미첨부 사유서, 둘 다. 의안명과 제정이유만 채우고 서식은 확인 필요로 표시' },
   },
   required: ['jurisdiction', 'text'],

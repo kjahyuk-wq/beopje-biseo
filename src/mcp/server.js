@@ -27,7 +27,15 @@ const INSTRUCTIONS = '법제비서: 지자체 자치법규(조례·규칙) 건�
 
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
 const fail = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
-const textResult = (obj, isError = false) => ({ content: [{ type: 'text', text: typeof obj === 'string' ? obj : JSON.stringify(obj, null, 1) }], ...(isError ? { isError: true } : {}) });
+// 파일을 담은 결과(return_file, src/mcp/amend.js withFiles)는 글 뒤에 MCP resource(base64)로 덧붙인다
+const HWPX_MIME = 'application/hwp+zip';
+const textResult = (obj, isError = false) => ({
+  content: [
+    { type: 'text', text: typeof obj === 'string' ? obj : JSON.stringify(obj, null, 1) },
+    ...((obj && obj.__files) || []).map((f) => ({ type: 'resource', resource: { uri: `file:///${encodeURIComponent(f.name)}`, mimeType: HWPX_MIME, blob: f.buf.toString('base64') } })),
+  ],
+  ...(isError ? { isError: true } : {}),
+});
 
 /**
  * 요청 하나 처리 → 응답 객체 (알림이면 null)

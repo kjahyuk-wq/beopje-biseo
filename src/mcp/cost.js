@@ -18,8 +18,8 @@ import { findLocalRule } from '../procedure/local-rules.js';
 import { getOrdinance } from '../law/api.js';
 import { writeNoticeHwpx } from '../hwpx/amend-doc.js';
 import { safeFileName } from '../bill/text.js';
-import { emitHwpx, kstStamp } from './amend.js';
-import { ToolError, str, homeOf, withLaw, noteOf, COST_DOCS } from './common.js';
+import { emitHwpx, kstStamp, withFiles } from './amend.js';
+import { ToolError, str, homeOf, withLaw, noteOf, COST_DOCS, RETURN_FILE } from './common.js';
 
 export { COST_DOCS };
 const LAW78 = '「지방자치법」 제78조';
@@ -125,7 +125,7 @@ const DEFAULT_API = { findLocalRule, getOrdinance };
  * 붙임 서류 만들기 — write_cost_docs_hwpx와 제정·개정 한글 도구의 cost_docs가 함께 쓴다
  * @returns { made: [만든 파일], out: 응답에 더할 칸, notes }
  */
-export async function costAttachments({ home, bill, reason, which = '둘 다', author = {}, stem = null }, api = DEFAULT_API) {
+export async function costAttachments({ home, bill, reason, which = '둘 다', author = {}, stem = null, inline = false }, api = DEFAULT_API) {
   if (!COST_DOCS.includes(which)) throw new ToolError(`붙임 서류는 ${COST_DOCS.join(', ')} 가운데 하나로 적어 주세요.`);
   const { result, notes } = await withLaw(async () => {
     const rule = await api.findLocalRule(home.org, 'cost');
@@ -139,7 +139,7 @@ export async function costAttachments({ home, bill, reason, which = '둘 다', a
   ];
   const base = stem ?? `${kstStamp()}_${safeFileName(bill).slice(0, 80)}`;
   const files = docs.map((d) => ({ 종류: d.title, name: `${base}_${d.title.replace(/\s+/g, '')}_서식확인필요.hwpx` }));
-  const made = emitHwpx(files, (...tmps) => docs.forEach((d, k) => writeNoticeHwpx(tmps[k], { numberLine: '', title: d.title, blocks: d.blocks, lines: d.lines })));
+  const made = emitHwpx(files, (...tmps) => docs.forEach((d, k) => writeNoticeHwpx(tmps[k], { numberLine: '', title: d.title, blocks: d.blocks, lines: d.lines })), { inline });
   return {
     made, notes,
     out: {
@@ -161,8 +161,8 @@ async function costDocsHwpx(args) {
   const which = str(args.docs) || '둘 다';
   const a = args.author && typeof args.author === 'object' ? args.author : {};
   const author = Object.fromEntries([['org', a.org], ['dept', a.dept], ['rank', a.rank], ['name', a.name]].map(([k, v]) => [k, str(v)]).filter(([, v]) => v));
-  const { made, out, notes } = await costAttachments({ home, bill, reason: args.reason, which, author });
-  return {
+  const { made, out, notes } = await costAttachments({ home, bill, reason: args.reason, which, author, inline: args.return_file === true });
+  return withFiles({
     의안명: bill, 지자체: home.org, ...(home.note ? { 이름_읽은_방법: home.note } : {}),
     결과: `한글 파일 ${made.length}개를 만들었습니다.`,
     만든_파일: made,
@@ -170,7 +170,7 @@ async function costDocsHwpx(args) {
     ...(/규칙안$/.test(bill) ? { 알림: '규칙안은 의회에 내는 의안이 아니어서 보통 비용추계서를 붙이지 않습니다(우리 판단). 기관 조례를 확인하세요.' } : {}),
     ...noteOf(notes),
     주의: '만든 파일은 초안입니다. 서식은 기관 조례 원문 서식에 맞춰 확인하세요. 법률 자문이 아닙니다.',
-  };
+  }, made);
 }
 
 /** 원격 MCP(src/mcp/http.js)의 tools/list에서 쓰는 설명 — 서버에 저장하지 않고 한 번만 받는 주소를 준다 */
@@ -185,6 +185,7 @@ export const COST_TOOL = {
   inputSchema: {
     type: 'object',
     properties: {
+      return_file: RETURN_FILE,
       jurisdiction: { type: 'string', description: '조례안을 낼 지자체 이름. 예) 대전광역시, 대전 서구' },
       name: { type: 'string', description: '조례안 이름. 예) 대전광역시 경계선지능인 평생교육 지원 조례안' },
       reason: { type: 'string', description: '제안이유 (선택)' },
