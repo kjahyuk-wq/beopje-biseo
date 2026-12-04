@@ -169,7 +169,7 @@ function tableParagraph(sec2, rows, opt = {}) {
   return sec2.slice(pStart, t).replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g, '') + open + pre + body + '</hp:tbl>' + pClose;
 }
 
-function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null }) {
+function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null, nameLine = null }) {
   const ps = topParagraphs(xml);
   const find = (re) => ps.find((p) => re.test(textOf(p.xml)));
   const headP = find(/일부를 다음과 같이 개정한다/);
@@ -210,7 +210,7 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   // b.pageBreak: 이 문단부터 새 쪽(앞장 “3. 참고사항”을 통째로 넘길 때 — fitCover)
   const brk = (s) => ({ ...s, open: s.open.replace(/pageBreak="0"/, 'pageBreak="1"') });
   const body = blocks ? blocks.map((b) => b.xml ?? para(b.pageBreak ? brk(B[b.style] ?? S.inst) : B[b.style] ?? S.inst, b.text))
-    : firstIsHead === false ? amendLines.map(lineP) : [para(S.head, first), ...rest.map(lineP)];
+    : firstIsHead === false ? amendLines.map(lineP) : [para(S.head, first), ...(nameLine ? [para(S.addHead, nameLine)] : []), ...rest.map(lineP)];
   const tail = blocks ? [] : [para(S.blank, ''), para(S.addHead, '부      칙'), para(S.blank, ''), ...addenda.map((l) => para(S.addText, l))];
   // “별표 N을 별지와 같이 한다”의 별지: [별표 N] <개정 …> / 제목(가운데) / 표
   const year = kstYear(); // 한국 시각의 올해
@@ -481,7 +481,9 @@ export function amendParts(doc) {
 
 /**
  * 제정안: [의안 앞장] + 안(번호·제명·조문·부칙)
- * @param doc { title, numberLine, lines(조문 줄: 조는 들여쓰지 않고 항·호는 두 칸 들여씀), addenda, cover?: billCover() 결과 }
+ * @param doc { title, numberLine, lines(조문 줄: 조는 들여쓰지 않고 항·호는 두 칸 들여씀), addenda, cover?: billCover() 결과,
+ *   firstIsHead?: 첫 줄이 “○○ 전부를 다음과 같이 개정한다.”(전부개정안),
+ *   nameLine?: 전부개정안에서 개정문 바로 아래 가운데 줄로 쓰는 새 제명(시·군 전부개정안 11건 모두 이 꼴, 이름이 같아도 씀) }
  */
 export function writeEnactHwpx(outFile, doc) {
   const { pkg, fit, sections, preview } = enactParts(doc);
@@ -490,8 +492,9 @@ export function writeEnactHwpx(outFile, doc) {
 /** 제정안의 안 구역 (대전광역시 본청 입법예고문이 그대로 싣는다) */
 export function enactParts(doc) {
   const { pkg, fit } = prepare(doc.title);
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, titleCharId: fit.charId, firstIsHead: false }));
-  return { pkg, fit, sections: [bill], preview: [doc.numberLine, doc.title, '', ...doc.lines, '', '부      칙', ...doc.addenda] };
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, titleCharId: fit.charId, firstIsHead: !!doc.firstIsHead, nameLine: doc.firstIsHead ? doc.nameLine ?? null : null }));
+  const shown = doc.firstIsHead && doc.nameLine ? [doc.lines[0], doc.nameLine, ...doc.lines.slice(1)] : doc.lines;
+  return { pkg, fit, sections: [bill], preview: [doc.numberLine, doc.title, '', ...shown, '', '부      칙', ...doc.addenda] };
 }
 
 /**

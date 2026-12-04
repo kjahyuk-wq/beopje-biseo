@@ -38,4 +38,6 @@ export async function withLaw(fn) {
     return { result: null, notes, keyless, failed: keyless ? '저장본에 이 자료가 없습니다. 법제처 인증키(LAW_OC)를 설정하면 조회할 수 있습니다.' : maskOc(e.message) };
   }
 }
+/** 조례안 붙임 서류 갈래 (src/mcp/cost.js) — 제정·개정 한글 도구의 cost_docs 칸이 함께 쓴다 */
+export const COST_DOCS = ['비용추계서', '미첨부 사유서', '둘 다'];
 export const noteOf = (notes) => (notes.length ? { 안내: notes.join(' ') } : {});

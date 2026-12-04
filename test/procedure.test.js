@@ -499,3 +499,22 @@ test('절차(개정): “과태료는 시장이 부과ㆍ징수한다” 조를 
   assert.equal(del('제20조'), '', '부과 조 삭제');
   assert.match(del('제22조'), /감경/, '감경 조 삭제는 제재 강화 — 대상 글로 넘긴다');
 });
+
+test('시의회 회기 일정: 열리지 않은 회기마다 단계별 ‘의회 ○일 전’ 마감을 셈하고, 관리 화면 저장에서도 남는다(2027 회기운영 기본계획)', async () => {
+  const { loadOrgProcedure, planSchedule } = await import('../src/procedure/org-rules.js');
+  const { checkProcedure } = await import('../src/admin.js');
+  const rules = loadOrgProcedure('대전광역시');
+  const p = planSchedule(rules, '2026-12-04');
+  assert.deepEqual(p.sessions.rows.map((r) => r.name), ['제301회 임시회', '제302회 임시회', '제303회 제1차 정례회', '제304회 임시회', '제305회 임시회', '제306회 제2차 정례회']);
+  const s303 = p.sessions.rows[2];
+  assert.equal(s303.steps[0].due, '2027-02-11', '6. 1.의 110일 전');
+  assert.equal(s303.steps[0].passed, false);
+  assert.equal(p.sessions.rows[0].steps[0].passed, true, '제301회 사전심사 마감은 지남');
+  assert.equal(p.sessions.next.name, '제303회 제1차 정례회', '사전심사부터 맞출 수 있는 가장 이른 회기');
+  assert.match(p.sessions.rows[0].submit, /57부.*1\. 8\./);
+  const saved = checkProcedure(rules, '대전광역시');
+  assert.deepEqual(saved.errors, []);
+  assert.equal(saved.value.schedule.sessions.rows.length, 6);
+  const bad = checkProcedure({ ...rules, schedule: { ...rules.schedule, sessions: { rows: [{ name: '가', start: '2027/01/01' }] } } }, '대전광역시');
+  assert.ok(bad.errors.some((e) => /회기 1번째 줄/.test(e)));
+});

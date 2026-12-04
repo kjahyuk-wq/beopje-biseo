@@ -92,31 +92,41 @@ function facts(kind, ord) {
 }
 
 /**
+ * 절차 자치법규 하나 찾기 (findLocalRules의 한 갈래) — MCP 비용추계서 서식(src/mcp/cost.js)도 쓴다
+ * @param kind 'notice'|'cost'|'gender'|'council'|'regulation'
+ * @returns { name, mst, link, effective, facts } | null
+ */
+export async function findLocalRule(org, kind) {
+  const home = resolveHome(org);
+  const spec = RULES[kind];
+  if (!spec) return null;
+  for (const q of spec.queries) {
+    let found = [];
+    try { found = await searchOrdinanceByTitle(q, { region: home.sidoKey, only: home.org, limit: 30 }); } catch { continue; }
+    // 시행규칙보다 조례·규칙 본체, 이름이 짧은 것 먼저
+    const pick = found.filter((f) => spec.name.test(f.name)).sort((a, b) => /시행규칙/.test(a.name) - /시행규칙/.test(b.name) || a.name.length - b.name.length)[0];
+    if (!pick) continue;
+    try {
+      const o = await getOrdinance(pick.mst);
+      const f = facts(kind, o);
+      // 입법 전반 조례에 예고 조항이 없으면 입법예고 근거로 쓰지 않는다
+      if (kind === 'notice' && !/입법예고/.test(o.name) && !f.days && !f.targetArt) continue;
+      // 입법 전반 조례에 비용추계 조항이 없으면 비용추계 근거로 쓰지 않는다
+      if (kind === 'cost' && !/비용\s*추계/.test(o.name) && !f.annual && !f.consult && !f.reviewArt) continue;
+      return { name: o.name, mst: o.mst, link: o.link, effective: o.effective, facts: f };
+    } catch { /* 본문 실패는 없는 것으로 */ }
+    return null;
+  }
+  return null;
+}
+
+/**
  * @param org 기관 이름 (예: '대전광역시', '경기도 수원시')
  * @returns { notice|cost|gender|council|regulation: { name, mst, link, effective, facts, } | null }
  */
 export async function findLocalRules(org) {
   const home = resolveHome(org);
   const out = { org: home.org };
-  for (const [kind, spec] of Object.entries(RULES)) {
-    out[kind] = null;
-    for (const q of spec.queries) {
-      let found = [];
-      try { found = await searchOrdinanceByTitle(q, { region: home.sidoKey, only: home.org, limit: 30 }); } catch { continue; }
-      // 시행규칙보다 조례·규칙 본체, 이름이 짧은 것 먼저
-      const pick = found.filter((f) => spec.name.test(f.name)).sort((a, b) => /시행규칙/.test(a.name) - /시행규칙/.test(b.name) || a.name.length - b.name.length)[0];
-      if (!pick) continue;
-      try {
-        const o = await getOrdinance(pick.mst);
-        const f = facts(kind, o);
-        // 입법 전반 조례에 예고 조항이 없으면 입법예고 근거로 쓰지 않는다
-        if (kind === 'notice' && !/입법예고/.test(o.name) && !f.days && !f.targetArt) continue;
-        // 입법 전반 조례에 비용추계 조항이 없으면 비용추계 근거로 쓰지 않는다
-        if (kind === 'cost' && !/비용\s*추계/.test(o.name) && !f.annual && !f.consult && !f.reviewArt) continue;
-        out[kind] = { name: o.name, mst: o.mst, link: o.link, effective: o.effective, facts: f };
-      } catch { /* 본문 실패는 없는 것으로 */ }
-      break;
-    }
-  }
+  for (const kind of Object.keys(RULES)) out[kind] = await findLocalRule(home.org, kind);
   return out;
 }

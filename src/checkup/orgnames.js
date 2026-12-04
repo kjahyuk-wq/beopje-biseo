@@ -13,6 +13,7 @@ import { compact, snippet, blankBrackets, isDeletedArticle as isDeleted } from '
 import { definitions, termHits } from '../ordinance/xref.js';
 import { finalConsonant, euroRo } from '../ordinance/josa.js';
 import { dotDate } from '../law/api.js';
+import { loadMinistries } from './ministries.js';
 
 // 기관·부서 이름의 끝 — 실·국·과·담당관·원·소·단·본부·센터 (+장)
 const ORG_END = /(?:실|국|과|관|원|소|단|본부|센터|청)(?:장)?$/;
@@ -53,6 +54,23 @@ const present = (text, name) => termHits(text, name).word.length > 0 || termHits
   || (/장$/.test(name) && termHits(text, name.slice(0, -1)).word.length > 0);
 
 /**
+ * 기구 개편과 상관없이 지금도 있는 이름 — 부칙에서 바뀌었어도 옛 이름으로 두지 않는다 (2026. 12. 3. 대전 별표 검사에서 본 오탐)
+ *   1) 지방자치법이 정한 자리: 시장·부시장, 구청장·부구청장, 군수·부군수, 도지사·부지사, 교육감(지방자치법 제123조 부단체장).
+ *      유성구 부칙이 어느 위원회 위원장을 “부구청장”에서 “구청장”으로 바꾼 것을, 행정기구 조례에 부구청장이 안 나온다고 옛 이름으로 읽었다
+ *   2) 중앙부처 이름(○○부·○○처와 그 장관·차관, config/ministries.json의 청): 옛 부처 이름은 정부조직법 연혁으로 확인한
+ *      config/ministries.json(ministries.js)이 맡는다. 우리 부칙만 보면 방향이 거꾸로 묶인다 — 2013. 3. 23. 정부조직법 전부개정이
+ *      행정안전부를 안전행정부로 바꾸자 유성구 부칙도 “행정안전부장관”을 “안전행정부장관”으로 고쳤는데, 2017. 7. 26. 개정으로 다시 행정안전부가 됐다
+ */
+const STATUTORY_POST = /^(?:행정|정무|경제)?부?(?:시장|구청장|군수|도지사|지사|교육감)$/;
+export function centralOrPost(name, ministries = loadMinistries()) {
+  const s = compact(name);
+  if (STATUTORY_POST.test(s)) return true;
+  const base = s.replace(/(?:장관|차관|차장|장)$/, '');
+  if (/[가-힣]{2,}(?:부|처)$/.test(base) && !/(?:본부|사무처)$/.test(base)) return true;
+  return ministries.some((m) => m.old === base || m.new.includes(base));
+}
+
+/**
  * 옛 이름 목록
  * @param versions [{ effective: 'YYYY-MM-DD', addenda: 부칙 글, source: 자치법규 이름 }] 행정기구 조례·규칙의 지난 판들
  * @param current  지금 행정기구 조례·시행규칙 조문 글들
@@ -65,6 +83,7 @@ export function oldOrgNames(versions, current, prefixes = [], onVersion = () => 
     onVersion(vi, versions.length); // 화면 진행 막대용 — 몇 번째 판의 부칙을 보는지
     for (const p of renamePairsOf(v.addenda, prefixes)) {
       if (present(now, p.from)) continue; // 지금도 있는 이름 — 다른 조례에서 문구만 바꾼 것
+      if (centralOrPost(p.from)) continue; // 지방자치법이 정한 자리, 중앙부처 이름 — 위 centralOrPost
       const o = out.get(p.from) ?? { to: new Set(), since: '', source: v.source };
       // 띄어쓰기만 다른 같은 이름은 하나로
       if (![...o.to].some((t) => compact(t) === compact(p.to))) o.to.add(p.to);

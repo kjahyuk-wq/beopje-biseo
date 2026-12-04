@@ -21,6 +21,7 @@ import { safeFileName } from './bill/text.js';
 import { ISSUE } from './checkup/index.js';
 import { issueBucket, gapBucketNo, rowBucket, rightsBucket, rightsFold } from './checkup/bucket.js';
 import { ruleOnlyItemId } from './checkup/rule-only.js';
+import { annexFeeItemId } from './checkup/byeolpyo-fees.js';
 
 // OPINIONS_DIR: 시험·시연 때 다른 곳에 둘 수 있게 (STATS_HISTORY_DIR·JOBS_DIR과 같은 쓰임)
 export const opinionsDir = () => (process.env.OPINIONS_DIR ? path.resolve(process.env.OPINIONS_DIR) : path.join(ROOT, 'out', 'stats', 'opinions'));
@@ -94,6 +95,12 @@ export function itemsOf(r, issueTitle = (t) => ISSUE[t]?.title ?? t) {
   for (const g of r.ruleOnly ?? []) {
     const id = ruleOnlyItemId(g);
     out.set(id, { id, kind: 'gap', bucket: 'rule', b3: 2, level: 'medium', weight: 1, label: `${g.ruleOnly?.rule ?? ''} ${g.ruleOnly?.where ?? ''}`.trim(), title: '조례로 정할 일을 규칙이 정함', state: clip(`「${g.law}」 ${g.label}`, 160), quote: clip(g.ruleOnly?.text, 400), dept: g.ruleOnly?.department ?? '', link: g.ruleOnly?.ruleLink ?? '', basis: lawBasis([g.law]) });
+  }
+  // 규칙 별표의 요금(저장해 둔 별표 글이 있는 기관만) — 고쳐야 함 1, 나머지 2
+  for (const f of r.annexFees ?? []) {
+    const id = annexFeeItemId(f), fix = f.verdict === '고쳐야 함' && !!f.related?.length;
+    const main = f.related?.[0];
+    out.set(id, { id, kind: 'gap', bucket: 'rule', b3: fix ? 1 : 2, level: fix ? 'high' : 'medium', weight: 1, label: `${f.rule?.name ?? ''} ${f.rule?.label ?? ''}`.trim(), title: '규칙 별표의 요금', state: clip(main ? `「${main.name}」 ${main.label}` : (f.reasons ?? [])[0] ?? '', 160), quote: clip(`${f.rule?.title ?? ''} ${(f.rule?.amounts ?? []).join(', ')}`, 400), dept: '', link: f.rule?.mst ? `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${f.rule.mst}` : '', basis: lawBasis(['지방자치법']) });
   }
   const rows = (groups, bucket) => {
     for (const g of groups ?? []) for (const x of g.items ?? []) {

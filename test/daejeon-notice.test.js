@@ -305,7 +305,7 @@ test('관계법령 발췌를 만들지 못하면 빈 채로 두지 않고 법령
   // 두 명령 모두 실패를 빈 목록으로 삼키지 않는다
   for (const f of ['src/amend-cli.js', 'src/enact-cli.js']) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
-    assert.match(src, /const related = await relatedOrNames\(/, f);
+    assert.match(src, /(?:const )?related = await relatedOrNames\(/, f);
     assert.doesNotMatch(src, /relatedLaws\([^\n]*\.catch\(\(\) => \[\]\)/, f);
   }
 });

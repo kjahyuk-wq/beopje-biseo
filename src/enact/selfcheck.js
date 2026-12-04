@@ -226,18 +226,31 @@ export function selfCheck(draft, refs) {
         // 받는 꼴: 인용한 조·항에 진짜 위임 문장이 있다(항을 적지 않았으면 그 조에 있으면 된다. 위임 문장이 “제1항에 따른 …”이라고 가리킨 항도 같은 일)
         const recv = new Set(), acts = new Set(), owns = new Set();
         for (const d of deleg.filter((x) => fam.map(compact).includes(compact(x.law)))) {
-          const hangs = new Set(); let h = 0;
-          for (const l of String(d.text).split('\n')) { h = hangOf(l) || h; if (TRUE_DELEG.test(l)) { hangs.add(h); for (const m of l.matchAll(/제(\d+)항/g)) hangs.add(+m[1]); } }
+          // hos: 위임 문장이 호 줄(“28. … 조례로 정하는 기준 …”)에만 있는 항 — 그 항의 다른 호를 집어 인용한 것은 위임을 받은 것이 아니다
+          //   (대전 도시개발체비지 관리 조례 제5조 “영 제38조제1항제20호에 따라” ↔ 조례에 맡긴 것은 제28호뿐, 2026. 12. 4.)
+          const hangs = new Set(), hos = new Map(), whole = new Set(); let h = 0;
+          for (const l of String(d.text).split('\n')) {
+            h = hangOf(l) || h;
+            if (!TRUE_DELEG.test(l)) continue;
+            hangs.add(h);
+            for (const m of l.matchAll(/제(\d+)항/g)) { hangs.add(+m[1]); whole.add(+m[1]); }
+            const ho = l.match(/^\s*(\d+)\.\s/)?.[1];
+            if (ho) (hos.get(h) ?? hos.set(h, new Set()).get(h)).add(+ho); else whole.add(h);
+          }
           if (!hangs.size) continue;
           const [, jo, joSub] = d.label.match(/제(\d+)조(?:의(\d+))?/) ?? [];
-          for (const a of body) for (const sp of citedChainSpans(a.text, d.law, abbrs)) for (const m of sp.chain.matchAll(/제(\d+)조(?:의(\d+))?(?:제(\d+)항)?/g)) {
+          const hoOk = (hang, ho) => !ho || whole.has(hang) || !hos.has(hang) || hos.get(hang).has(+ho);
+          for (const a of body) for (const sp of citedChainSpans(a.text, d.law, abbrs)) for (const m of sp.chain.matchAll(/제(\d+)조(?:의(\d+))?(?:제(\d+)항)?(?:제(\d+)호)?/g)) {
             if (!(m[1] === jo && (m[2] ?? '') === (joSub ?? '') && (!m[3] || hangs.has(+m[3]) || hangs.has(0)))) continue;
+            if (!hoOk(m[3] ? +m[3] : 0, m[4]) || (!m[3] && m[4] && !hoOk(0, m[4]))) continue;
             const after = a.text.slice(sp.end, sp.end + 60);
             // “법 제15조제1항에 따른 건축물을 제외한” — 법의 대상에서 뺀 것을 가리킨 것은 위임을 받은 것이 아니다(재점검 원인 A: 대전 절수설비 조례 제4조)
             if (/^[^.]{0,50}?제외한/.test(after)) continue;
             recv.add(joName(a).replace(/\(.*$/, ''));
             // “법 제6조(및 「○○ 조례」 제4조)에 따른 주거종합계획”처럼 법의 낱말만 빌려 쓴 꼴이 아닌 것
-            if (!/^(?:\s*(?:및|와|과|ㆍ)\s[^.]{0,40}?)?\s*(?:의\s*규정)?에\s*(?:따른|의한)\s/.test(after)) owns.add(joName(a).replace(/\(.*$/, ''));
+            //   “영 제38조제1항 각 호의 어느 하나에 해당하는 경우”처럼 법이 든 경우(조건)만 빌려 쓴 꼴도 위임을 받은 것이 아니다(대전 도시개발체비지 관리 조례 제4조, 2026. 12. 4.)
+            //   “법 제19조제3항 각 호의 어느 하나에 해당하는 자는 …”처럼 법이 조례에 맡긴 대상을 정하는 꼴은 위임을 받은 것이라 그대로 센다(대전 지역개발기금 설치 조례 제7조)
+            if (!/^(?:\s*(?:및|와|과|ㆍ)\s[^.]{0,40}?)?\s*(?:의\s*규정)?에\s*(?:따른|의한)\s/.test(after) && !/^\s*(?:각\s*호(?:의)?\s*(?:어느\s*하나)?에\s*|에\s*)?해당(?:하는|할|한)\s*경우/.test(after)) owns.add(joName(a).replace(/\(.*$/, ''));
             // “법 제4조에 따라 … 출자할 수 있다”처럼 그 위임에 따라 무엇을 하는 꼴(“…에 따라 산정한 시가”처럼 꾸미는 말은 뺀다)
             const act = after.match(/^\s*(?:의\s*규정)?에\s*(?:따라|의하여|의해|근거하여)\s*(\S+)/);
             if (act && !/(?:한|된|하는|되는|할|될|인)$/.test(act[1])) acts.add(joName(a).replace(/\(.*$/, ''));
@@ -256,7 +269,8 @@ export function selfCheck(draft, refs) {
       const labels = (list) => list.slice(0, 3).map((a) => joName(a).replace(/\(.*$/, '')).join('·') + (list.length > 3 ? ' 등' : '');
       // 법률과 시행령을 함께 받았으면 둘 다 적는다 — “「○○법」 및 같은 법 시행령에서 위임된 사항”
       const nameBoth = (law) => { const b = base(law); const both = body.some((a) => citesLaw(a, b)) && body.some((a) => citesLaw(a, `${b} 시행령`)); return both ? `「${b}」 및 같은 법 시행령` : `「${law}」`; };
-      const say = (law) => `“${subj} ${nameBoth(law)}에서 위임된 사항과 그 시행에 필요한 사항을 규정함을 목적으로 한다”처럼 밝히세요.`;
+      // 법제처는 목적 조에 위임 근거를 밝히는 것을 “바람직”하다고만 본다(의견제시 18-0093) — 위반처럼 읽히지 않게 권고로 쓴다(2026. 12. 4. 사용자 결정)
+      const say = (law) => `“${subj} ${nameBoth(law)}에서 위임된 사항과 그 시행에 필요한 사항을 규정함을 목적으로 한다”처럼 밝혀 두는 것이 바람직합니다(법제처 의견제시 사례 18-0093). 위반은 아닙니다.`;
       const push = (lv, law, detail, why = '') => res['1'].found.push({ article, detail, law, lv, ...(why ? { why } : {}) });
       const low = (law, main, how, why) => push(3, law, `${main} — ${how}`, why);
       const L0 = lawsNamed[0];

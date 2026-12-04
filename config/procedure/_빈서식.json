@@ -28,6 +28,12 @@
     "year": null,
     "rows": [
       { "board": "", "pre": "", "review1": "", "notice": "", "review2": "", "session": "" }
-    ]
+    ],
+    "sessions": {
+      "source": "○○의회 「20○○년도 회기운영 기본계획」 (없으면 sessions 칸째 지워도 됩니다)",
+      "rows": [
+        { "name": "제○회 임시회", "start": "", "end": "", "submit": "" }
+      ]
+    }
   }
 }

@@ -1,12 +1,41 @@
 {
-  "name": "regulation-agent",
-  "version": "0.1.0",
+  "name": "beopje-biseo",
+  "version": "0.2.1",
+  "mcpName": "io.github.kjahyuk-wq/beopje-biseo",
   "description": "법제비서(규정 제·개정 에이전트) — 조례·규칙 개정·제정안, 의견조회 대조, 조례 건강검진",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "조례",
+    "자치법규",
+    "법제처",
+    "법제비서"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kjahyuk-wq/beopje-biseo.git"
+  },
+  "homepage": "https://github.com/kjahyuk-wq/regulation-agent#readme",
+  "bugs": {
+    "url": "https://github.com/kjahyuk-wq/beopje-biseo/issues"
+  },
   "type": "module",
   "bin": {
+    "beopje-biseo": "src/mcp/server.js",
     "bill-check": "src/cli.js",
     "regulation-agent-mcp": "src/mcp/server.js"
   },
+  "files": [
+    "src/",
+    "config/",
+    "templates/",
+    "snapshot/law-api.json.gz",
+    "snapshot/law-api.meta.json",
+    "snapshot/stats.json.gz",
+    "snapshot/stats.meta.json",
+    "snapshot/elis.json.gz",
+    "docs/MCP_연결하기.md"
+  ],
   "scripts": {
     "check": "node src/cli.js",
     "test": "node --test test/*.test.js",

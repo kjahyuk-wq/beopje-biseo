@@ -1,6 +1,8 @@
 // MCP 서버 1단계(읽기 전용 도구 다섯 개) — 실제 AI·인터넷 호출 없이 저장본(snapshot/)만으로 본다
 // LAW_OFFLINE은 api.js를 불러오기 전에 정해야 한다 (node --test는 파일마다 따로 돈다)
 process.env.LAW_OFFLINE = '1';
+// 이 PC의 별표 저장본(D:)을 보지 않게 — 숫자를 저장된 검진 결과와 맞대므로. 별표 판정은 test/mcp-enact-annex.test.js가 본다
+process.env.BYEOLPYO_DIR = '__없는_별표_폴더__';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

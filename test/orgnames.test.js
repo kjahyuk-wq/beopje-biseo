@@ -52,3 +52,18 @@ test('행정기구 조례·규칙만 (의회 사무기구는 뺌)', () => {
   assert.equal(isOrgChart('대전광역시 행정기구 및 정원 조례 시행규칙'), true);
   assert.equal(isOrgChart('대전광역시의회 행정기구 설치 조례'), false);
 });
+
+test('지방자치법이 정한 자리와 중앙부처 이름은 옛 기관 이름으로 두지 않는다 (대전 유성구 오탐, 2026. 12. 3.)', async () => {
+  const { centralOrPost } = await import('../src/checkup/orgnames.js');
+  // 유성구 부칙: 위원장을 “부구청장”에서 “구청장”으로, 2013년 정부조직 개편 때 “행정안전부장관”을 “안전행정부장관”으로(지금은 다시 행정안전부)
+  const yu = { effective: '2013-12-31', source: '대전광역시 유성구 행정기구 설치 조례', addenda: '제5조 중 “부구청장”을 “구청장”으로 한다. 제7조 중 “행정안전부장관”을 “안전행정부장관”으로 한다. 제9조 중 “보건사회부장관”을 “보건복지부장관”으로 한다. 제3조 중 “자치혁신본부”를 “미래혁신국”으로 한다. 제4조 중 “동부교육청”을 “동부교육지원청”으로 한다.' };
+  const d = oldOrgNames([yu], ['제2조 미래혁신국을 둔다.'], ['대전광역시유성구']);
+  for (const n of ['부구청장', '행정안전부장관', '보건사회부장관']) assert.ok(!d.has(n), n);
+  assert.ok(d.has('자치혁신본부'), '본부는 지방 기구');
+  assert.ok(d.has('동부교육청'), '교육지원청은 중앙부처가 아님');
+  for (const n of ['부구청장', '구청장', '행정부시장', '부군수', '도지사', '교육감', '행정자치부장관', '중소기업청장', '통계청', '국가보훈처장']) assert.equal(centralOrPost(n), true, n);
+  for (const n of ['자치혁신본부장', '의회사무처장', '동부교육청', '보건소장', '회계과장']) assert.equal(centralOrPost(n), false, n);
+  // “부구청장” 안의 “구청장”은 낱말이 아니다 — 사전에 “구청장”이 있어도 “부구청장”에서 잡지 않는다
+  const dict = new Map([['구청장', { to: new Set(['청장']), since: '2020-01-01', source: '가' }]]);
+  assert.equal(orgRefsOf({ articles: [{ label: '제3조', title: '', text: '위원장은 부구청장이 된다.' }] }, dict).length, 0);
+});

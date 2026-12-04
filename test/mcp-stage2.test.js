@@ -1,6 +1,7 @@
 // MCP 서버 2단계(조례안 점검 시작·조회, 개정문·대비표, 한글 파일) — 실제 AI·인터넷 호출 없이 저장본(snapshot/)만으로 본다
 // LAW_OFFLINE은 api.js를 불러오기 전에 정해야 한다 (node --test는 파일마다 따로 돈다)
 process.env.LAW_OFFLINE = '1';
+process.env.BYEOLPYO_DIR = '__없는_별표_폴더__';
 // 서버 AI를 부를 수 있는 설정을 일부러 넣어 둔다 — 도구가 AI 경로로 가면 아래 fetch 가짜에 걸린다
 process.env.ANTHROPIC_API_KEY = 'sk-ant-test-should-not-be-used';
 process.env.LLM_PROVIDER = 'openai';
@@ -58,14 +59,14 @@ after(() => {
   for (const f of fs.readdirSync(OUT_DIR)) if (!before.has(f)) fs.rmSync(path.join(OUT_DIR, f), { recursive: true, force: true });
 });
 
-test('tools/list: 2단계 도구 네 개, 파일을 만드는 도구만 readOnlyHint false', async () => {
+test('tools/list: 2단계 도구, 파일을 만드는 도구(일부개정·제정·붙임 서류)만 readOnlyHint false', async () => {
   const list = (await rpc('tools/list')).result.tools;
   const names = list.map((t) => t.name);
-  for (const n of ['start_draft_check', 'get_draft_check_result', 'make_amendment_text', 'write_amendment_hwpx']) assert.ok(names.includes(n), n);
+  for (const n of ['start_draft_check', 'get_draft_check_result', 'make_amendment_text', 'write_amendment_hwpx', 'write_enactment_hwpx']) assert.ok(names.includes(n), n);
   for (const t of list) {
     assert.equal(t.run, undefined);
     assert.match(t.description, /[가-힣]/);
-    if (t.name === 'write_amendment_hwpx') {
+    if (['write_amendment_hwpx', 'write_enactment_hwpx', 'write_cost_docs_hwpx'].includes(t.name)) {
       assert.equal(t.annotations.readOnlyHint, false);
       assert.equal(t.annotations.destructiveHint, false);
       assert.match(t.description, /파일을 만듭니다/);
@@ -264,7 +265,7 @@ test('author.json을 읽지 않고, 서버 AI·인터넷을 부르지 않음', a
   assert.deepEqual(touched, [], '담당자 설정·AI 저장 답·.env를 열지 않음');
   assert.deepEqual(fetched, [], 'AI·인터넷 호출 없음');
   // 2단계 코드는 AI 연결부를 불러오지 않는다
-  for (const f of ['amend.js', 'draft-check.js', 'jobs.js', 'common.js']) {
+  for (const f of ['amend.js', 'enact.js', 'draft-check.js', 'jobs.js', 'common.js']) {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'mcp', f), 'utf8');
     assert.doesNotMatch(src, /from '\.\.\/llm|llmFromEnv|draftOrdinanceEdits|draftEnactment|generateJson/, f);
   }

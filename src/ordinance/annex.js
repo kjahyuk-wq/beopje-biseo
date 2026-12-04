@@ -44,13 +44,14 @@ export const isAnnexEntry = (a) => {
   return a.kind === '별표' || (/^별\s*표/.test(head) && !/^별\s*표\s*(?:제?\s*\d+\s*호?)?\s*서\s*식/.test(head));
 };
 
-export async function loadAnnexTables(ord) {
+// opts.blocksOf(a): 저장해 둔 별표 글(문단·표 블록)이 있으면 그것을 — 없으면 null을 돌려 예전처럼 받는다 (src/checkup/byeolpyo-scan.js)
+export async function loadAnnexTables(ord, { blocksOf = null } = {}) {
   const out = [];
   const unread = []; // 받았는데 읽지 못한 별표 — “별표 2(까닭)”
   for (const a of ord.annexes ?? []) {
     if (!isAnnexEntry(a)) continue;
     let blocks;
-    try { blocks = a.download ? await getAnnex(a.download) : (a.text ? [{ type: 'para', text: a.text }] : []); } catch (e) {
+    try { blocks = blocksOf?.(a) ?? (a.download ? await getAnnex(a.download) : (a.text ? [{ type: 'para', text: a.text }] : [])); } catch (e) {
       // 받은 파일을 읽지 못한 것만 알린다 — 받지 못한 것(인터넷·저장본에 없음)은 예전처럼 건너뛴다
       if (e.unreadable) unread.push(`${fallbackLabel(a)}(${/형식/.test(e.message) ? '한글·엑셀(.xlsx)이 아닌 파일' : e.message})`);
       continue;

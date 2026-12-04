@@ -11,9 +11,12 @@
  *   start_draft_check / get_draft_check_result  조례안 점검 시작 → 진행률·결과 조회 (src/mcp/draft-check.js)
  *   make_amendment_text      개정문·신구조문대비표 글 (src/mcp/amend.js)
  *   write_amendment_hwpx     개정안·입법예고문 한글 파일을 out/mcp/에 만든다 (src/mcp/amend.js)
+ *   write_enactment_hwpx     제정안·전부개정안과 입법예고문 한글 파일을 out/mcp/에 만든다 (src/mcp/enact.js)
+ *   write_cost_docs_hwpx     비용추계서·미첨부 사유서 한글 파일을 out/mcp/에 만든다 (src/mcp/cost.js)
  *   (영향·시점 — 읽기 전용)
  *   ordinance_impact         법령(조)이 바뀔 때 영향받는 우리 자치법규·위임 공백 (src/mcp/impact.js)
  *   applicable_version       기준일에 시행 중이던 판과 조문·경과규정 (src/mcp/version.js)
+ *   recent_law_changes       기간 안에 개정·시행된 법령 가운데 우리 자치법규가 인용한 것과 영향 (src/mcp/changes.js)
  *   verify_citations         AI가 쓴 글의 법령·자치법규 인용 대조 — 있음·없음·삭제·이름 바뀜·분법·내용 다를 수 있음 (src/mcp/verify.js)
  *
  * 등급·칸·종류 말은 src/checkup/bucket.js 와 src/report/checkup-items*.js 의 것을 그대로 쓴다(여기서 다시 정하지 않는다).
@@ -26,26 +29,55 @@ import { checkupItems, bucketCounts, bucketGroups, KINDS, tagLabel } from '../re
 import { BUCKET_UI, GRADE } from '../report/checkup-items-view.js';
 import { CERTAINTY } from '../checkup/bucket.js';
 import { delegationSourcesOf } from '../checkup/rights.js';
+import { storedFeeFindings } from '../checkup/byeolpyo-fees.js';
 import { maskOc, lawKey, searchOwnOrdinances, getOrdinance, findLaw } from '../law/api.js';
 import { CAUTION, NO_KEY, ToolError, str, clampInt, dot, homeOf, withLaw, noteOf } from './common.js';
 import { collectReferences } from '../enact/reference.js';
 import { runWithContext } from '../context.js';
 import { DRAFT_TOOLS } from './draft-check.js';
 import { AMEND_TOOLS } from './amend.js';
+import { ENACT_TOOLS } from './enact.js';
 import { IMPACT_TOOL } from './impact.js';
 import { VERSION_TOOL } from './version.js';
 import { VERIFY_TOOLS } from './verify.js';
+import { CHANGES_TOOL } from './changes.js';
+import { COST_TOOL } from './cost.js';
 
 export { CAUTION, NO_KEY, ToolError };
 
 /** 저장된 검진 결과 — 없으면 그 시·도에서 결과가 있는 곳을 알려 준다 */
 function checkupOf(home) {
   const r = batchResult(home.org);
-  if (r) return r;
+  if (r) return withAnnexFees(home, r);
   const around = [home.sidoName, ...snapshotSigungu(home.sidoName)].filter((o) => batchResult(o));
   throw new ToolError(`“${home.org}”의 검진 결과가 저장본에 없습니다.`
     + (around.length ? ` ${home.sidoName}에서 결과가 있는 곳: ${around.slice(0, 40).join(', ')}${around.length > 40 ? ' 등' : ''}` : ' 시·군·구 이름을 다시 확인해 주세요.'));
 }
+
+// ── 별표 판정 ──────────────────────────────────────────────────────────────
+// 건강검진의 별표 판정(src/checkup/byeolpyo-fees.js 요금 annexFees, src/checkup/byeolpyo-scan.js 별표 글의 법령 인용·옛 이름·과태료)은
+// 보고서와 같은 항목(checkupItems)으로 들어온다. 별표에서 나온 항목은 자리(where)가 “별표 N”이거나 요금 항목(annexFee)이다.
+const ANNEX_AT = /별표(?:\s*\d+(?:의\s*\d+)?)?/g;
+export const isAnnexItem = (x) => x.tag === 'annexFee' || /(?:^|,\s*)별표/.test(x.where ?? '');
+const feeMemo = new Map(); // 기관 → { at, list } — 저장해 둔 별표 글로 판정하는 데 몇 초 걸려 10분 기억한다
+const FEE_TTL = 10 * 60e3;
+function storedFees(org) {
+  const m = feeMemo.get(org);
+  if (m && Date.now() - m.at < FEE_TTL) return m.list;
+  const list = storedFeeFindings(org); // 저장본이 없거나 읽지 못하면 []
+  feeMemo.set(org, { at: Date.now(), list });
+  return list;
+}
+/**
+ * 검진 결과에 별표 요금 판정 칸(annexFees)이 없으면(별표 판정을 붙이기 전 검진) 저장해 둔 별표 글로 그때 판정해 더한다.
+ * 별표 저장본이 없는 기관은 결과를 그대로 둔다(아무 말 없이). 별표 글의 인용·옛 이름·과태료는 검진을 다시 해야 들어온다.
+ */
+export function withAnnexFees(home, r) {
+  if (!r || Array.isArray(r.annexFees)) return r;
+  const list = storedFees(home.org);
+  return list.length ? { ...r, annexFees: list } : r;
+}
+const annexKind = (x) => (x.tag === 'annexFee' ? tagLabel(x.tag) : `별표 ${KINDS[x.cat]?.[0] ?? x.cat}`);
 
 // 담당 부서를 적은 줄은 내보내지 않는다(위임 공백의 “… 담당 부서: ○○과”)
 const noDept = (lines) => (lines ?? []).filter((l) => !/담당\s*부서\s*:/.test(String(l)));
@@ -66,6 +98,7 @@ function itemOut(x, { full = false } = {}) {
     원문주소: x.group.link || null,
   };
   if (x.n > 1) o.곳수 = x.n;
+  if (isAnnexItem(x)) o.별표 = [...new Set(String(x.where ?? '').match(ANNEX_AT) ?? ['별표'])].map((s) => s.replace(/\s+/g, ' ')).join(', ');
   if (full) {
     o.근거 = (x.basis ?? []).map(([k, v]) => ({ 이름: k, 내용: v }));
     o.자세히 = noDept(x.more);
@@ -109,11 +142,30 @@ export function summaryFrom(home, r, args = {}) {
     [BUCKET_UI[4].title]: { ...box(4), 셈: BUCKET_UI[4].apart },
     종류별_건수: kinds,
     급한_것: urgent,
+    ...annexOut(items, r),
     ...(urgentAll.length > urgent.length ? { 더_있음: `급한 것 ${urgentAll.length}건 가운데 ${urgent.length}건만 보였습니다. top을 늘리거나 ordinance_checkup_detail로 조례 이름을 넣어 보세요.` } : {}),
     ...(r.home?.partial ? { 알림: '이 지자체는 자치법규 목록이 덜 들어온 상태로 점검했습니다. 건수가 실제보다 적을 수 있습니다.' } : {}),
     주의: CAUTION,
   };
   return out;
+}
+
+/** 요약의 별표 판정 칸 — 별표에서 나온 항목이 없으면 칸째 뺀다 */
+function annexOut(items, r) {
+  const annex = items.filter(isAnnexItem).sort((a, b) => boxOf(a) - boxOf(b) || a.order - b.order);
+  if (!annex.length) return {};
+  const n = (list, b) => list.filter((x) => boxOf(x) === b).reduce((m, x) => m + x.n, 0);
+  const kinds = [...new Set(annex.map(annexKind))].map((k) => ({ 갈래: k, 건수: annex.filter((x) => annexKind(x) === k).reduce((m, x) => m + x.n, 0) }));
+  const stored = r.annexFees?.[0]?.stored;
+  return {
+    별표_판정: {
+      칸별_건수: Object.fromEntries([1, 2, 3, 4].map((b) => [BUCKET_UI[b].title, n(annex, b)]).filter(([, v]) => v)),
+      갈래별_건수: kinds,
+      ...(stored ? { 별표_글_저장일: dot(stored) } : {}),
+      앞의_것: annex.slice(0, 5).map((x) => itemOut(x)),
+      보는_법: '저장해 둔 별표 글로 본 판정입니다. 위 건수에 이미 들어 있습니다. ordinance_checkup_detail에 자치법규 이름을 넣으면 별표 위치와 근거를 봅니다.',
+    },
+  };
 }
 
 /** 2. 조례 하나 자세히 */
@@ -148,6 +200,9 @@ export function detailFrom(home, r, args = {}) {
     };
   }
   const mine = hit.filter((x) => pickNames.includes(x.group.name)).sort((a, b) => boxOf(a) - boxOf(b) || a.order - b.order);
+  // 이 조례 별표와 금액을 맞댄 규칙 별표(요금) — 항목은 규칙 쪽에 있어 따로 보여 준다
+  const feeRel = items.filter((x) => x.tag === 'annexFee' && !pickNames.includes(x.group.name) && (x.basis ?? []).some(([k, v]) => k === '조례 별표' && pickNames.some((nm) => String(v).includes(`「${nm}」`))));
+  const annexN = mine.filter(isAnnexItem).reduce((m, x) => m + x.n, 0);
   const n = (b) => mine.filter((x) => boxOf(x) === b).reduce((m, x) => m + x.n, 0);
   return {
     ...base,
@@ -155,6 +210,8 @@ export function detailFrom(home, r, args = {}) {
     칸별_건수: { [BUCKET_UI[1].title]: n(1), [BUCKET_UI[2].title]: n(2), [BUCKET_UI[3].title]: n(3), [`${BUCKET_UI[4].title}(${BUCKET_UI[4].apart})`]: n(4) },
     항목: mine.slice(0, max).map((x) => itemOut(x, { full: true })),
     ...(mine.length > max ? { 더_있음: `${mine.length - max}건 더 있습니다. max_items를 늘려 다시 불러 주세요.` } : {}),
+    ...(annexN ? { 별표_항목: `${annexN}건은 저장해 둔 별표 글에서 나왔습니다. 항목의 ‘별표’ 칸이 자리입니다.` } : {}),
+    ...(feeRel.length ? { 이_조례_별표와_맞댄_규칙_별표: feeRel.slice(0, 10).map((x) => itemOut(x, { full: true })) } : {}),
     주의: CAUTION,
   };
 }
@@ -305,8 +362,11 @@ export const TOOLS = [
   // 2단계 — 조례안 점검(시작 → 결과 조회), 개정문·대비표, 한글 파일
   ...DRAFT_TOOLS,
   ...AMEND_TOOLS,
+  ...ENACT_TOOLS,
+  COST_TOOL,
   // 영향 지도·시점별 적용 법령 (읽기 전용, src/mcp/impact.js·version.js)
   IMPACT_TOOL,
+  CHANGES_TOOL,
   VERSION_TOOL,
   // AI 초안 인용 검증
   ...VERIFY_TOOLS,

@@ -63,13 +63,23 @@ function councilSection(procedure, council) {
 }
 const stepItems = (steps) => steps.map((s) => `<li class="${s.need}"><span class="t">${h(s.title)}</span><p class="why">${h(s.why)}</p>${s.basis.length ? `<div class="basis">근거: ${s.basis.map(h).join(' · ')}</div>` : ''}</li>`).join('');
 
+/** 시의회 회기별 단계 마감(회기 시작일에서 ‘의회 ○일 전’을 뺀 날) — 심의회 일정표가 아직 없는 회기도 보게 */
+function sessionTable(ss) {
+  if (!ss?.rows?.length) return '';
+  const d = (s) => (s ? s.split('-').map((x, i) => (i ? +x : x.slice(2))).join('. ') + '.' : '');
+  const heads = ss.rows[0].steps;
+  const rows = ss.rows.map((r) => `<tr class="${r === ss.next ? 'next' : r.steps[0]?.passed ? 'late' : ''}"><td><b>${h(r.name)}</b>${r === ss.next ? ' <span class="pick">맞출 수 있는 가장 이른 회기</span>' : ''}<br><small>${h(d(r.start))}~${h(d(r.end))}</small>${r.submit ? `<br><small>${h(r.submit)}</small>` : ''}</td>${r.steps.map((s) => `<td>${s.passed ? '<s>' : ''}${h(d(s.due))}${s.passed ? '</s>' : ''}</td>`).join('')}</tr>`).join('');
+  return `<h3>시의회 회기별 마감(의회 기준 계산)</h3><div class="scroll"><table class="sched"><thead><tr><th>회기</th>${heads.map((s) => `<th>${h(s.title)}<br><small>의회 ${s.council}일 전</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+<p class="sub">회기 시작일에서 단계마다 정한 ‘의회 ○일 전’을 뺀 날입니다. 줄 그은 날은 지났습니다. 조례규칙심의회 일정표가 나온 회기는 위 일정표가 우선합니다.${ss.source ? ` 출처: ${h(ss.source)}.` : ''} 일정은 의정 여건에 따라 바뀔 수 있습니다.</p>`;
+}
+
 /** 조례규칙심의회 일정 —오늘 기준 맞출 수 있는 가장 이른 차수를 표시 */
 function scheduleTable(sch, source) {
-  if (!sch?.rows?.length) return '';
+  if (!sch?.rows?.length) return sessionTable(sch?.sessions);
   const d = (s) => (s ? s.split('-').map((x, i) => (i ? +x : x.slice(2))).join('. ') + '.' : ''); // 2026-09-04 → 26. 9. 4.
   const rows = sch.rows.map((r) => `<tr class="${r.status}${r === sch.next ? ' next' : ''}"><td><b>${h(d(r.board))}</b>${r === sch.next ? ' <span class="pick">맞출 수 있는 가장 이른 차수</span>' : ''}</td><td>${h(d(r.pre))}</td><td>${h(d(r.review1))}</td><td>${h(d(r.notice))}</td><td>${h(d(r.review2))}</td><td>${h(r.session)}</td><td>${r.status === 'past' ? '지난 심의회' : r.status === 'late' ? `지남: ${h(r.missed.join(', '))}` : '가능'}</td></tr>`).join('');
   return `<h3>조례규칙심의회 일정</h3><div class="scroll"><table class="sched"><thead><tr><th>심의회</th><th>사전심사 요청</th><th>1차 심사 요청</th><th>입법예고</th><th>2차 심사 요청</th><th>의회 회기</th><th>오늘 기준</th></tr></thead><tbody>${rows}</tbody></table></div>
-<p class="sub">${source ? `출처: ${h(source)}에 실린 ${sch.year ? h(sch.year) + '년 ' : ''}조례규칙심의회 일정표. ` : ''}${sch.next ? '' : sch.rows.some((r) => r.status === 'late') ? '모든 단계를 맞출 수 있는 차수는 없습니다 — 일부 단계 마감만 지난 차수(“지남: …”)에 올릴 수 있는지와 다음 일정은 법무담당관에 확인하세요. ' : '일정표의 차수는 모두 마감이 지났습니다 — 다음 일정은 법무담당관에 확인하세요. '}일정은 상황에 따라 바뀔 수 있습니다.</p>`;
+<p class="sub">${source ? `출처: ${h(source)}에 실린 ${sch.year ? h(sch.year) + '년 ' : ''}조례규칙심의회 일정표. ` : ''}${sch.next ? '' : sch.rows.some((r) => r.status === 'late') ? '모든 단계를 맞출 수 있는 차수는 없습니다 — 일부 단계 마감만 지난 차수(“지남: …”)에 올릴 수 있는지와 다음 일정은 법무담당관에 확인하세요. ' : '일정표의 차수는 모두 마감이 지났습니다 — 다음 일정은 법무담당관에 확인하세요. '}일정은 상황에 따라 바뀔 수 있습니다.</p>${sessionTable(sch.sessions)}`;
 }
 
 export function noticeSection(notice, file) {

@@ -148,6 +148,8 @@ const SC_JS = `
   box?.addEventListener('search', search);
   box?.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.value) { e.preventDefault(); e.stopPropagation(); box.value = ''; search(); } else if (e.key === 'Enter') { e.preventDefault(); search(); } });
   for (const b of cells) b.addEventListener('click', () => { sel.value = sel.value === b.dataset.no ? '' : b.dataset.no; sel.dispatchEvent(new Event('change', { bubbles: true })); });
+  // ‘참고’는 처음에 감춰 둔다 — 담당자는 ‘확인 필요’만 보면 된다. 단추를 끄면 다 보인다(지우지 않음, 2026. 12. 4. 사용자 결정)
+  if (hideRef?.checked) apply();
 })();`;
 
 /** 후보 목록 보고서 (한 장짜리 HTML) — 건강검진 결과 화면과 같은 목록 + 오른쪽 상세 패널 */
@@ -188,7 +190,7 @@ ${hints([
     ['what', '필수 위임조례 자가진단 기준별로 나눠 본 점검 <b>후보</b>입니다 — 규칙으로만 봄(AI 쓰지 않음), 원문을 열어 확인하세요', '후보 목록 설명', `<p>${note}</p><p><b>기준 출처</b> ${h(source)}</p>`],
     ['scope', '인용한 법령 조에 조례 위임이 있는 자치법규만 봤습니다', '살펴본 범위', `<p>${lead}</p>`],
   ])}
-<div class="toolbar" role="group" aria-label="거르기"><label for="item">점검 항목</label><select id="item"><option value="">모든 항목</option>${shown.filter((no) => r.counts[no]).map((no) => `<option value="${h(no)}">${h(no)}. ${h(titleOf(no))}</option>`).join('')}</select><input type="search" id="q" class="q" placeholder="찾기 — 조례 이름·조·문장·점검 내용" aria-label="찾기 (조례 이름, 조, 조례 문장, 점검 내용)" autocomplete="off" spellcheck="false">${refN ? `<label class="chip toggle"><input type="checkbox" id="hideRef"> 참고 ${refN}줄 감추기</label>` : ''}<span class="count" id="shown" aria-live="polite"></span></div>
+<div class="toolbar" role="group" aria-label="거르기"><label for="item">점검 항목</label><select id="item"><option value="">모든 항목</option>${shown.filter((no) => r.counts[no]).map((no) => `<option value="${h(no)}">${h(no)}. ${h(titleOf(no))}</option>`).join('')}</select><input type="search" id="q" class="q" placeholder="찾기 — 조례 이름·조·문장·점검 내용" aria-label="찾기 (조례 이름, 조, 조례 문장, 점검 내용)" autocomplete="off" spellcheck="false">${refN ? `<label class="chip toggle"><input type="checkbox" id="hideRef" checked> 참고 ${refN}줄 감추기</label>` : ''}<span class="count" id="shown" aria-live="polite"></span></div>
 <section class="sc-list">${rows ? `<div class="glist nodept sc" data-title="자가진단 후보" data-l-kind="점검 항목" data-l-state="무엇이 문제인지"><div class="ghead" aria-hidden="true"><span>번호</span><span>자치법규</span><span>조</span><span>등급</span><span>점검 항목 · 무엇이 문제인지</span></div>${rows}</div>` : '<p class="ok-line">후보가 나온 자치법규가 없습니다.</p>'}</section>
 <p class="empty-note" id="none" aria-live="polite" hidden>이 조건에 맞는 항목이 없습니다.</p>
 ${r.errors.length ? `<p class="sub">읽지 못한 자치법규 ${r.errors.length}건: ${h(r.errors.slice(0, 5).join(' / '))}${r.errors.length > 5 ? ' …' : ''}</p>` : ''}`;

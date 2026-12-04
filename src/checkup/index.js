@@ -22,8 +22,10 @@ import { selfRefCollector } from './selfref.js';
 import { termsCollector } from './terms.js';
 import { rightsCollector } from './rights.js';
 import { ruleOnlyCollector } from './rule-only.js';
-import { refineMinistries } from './ministries.js';
-import { buildOrgDict } from './orgnames.js';
+import { storedFeeFindings } from './byeolpyo-fees.js';
+import { storedIndex, annexArticles, annexCitations, annexFineItems, storedBlocksOf, lawCapFinder, annexLevel } from './byeolpyo-scan.js';
+import { refineMinistries, ministryRefsOf, loadMinistries } from './ministries.js';
+import { buildOrgDict, orgRefsOf } from './orgnames.js';
 import { fineLawItems } from './fines.js';
 import { fineDecreeItems } from './fines-decree.js';
 import { loadAnnexTables } from '../ordinance/annex.js';
@@ -1770,6 +1772,10 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   const effectiveOf = new Map(); // 자치법규 mst → 시행일 (시행 전인 판인지 볼 때)
   const addendaOf = new Map(); // 자치법규 mst → 부칙 (조별 시행일을 새 법 시행일에 맞췄는지 볼 때)
   const fineTexts = new Map(); // 자치법규 mst → { arts: Map(조 label → 조문 글), ord: 별표 목록 } — 과태료를 적은 조만 (개별 법 상한과 맞대기, fines.js)
+  // 별표 글(저장해 둔 곳만 — 대전 시범, ./byeolpyo-scan.js): 인용(A)·옛 이름(B)·과태료 한도(C)를 별표에도. 저장본이 없으면 모두 건너뛴다
+  const stored = storedIndex(home.org);
+  const annexCites = [], annexTerms = new Map(), annexFineOrds = [];
+  let ministryList = null;
   for (const [i, item] of list.entries()) {
     try {
       const ord = await getOrdinance(item.mst);
@@ -1806,6 +1812,20 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       terms.add(ord, meta);
       rights.add(ord, meta);
       ruleOnly.add(ord, meta);
+      if (stored.size) {
+        try {
+          const so = stored.of(ord);
+          const arts = so ? annexArticles(so) : [];
+          if (arts.length) {
+            const pseudo = { ...ord, articles: arts };
+            for (const c of annexCitations(ord, so)) annexCites.push({ ord: meta, c });
+            const t = [...orgRefsOf(pseudo, orgDict, prefixes), ...ministryRefsOf(pseudo, (ministryList ??= loadMinistries()), prefixes)];
+            // 표에서 뽑은 글이라 ‘확실’로 두지 않는다
+            if (t.length) annexTerms.set(ord.mst, { meta, items: t.map((x) => ({ ...x, fromAnnex: true, verdict: 'check' })) });
+            if (arts.some((a) => /과태료/.test(a.title))) annexFineOrds.push({ ord, meta, so });
+          }
+        } catch { /* 별표 묶음 — 건너뜀 */ }
+      }
     } catch (e) { errors.push(`${item.name}: ${e.message}`); }
     if ((i + 1) % 50 === 0) log(`  ${i + 1}/${list.length}건 읽음 · 인용 ${cites.length}곳`);
     if ((i + 1) % 5 === 0 || i + 1 === list.length) progress('read', i + 1, list.length);
@@ -1853,7 +1873,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       log(`⚠ 훈령·예규(ELIS)를 읽지 못해 건너뜁니다: ${e.message}`);
     }
   }
-  const allCites = dirCites.length ? [...cites, ...dirCites] : cites;
+  // 별표에서 읽은 인용은 훈령·예규처럼 판정에만 넣는다 — 위임 공백·법령 수(mainNames)에는 넣지 않는다
+  const allCites = dirCites.length || annexCites.length ? [...cites, ...annexCites, ...dirCites] : cites;
   // “…수법·…비법·…방법”처럼 강조로 쓴 낱말일 수도, 진짜 법령일 수도 있는 이름(soft)은 찾아보고 있을 때만 법령으로 본다
   const isName = (n) => lawNameKind(n) !== 'no';
   const soft = (n) => lawNameKind(n) === 'soft';
@@ -1951,6 +1972,13 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
     // 확실히 정한 것(「지방공무원법」 … 같은 법 시행령 — 그런 시행령은 없음)은 진짜 틀린 인용이라 그대로
     const sr = x.c.sameRef;
     if (sr?.guessed && (issue.level === 'high' || issue.level === 'medium')) Object.assign(issue, { level: 'medium', sameRef: sr, why: SAME_REF_WHY(sr.word) });
+    // 별표(표)에서 읽은 인용 — 칸·줄이 끊겨 잘못 읽었을 수 있어 ‘고쳐야 함’으로 띄우지 않는다(지우지 않음).
+    // 다만 법령 이름 전체가 옛 제명과 맞은 것(renamed)은 표 글이라도 오독 위험이 낮아 본문과 같이 둔다 — byeolpyo-scan.js annexLevel
+    if (x.c.fromAnnex) {
+      issue.fromAnnex = true;
+      const lv = annexLevel(type, issue.level);
+      if (lv !== issue.level) Object.assign(issue, { level: lv, why: issue.why ?? '별표 표에서 읽은 인용입니다. 표 칸이나 줄이 끊겨 잘못 읽었을 수 있으니 원문 별표에서 확인하세요.' });
+    }
     if (loc) locOf.set(issue, loc);
     issues.push(issue);
   };
@@ -2367,12 +2395,48 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   log(`고쳐야 할 인용 ${summary.high}곳 · 확인 ${summary.medium}곳 · 위임 공백 후보 ${gapSeen}건${gapOpt ? ` · 나중에 할 것 ${gapOpt}건 따로` : ''}`);
   // 옛 중앙부처 이름 ‘확인할 것’ — 같은 문장에 적힌 상위법 조항의 지금 글귀로 좁힌다. 위에서 받아 둔 법령 본문(laws)만 읽고 새로 조회하지 않는다
   const termGroups = terms.groups();
-  try { refineMinistries(termGroups, cites, laws); } catch { /* 참고 묶음 — 좁히지 못하면 그대로 */ }
+  // 별표의 옛 기관·부처 이름(B) — 그 자치법규 묶음에 더한다(where가 “별표 N”)
+  for (const [mst, { meta, items }] of annexTerms) {
+    const g = termGroups.find((x) => x.ordinance.mst === mst);
+    if (g) g.items.push(...items); else termGroups.push({ ordinance: meta, items });
+  }
+  if (annexTerms.size) termGroups.sort((a, b) => a.ordinance.name.localeCompare(b.ordinance.name, 'ko'));
+  try { refineMinistries(termGroups, annexCites.length ? [...cites, ...annexCites] : cites, laws); } catch { /* 참고 묶음 — 좁히지 못하면 그대로 */ }
   // 기관코드가 없는 곳(통합 직후 전남광주)은 법제처 자료가 이관 중이라 목록이 덜 찼을 수 있다
   // 과태료 맞대기에서 따로 찾은 시행령도 판 식별값에 싣는다(아래 lawVersions)
   const decreeLaws = [];
   const fine = await withFineLaw(selfRefs.groups(cites), cites, laws, fineTexts, decreeLaws);
-  return { home: { org: home.org, level: home.level, partial: !REGIONS[home.sidoKey]?.org }, date: kstToday() /* 한국 시간 */, ordinances: list.length, truncated: list.truncated ?? null, citations: cites.length, laws: mainNames.size, issues, gaps, covered: [...covered], summary, errors, ...fine, terms: termGroups, rights: rights.groups(laws), ruleOnly: ruleOnly.list(laws), orgNames, directives, lawVersions: lawVersions(laws, allCites, typoOf, decreeLaws) };
+  // 과태료 별표 대 지방자치법 제34조 한도(C) — 저장해 둔 별표 글로. 개별 법 상한(fineLaw)을 이미 알린 자치법규의 ‘확인’ 줄은 겹치므로 뺀다
+  for (const { ord, meta, so } of annexFineOrds) {
+    try {
+      const tables = await loadAnnexTables({ name: ord.name, annexes: so.annexes }, { blocksOf: storedBlocksOf(so) });
+      const cs = [...cites, ...annexCites].filter((x) => x.ord.mst === ord.mst).map((x) => x.c);
+      const g = fine.selfRefs.find((x) => x.ordinance.mst === ord.mst);
+      const hasLaw = g?.items.some((x) => x.kind === 'fineLaw');
+      // 개별 법 상한(fineLaw)을 이미 알렸으면 겹치므로 더하지 않는다
+      const items = hasLaw ? [] : annexFineItems(ord, tables, cs, lawCapFinder((n) => laws.get(n)?.law));
+      if (!items.length) continue;
+      if (g) g.items.unshift(...items); else fine.selfRefs.push({ ordinance: meta, items });
+    } catch { /* 별표 묶음 — 건너뜀 */ }
+  }
+  // 별표 요금(저장해 둔 별표 글이 있는 기관만 — 대전 시범, ./byeolpyo-fees.js). 저장본이 없으면 빈 목록
+  // 같은 규칙의 요금을 ‘규칙이 정한 조례 사항’(ruleOnly)이 법 조문으로 잡았으면 그 줄은 별표 요금 줄에 법 문장으로 옮긴다(두 번 세지 않게)
+  let ruleOnlyList = ruleOnly.list(laws), annexFees = [];
+  try {
+    annexFees = storedFeeFindings(home.org);
+    if (annexFees.length) {
+      const nk = (s) => String(s ?? '').replace(/\s/g, '');
+      const byRule = new Map(annexFees.map((f) => [nk(f.rule.name), f]));
+      ruleOnlyList = ruleOnlyList.filter((g) => {
+        const f = g.ruleOnly?.kind === 'fee' && byRule.get(nk(g.ruleOnly.rule));
+        if (!f) return true;
+        (f.lawLines ??= []).push(`「${g.law}」 ${g.label}: ${g.sentence ?? ''}`);
+        return false;
+      });
+      log(`  별표 요금 ${annexFees.length}건 (저장한 별표 글 ${annexFees[0].stored})`);
+    }
+  } catch { annexFees = []; }
+  return { home: { org: home.org, level: home.level, partial: !REGIONS[home.sidoKey]?.org }, date: kstToday() /* 한국 시간 */, ordinances: list.length, truncated: list.truncated ?? null, citations: cites.length, laws: mainNames.size, issues, gaps, covered: [...covered], summary, errors, ...fine, terms: termGroups, rights: rights.groups(laws), ruleOnly: ruleOnlyList, annexFees, orgNames, directives, lawVersions: lawVersions(laws, allCites, typoOf, decreeLaws) };
 }
 
 /**

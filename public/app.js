@@ -874,7 +874,13 @@ async function showLastCheckup(list) {
   const c = j?.result?.checkup;
   if (!c) return none();
   const num = (v) => Number(v ?? 0).toLocaleString();
-  stat.innerHTML = `<div class="r"><span>고쳐야 할 곳</span><b>${num(c.high)}</b><small>곳</small></div><div class="a"><span>확인할 곳</span><b>${num(c.medium)}</b><small>곳</small></div><div><span>위임 공백</span><b>${num(gapSeen(c))}</b><small>건</small></div><div><span>살펴본 자치법규</span><b>${num(c.ordinances)}</b><small>건</small></div>`;
+  // 큰 숫자는 결과 화면 맨 위 두 칸과 같게(모든 종류 건수), 인용 오류 ‘곳’은 아래 작은 글로 — 두 화면 숫자가 달라 헷갈리던 것(2026. 12. 3.)
+  const bk = c.buckets;
+  const tile = (cls, label, b, places) => `<div class="${cls}"><span>${label}</span><b>${num(b.n)}</b><small>건</small><em>조례 ${num(b.ords)}개 · 인용 오류 ${num(places)}곳</em></div>`;
+  const top = bk?.[1] && bk?.[2]
+    ? tile('r', '고쳐야 할 것', bk[1], c.high) + tile('a', '확인이 필요한 것', bk[2], c.medium)
+    : `<div class="r"><span>고쳐야 할 곳</span><b>${num(c.high)}</b><small>곳</small></div><div class="a"><span>확인할 곳</span><b>${num(c.medium)}</b><small>곳</small></div>`;
+  stat.innerHTML = `${top}<div><span>위임 공백</span><b>${num(gapSeen(c))}</b><small>건</small></div><div><span>살펴본 자치법규</span><b>${num(c.ordinances)}</b><small>건</small></div>`;
   stat.hidden = false; empty.hidden = true;
   fix.hidden = !c.fixable;
   if (c.fixable) fix.innerHTML = `<b>정비안</b><span>문구만 고치면 되는 곳 최대 ${num(c.fixable)}곳은 결과 화면에서 한글 개정안으로 만듭니다</span>`;
@@ -1887,7 +1893,8 @@ $('#adProcSave').addEventListener('click', async () => {
   const procedure = {
     ...adDetail?.procedure, source: $('#adSource').value,
     stages: $$('#adStages tbody tr').map((tr) => ({ ...rowVals(tr), id: tr.dataset.id || undefined, ordinanceOnly: !!tr.dataset.ord })),
-    schedule: { rows: $$('#adRows tbody tr').map(rowVals) },
+    // 회기 일정(sessions)은 이 화면에서 고치지 않으므로 받은 그대로 다시 보낸다
+    schedule: { rows: $$('#adRows tbody tr').map(rowVals), ...(adDetail?.procedure?.schedule?.sessions ? { sessions: adDetail.procedure.schedule.sessions } : {}) },
   };
   const r = await adApi('/api/admin/procedure', { procedure });
   $('#adProcMsg').innerHTML = r.ok ? '저장했습니다 — 다음 개정안·제정안부터 이 절차로 안내합니다' : `<span class="err">${esc(r.error)}</span>${r.errors?.length > 1 ? ` <small>(그 밖에 ${r.errors.length - 1}건)</small>` : ''}`;

@@ -45,7 +45,24 @@ export function planSchedule(rules, today = kstToday() /* 한국 시각 */) {
     const status = r.board < today ? 'past' : missed.length ? 'late' : 'ok';
     return { ...r, status, missed };
   });
-  return { year: rules?.schedule?.year ?? null, rows, next: rows.find((r) => r.status === 'ok') ?? null };
+  return { year: rules?.schedule?.year ?? null, rows, next: rows.find((r) => r.status === 'ok') ?? null, sessions: planSessions(rules, today) };
+}
+
+const addDays = (iso, n) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+/**
+ * 시의회 회기 일정(회기운영 기본계획) — 아직 열리지 않은 회기마다 단계별 ‘의회 ○일 전’ 마감을 셈한다.
+ * 심의회 일정표가 아직 없는 회기도 볼 수 있게 한 것으로, 법무담당관 일정표가 나오면 그 날짜가 우선한다.
+ * @returns { source, rows: [{ name, start, end, submit?, steps: [{ title, due, passed }], next }] } | null
+ */
+export function planSessions(rules, today = kstToday()) {
+  const list = rules?.schedule?.sessions?.rows ?? [];
+  if (!list.length) return null;
+  const stages = (rules.stages ?? []).filter((s) => Number.isInteger(s.council));
+  const rows = list.filter((s) => s.start && s.start >= today).map((s) => {
+    const steps = stages.map((st) => { const due = addDays(s.start, -st.council); return { title: st.title, council: st.council, due, passed: due < today }; });
+    return { ...s, steps };
+  });
+  return { source: rules.schedule.sessions.source ?? '', rows, next: rows.find((r) => r.steps.length && !r.steps[0].passed) ?? null };
 }
 
 // 규칙 절차에서 뺄 의회 쪽 일 — 기관 파일·화면에서 고친 절차 모두 글자로 고른다(24차 L8)

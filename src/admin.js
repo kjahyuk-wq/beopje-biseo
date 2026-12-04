@@ -221,10 +221,14 @@ export function checkProcedure(p, org) {
   });
   rows.sort((a, b) => a.board.localeCompare(b.board));
   const year = rows.length ? +rows.at(-1).board.slice(0, 4) : null;
+  // 시의회 회기 일정(회기운영 기본계획) — 관리 화면에서 고치지 않고 그대로 넘긴다. 날짜 꼴만 본다
+  const sess = p?.schedule?.sessions;
+  const sessRows = (Array.isArray(sess?.rows) ? sess.rows : []).slice(0, 24).map((s) => ({ name: str(s.name, 60), start: str(s.start, 10), end: str(s.end, 10), ...(s.submit ? { submit: str(s.submit, 200) } : {}) })).filter((s) => s.name || s.start);
+  sessRows.forEach((s, i) => { if (!realDate(s.start) || (s.end && !realDate(s.end))) errors.push(`회기 ${i + 1}번째 줄(${s.name}): 날짜 형식이 틀립니다.`); });
   const value = {
     org, source: str(p?.source, 200) || `${org} 법제 담당 부서 안내`, note: str(p?.note, 400),
     stages, ...(p?.approval ? { approval: { rule: str(p.approval.rule, 300), minor: str(p.approval.minor, 300) } } : {}),
-    schedule: { year, rows },
+    schedule: { year, rows, ...(sessRows.length ? { sessions: { source: str(sess.source, 200), rows: sessRows } } : {}) },
   };
   return { value, errors };
 }

@@ -23,9 +23,11 @@ import { composeAmendPackage, writeAmendPackageHwpx } from '../amend-cli.js';
 import { selfCheckText } from '../report/amend-html.js';
 import { safeFileName } from '../bill/text.js';
 import { validNoticeDate } from '../notice/index.js';
-import { CAUTION, ToolError, str, dot, homeOf, withLaw, noteOf } from './common.js';
+import { CAUTION, ToolError, str, dot, homeOf, withLaw, noteOf, COST_DOCS } from './common.js';
+import { costAttachments } from './cost.js';
 
-export const OUT_DIR = path.join(ROOT, 'out', 'mcp');
+// MCP_OUT_DIR: npx로 띄우면 프로그램 폴더가 npm 임시 보관함이라, 한글 파일을 둘 곳을 따로 정할 수 있게 한다
+export const OUT_DIR = process.env.MCP_OUT_DIR ? path.resolve(process.env.MCP_OUT_DIR) : path.join(ROOT, 'out', 'mcp');
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;  // 한글 파일 하나의 상한
 export const MAX_DIR_BYTES = 500 * 1024 * 1024;  // out/mcp 폴더 전체 상한 — 넘으면 새로 만들지 않고 정리를 부탁한다
 export const MAX_EDITS = 100;
@@ -191,6 +193,41 @@ export function saveNew(src, dir, name) {
 }
 const kb = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
+/** 원격 MCP(src/mcp/http.js)면 파일을 서버에 남기지 않고 한 번만 받는 주소로, 아니면 out/mcp/에 새 이름으로 */
+export const remoteFiles = () => (currentRemote()?.putFile ? currentRemote() : null);
+/**
+ * 한글 파일 여러 개 만들기 — write(임시 경로들)가 임시 폴더에 쓰면 크기를 보고 저장(또는 받는 주소)한다. 작업 폴더는 늘 지운다.
+ * @param files [{ 종류, name }] 차례대로 write의 인자와 짝
+ * @returns [{ 종류, 경로, 크기 } | { 종류, 파일_이름, 받는_주소, 크기, 받을_수_있는_때 }]
+ */
+export function emitHwpx(files, write) {
+  const remote = remoteFiles();
+  if (!remote) {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    if (dirBytes(OUT_DIR) > MAX_DIR_BYTES) throw new ToolError(`out/mcp 폴더가 ${kb(MAX_DIR_BYTES)}를 넘었습니다. 지난 파일을 정리한 뒤 다시 불러 주세요: ${OUT_DIR}`);
+  }
+  const work = fs.mkdtempSync(remote ? path.join(os.tmpdir(), 'ra-mcp-') : path.join(OUT_DIR, '.work-'));
+  const made = [];
+  try {
+    const tmps = files.map((_, i) => path.join(work, `f${i}.hwpx`));
+    write(...tmps);
+    for (const f of tmps) if (fs.statSync(f).size > MAX_FILE_BYTES) throw new ToolError(`만든 한글 파일이 너무 큽니다(${kb(fs.statSync(f).size)}, 상한 ${kb(MAX_FILE_BYTES)}). 저장하지 않았습니다.`);
+    for (const [i, tmp] of tmps.entries()) {
+      if (remote) {
+        const buf = fs.readFileSync(tmp);
+        const link = remote.putFile(files[i].name, buf);
+        made.push({ 종류: files[i].종류, 파일_이름: files[i].name, 받는_주소: link.url, 크기: kb(buf.length), 받을_수_있는_때: link.until });
+      } else {
+        const saved = saveNew(tmp, OUT_DIR, files[i].name);
+        made.push({ 종류: files[i].종류, 경로: saved, 크기: kb(fs.statSync(saved).size) });
+      }
+    }
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+  return made;
+}
+
 /** 2. 한글 파일 */
 async function amendmentHwpx(args) {
   const a = args.author && typeof args.author === 'object' ? args.author : {};
@@ -209,29 +246,13 @@ async function amendmentHwpx(args) {
     { 종류: '개정안 — 의안 앞장, 개정문, 신구조문대비표', name: `${base}_일부개정${kind}안${pkg.warnings.length ? '_검토필요' : ''}.hwpx` },
     { 종류: pkg.notice.format === 'daejeon' ? '입법예고문 — 대전광역시 본청 서식(공고문, 의안, 개정문·대비표, 관계법령)' : '입법예고문', name: `${base}_입법예고.hwpx` },
   ];
-  if (!remote) {
-    fs.mkdirSync(OUT_DIR, { recursive: true });
-    if (dirBytes(OUT_DIR) > MAX_DIR_BYTES) throw new ToolError(`out/mcp 폴더가 ${kb(MAX_DIR_BYTES)}를 넘었습니다. 지난 파일을 정리한 뒤 다시 불러 주세요: ${OUT_DIR}`);
-  }
-  const work = fs.mkdtempSync(remote ? path.join(os.tmpdir(), 'ra-mcp-') : path.join(OUT_DIR, '.work-'));
-  const made = [];
-  try {
-    const billTmp = path.join(work, 'bill.hwpx'), noticeTmp = path.join(work, 'notice.hwpx');
-    writeAmendPackageHwpx(pkg, billTmp, noticeTmp);
-    for (const f of [billTmp, noticeTmp]) if (fs.statSync(f).size > MAX_FILE_BYTES) throw new ToolError(`만든 한글 파일이 너무 큽니다(${kb(fs.statSync(f).size)}, 상한 ${kb(MAX_FILE_BYTES)}). 저장하지 않았습니다.`);
-    for (const [i, tmp] of [billTmp, noticeTmp].entries()) {
-      if (remote) {
-        const buf = fs.readFileSync(tmp);
-        const link = remote.putFile(files[i].name, buf);
-        made.push({ 종류: files[i].종류, 파일_이름: files[i].name, 받는_주소: link.url, 크기: kb(buf.length), 받을_수_있는_때: link.until });
-      } else {
-        const saved = saveNew(tmp, OUT_DIR, files[i].name);
-        made.push({ 종류: files[i].종류, 경로: saved, 크기: kb(fs.statSync(saved).size) });
-      }
-    }
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
-  }
+  // 붙임 서류(선택) — 받은 값부터 확인해 잘못 적었으면 파일을 하나도 만들지 않는다
+  const costWant = str(args.cost_docs);
+  if (costWant && !COST_DOCS.includes(costWant)) throw new ToolError(`cost_docs는 ${COST_DOCS.join(', ')} 가운데 하나입니다.`);
+  const made = emitHwpx(files, (billTmp, noticeTmp) => writeAmendPackageHwpx(pkg, billTmp, noticeTmp));
+  // 비용추계서·미첨부 사유서 (src/mcp/cost.js)
+  const cost = costWant ? await costAttachments({ home: homeOf(args.jurisdiction), bill: pkg.title, reason: str(args.reason), which: costWant, author, stem: base }) : null;
+  if (cost) made.push(...cost.made);
   return {
     ...head(r),
     결과: `한글 파일 ${made.length}개를 만들었습니다.`,
@@ -243,9 +264,10 @@ async function amendmentHwpx(args) {
     ...checkOut(pkg),
     ...rejectedOut(r),
     ...unreadOut(r),
+    ...(cost ? cost.out : {}),
     담당자_칸: author.dept ? '입법예고문의 담당 부서 칸에 넣은 부서를 썼습니다. 전화·팩스·전자우편은 빈칸(000)입니다.' : '담당 부서를 넣지 않아 입법예고문의 담당자 칸은 빈칸(○○)입니다.',
     ...(given && !noticeDate ? { 알림: `공고일 “${given}”을(를) 읽지 못해 비워 두었습니다. YYYY-MM-DD로 적어 주세요.` } : {}),
-    ...noteOf(r.notes),
+    ...noteOf([...new Set([...r.notes, ...(cost?.notes ?? [])])]),
     주의: '만든 파일은 초안입니다. 한글에서 열어 개정문·대비표와 예고문 내용을 확인한 뒤 쓰세요. 법률 자문이 아닙니다.',
   };
 }
@@ -312,6 +334,7 @@ export const AMEND_TOOLS = [
           description: '담당자(모두 선택). 비우면 서식의 빈칸(○○)으로 둔다',
           properties: { org: { type: 'string', description: '기관' }, dept: { type: 'string', description: '부서. 예) 교육운영과' }, rank: { type: 'string', description: '직급' }, name: { type: 'string', description: '이름' } },
         },
+        cost_docs: { type: 'string', enum: COST_DOCS, description: '붙임 서류도 함께 만들기(선택). 비용추계서, 미첨부 사유서, 둘 다. 의안명과 개정이유만 채우고 서식은 확인 필요로 표시' },
       },
       required: ['jurisdiction', 'edits'],
     },

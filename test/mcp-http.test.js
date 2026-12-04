@@ -1,6 +1,8 @@
 // 원격 MCP(src/mcp/http.js) — 임의 포트로 띄워 HTTP로 주고받는다. 실제 AI·인터넷(법제처) 호출은 하지 않는다(저장본만)
 process.env.LAW_OFFLINE = '1';
 process.env.ELIS = '0';
+// 이 PC의 별표 저장본(D:)을 보지 않게 — 별표 판정은 test/mcp-enact-annex.test.js가 시험용 저장본으로 본다
+process.env.BYEOLPYO_DIR = '__없는_별표_폴더__';
 // 서버 AI를 부를 수 있는 설정을 일부러 넣어 둔다 — 원격에서 AI 경로로 가면 아래 fetch 가짜에 걸린다
 process.env.ANTHROPIC_API_KEY = 'sk-ant-test-should-not-be-used';
 process.env.LLM_PROVIDER = 'openai';
@@ -59,7 +61,7 @@ async function session(port) {
 const rpc = (port, sid, msg, extra = {}) => req(port, 'POST', '/mcp', { headers: { ...ACCEPT, 'mcp-session-id': sid, 'mcp-protocol-version': '2025-06-18', ...extra }, body: msg });
 const toolText = (r) => JSON.parse(r.text).result.content[0].text;
 
-test('왕복: initialize → notifications/initialized → tools/list(12개) → tools/call(checkup_summary 대전)', async () => {
+test('왕복: initialize → notifications/initialized → tools/list(15개) → tools/call(checkup_summary 대전)', async () => {
   const s = await start();
   const { r, sid } = await session(s.port);
   assert.equal(r.status, 200);
@@ -74,11 +76,15 @@ test('왕복: initialize → notifications/initialized → tools/list(12개) →
   assert.equal(note.text, '');
 
   const list = JSON.parse((await rpc(s.port, sid, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).text);
-  assert.equal(list.result.tools.length, 12);
+  assert.equal(list.result.tools.length, 15);
   assert.equal(list.result.tools.length, TOOLS.length);
   const hw = list.result.tools.find((t) => t.name === 'write_amendment_hwpx');
   assert.match(hw.description, /한 번만 받을 수 있는 다운로드 주소/, '원격에서는 파일 설명이 다운로드 주소');
+  assert.match(list.result.tools.find((t) => t.name === 'write_cost_docs_hwpx').description, /한 번만 받을 수 있는 다운로드 주소/, '붙임 서류도 원격에서는 다운로드 주소');
   assert.doesNotMatch(hw.description, /out\/mcp/);
+  const en = list.result.tools.find((t) => t.name === 'write_enactment_hwpx');
+  assert.match(en.description, /한 번만 받을 수 있는 다운로드 주소/, '제정안 파일도 원격에서는 다운로드 주소');
+  assert.doesNotMatch(en.description, /out\/mcp/);
 
   const ping = JSON.parse((await rpc(s.port, sid, { jsonrpc: '2.0', id: 3, method: 'ping' })).text);
   assert.deepEqual(ping.result, {});

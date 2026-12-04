@@ -1,0 +1,37 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.kjahyuk-wq/beopje-biseo",
+  "title": "법제비서",
+  "description": "Korean local ordinance drafting and review: amendments, enactments, checks, HWPX output.",
+  "repository": {
+    "url": "https://github.com/kjahyuk-wq/beopje-biseo",
+    "source": "github"
+  },
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "beopje-biseo",
+      "version": "0.2.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "LAW_OC",
+          "description": "Korea Ministry of Government Legislation Open API key (optional; bundled snapshot used if absent)",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "MCP_OUT_DIR",
+          "description": "Folder where generated HWPX files are saved (optional)",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

@@ -7,7 +7,7 @@
  *                 initialize 때 Mcp-Session-Id를 주고, 그 뒤 요청은 이 헤더가 있어야 한다(없으면 400, 모르는 값이면 404 → 다시 initialize)
  *   GET  /mcp     405 (서버가 먼저 보내는 알림이 없어 SSE 줄을 열지 않는다)
  *   DELETE /mcp   세션 끝내기
- *   GET  /files/<토큰>  write_amendment_hwpx가 만든 한글 파일 — 한 번 받으면 지우고, 1시간 지나면 사라진다(메모리에만 둔다)
+ *   GET  /files/<토큰>  write_amendment_hwpx·write_enactment_hwpx가 만든 한글 파일 — 한 번 받으면 지우고, 1시간 지나면 사라진다(메모리에만 둔다)
  *   GET  /health  살아 있는지
  * 도구 정의·처리는 표준 입출력 서버와 같은 것(src/mcp/server.js handle)을 그대로 쓴다.
  *
@@ -26,9 +26,14 @@ import { fileURLToPath } from 'node:url';
 import { handle, PROTOCOLS } from './server.js';
 import { ToolError } from './common.js';
 import { REMOTE_HWPX_DESCRIPTION } from './amend.js';
+import { REMOTE_ENACT_DESCRIPTION } from './enact.js';
+import { REMOTE_COST_DESCRIPTION } from './cost.js';
 import { lawOc, maskOc } from '../law/api.js';
 import { runRemote } from '../context.js';
 import { TOOLS } from './tools.js';
+
+// 파일을 만드는 도구는 원격에서 설명을 바꾼다 — 서버에 남기지 않고 한 번만 받는 주소를 준다
+const REMOTE_DESC = { write_amendment_hwpx: REMOTE_HWPX_DESCRIPTION, write_enactment_hwpx: REMOTE_ENACT_DESCRIPTION, write_cost_docs_hwpx: REMOTE_COST_DESCRIPTION };
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 
@@ -191,7 +196,7 @@ export function createRemoteServer(opts = {}) {
     if (!isCall) {
       const r = await handle(msg);
       if (msg?.method === 'tools/list' && r?.result?.tools) {
-        r.result.tools = r.result.tools.map((t) => (t.name === 'write_amendment_hwpx' ? { ...t, description: REMOTE_HWPX_DESCRIPTION } : t));
+        r.result.tools = r.result.tools.map((t) => (REMOTE_DESC[t.name] ? { ...t, description: REMOTE_DESC[t.name] } : t));
       }
       return r;
     }

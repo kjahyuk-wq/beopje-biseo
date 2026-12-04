@@ -99,18 +99,6 @@
 
 Claude Desktop, Claude Code 같은 AI에 법제비서를 연결하면, 그 AI가 법제비서 도구를 불러 근거 자료를 받습니다.
 
-**설치 없이 주소 한 줄로 연결**
-
-| 항목 | 넣을 값 |
-|---|---|
-| 커넥터 주소 | `https://211-233-218-7.sslip.io/mcp` |
-| 인증 | 로그인 없음 |
-| 요청 헤더 | 비워 둠(자기 법제처 키로 쓰려면 `X-Law-Oc: 내 키`) |
-
-- Claude.ai: 설정 → 커넥터 → 사용자 지정 커넥터 추가에 위 주소를 넣습니다.
-- 사람마다 요청 횟수에 상한이 있습니다. 많이 쓰려면 내 PC에 설치해 쓰세요.
-- 법령·판례·해석례 일반 조회는 [korean-law-mcp](https://github.com/chrisryugj/korean-law-mcp)(`https://mcp.gomdori.app/law`)를 함께 연결하면 좋습니다. 법제비서는 자치법규 정비·제개정에 집중합니다.
-
 - **판정은 법제비서 규칙이, 문장은 사용자의 AI가 씁니다.** 법제비서 서버의 AI 키는 쓰지 않습니다.
 - 연결 방법과 자세한 쓰임은 [docs/MCP_연결하기.md](docs/MCP_연결하기.md)에 있습니다.
 
@@ -124,10 +112,13 @@ Claude Desktop, Claude Code 같은 AI에 법제비서를 연결하면, 그 AI가
 | `start_draft_check` | 조례 제정안·전부개정안 점검 시작(작업 번호를 돌려줌) | 점검 시작 |
 | `get_draft_check_result` | 점검 진행률이나 결과 받기 | 읽기 |
 | `make_amendment_text` | 일부개정 개정문과 신구조문대비표 글, 자체 대조 | 읽기 |
-| `write_amendment_hwpx` | 개정안·입법예고문 한글 파일. 내 PC에서는 `out/mcp/`에 저장, 원격 주소에서는 한 번만 받을 수 있는 내려받기 주소로 줌 | 파일 만들기 |
-| `ordinance_impact` | 법령(조)이 바뀌면 영향받는 우리 자치법규·위임 공백 | 읽기 |
-| `applicable_version` | 기준일에 시행 중이던 법령·조례 판과 경과규정 | 읽기 |
-| `verify_citations` | AI가 쓴 글의 법령 인용이 실제로 있는지·삭제됐는지·금액이 맞는지 대조 | 읽기 |
+| `write_amendment_hwpx` | 개정안·입법예고문 한글 파일. `out/mcp/`에만 쓰고 지우거나 덮어쓰지 않음 | 파일 만들기 |
+| `write_enactment_hwpx` | 제정안·전부개정안과 입법예고문 한글 파일. 조문은 넣은 글 그대로 | 파일 만들기 |
+| `write_cost_docs_hwpx` | 조례안 붙임 서류(비용추계서, 미첨부 사유서) 한글 파일. 서식은 확인 필요로 표시 | 파일 만들기 |
+| `ordinance_impact` | 법령(조)이 바뀔 때 영향받는 우리 자치법규 | 읽기 |
+| `recent_law_changes` | 최근 개정·시행된 법령 가운데 우리 자치법규가 인용한 것과 영향, 영향 큰 순 | 읽기 |
+| `applicable_version` | 지난 날짜에 적용된 법령·조례 판 | 읽기 |
+| `verify_citations` | AI가 쓴 글의 법령 인용이 실제로 있는지 대조 | 읽기 |
 
 예시 대화
 
@@ -137,6 +128,29 @@ Claude Desktop, Claude Code 같은 AI에 법제비서를 연결하면, 그 AI가
 | 2 | "좋아. 교육운영과 이름으로 한글 파일로 만들어 줘. 공고일은 2026-12-07." | `write_amendment_hwpx` → 저장 경로를 알려 줌 |
 
 - 이 예시는 법제처 키 없이 저장본만으로 됩니다.
+
+### 연결하기
+
+**내 PC에서 한 줄로(npm)**: Node.js 20 이상이 있으면 폴더를 내려받지 않아도 됩니다.
+
+```
+claude mcp add regulation-agent -- npx -y beopje-biseo@latest
+```
+
+- 꾸러미: [npm beopje-biseo](https://www.npmjs.com/package/beopje-biseo), MCP 공식 등록소 이름 `io.github.kjahyuk-wq/beopje-biseo`
+- Claude Desktop 설정, 한글 파일 폴더(`MCP_OUT_DIR`), 법제처 키(`LAW_OC`)는 [docs/MCP_연결하기.md](docs/MCP_연결하기.md)에 있습니다.
+
+**설치 없이 주소 한 줄로(원격)**
+
+| 항목 | 넣을 값 |
+|---|---|
+| 커넥터 주소 | `https://211-233-218-7.sslip.io/mcp` |
+| 인증 | 로그인 없음 |
+| 요청 헤더 | 비워 둠(자기 법제처 키로 쓰려면 `X-Law-Oc: 내 키`) |
+
+- Claude.ai: 설정 → 커넥터 → 사용자 지정 커넥터 추가에 위 주소를 넣습니다.
+- 사람마다 요청 횟수에 상한이 있습니다. 많이 쓰려면 내 PC에 설치해 쓰세요.
+- 법령·판례·해석례 일반 조회는 [korean-law-mcp](https://github.com/chrisryugj/korean-law-mcp)(`https://mcp.gomdori.app/law`)를 함께 연결하면 좋습니다. 법제비서는 자치법규 정비·제개정에 집중합니다.
 - 조례안 점검(`start_draft_check`)은 사실상 법제처 키가 필요합니다.
 
 ## 설치와 실행
@@ -253,6 +267,6 @@ node scripts/build-site.js  # 결과 사이트(site/) 만들기
 | [docs/상세설명.md](docs/상세설명.md) | 설치 세부, 명령줄, 기능마다 판정 방법, 코드 구조, 한계 |
 | [docs/설계메모.md](docs/설계메모.md) | 왜 이렇게 만들었는지 |
 | [docs/이관안내.md](docs/이관안내.md) | 기관 정식 시스템으로 옮길 때 볼 구조와 외부 의존, 모델 교체와 로그인을 붙일 자리 |
-| [docs/MCP_연결하기.md](docs/MCP_연결하기.md) | AI 연결 방법, 도구 12개, 수정 목록 쓰는 법 |
+| [docs/MCP_연결하기.md](docs/MCP_연결하기.md) | AI 연결 방법, 도구 15개, 수정 목록 쓰는 법 |
 | [examples/README.md](examples/README.md) | 예시 파일과 해 보는 순서 |
 | [public/manual/](public/manual/index.html) | 사용자 매뉴얼. 글은 `scripts/manual/content.js`, 다시 만들기는 `node scripts/build-manual.js` |

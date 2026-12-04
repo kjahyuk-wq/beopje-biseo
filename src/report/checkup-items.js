@@ -19,6 +19,7 @@
 import { ISSUE, placeKey, onlyForText, mayInstText, MAY_INST_MORE } from '../checkup/index.js';
 import { issueItemId, gapItemId, rowItemId } from '../opinions.js';
 import { ruleOnlyItemId } from '../checkup/rule-only.js';
+import { annexFeeItemId, feeWordOf, feeBasisLines } from '../checkup/byeolpyo-fees.js';
 import { issueBucket, gapKind, gapBucketNo, rowBucket, rightsBucket, inUnsureBox } from '../checkup/bucket.js';
 import { rightsTierOf, RIGHTS_TODO } from '../checkup/rights.js';
 import { finalConsonant, euroRo } from '../ordinance/josa.js';
@@ -62,7 +63,8 @@ export const TAGS = {
   fineLaw: ['과태료 금액', '조례의 과태료가 인용한 법의 과태료 상한과 다른 곳입니다.'],
   fineDecree: ['과태료 금액', '조례의 과태료가 시행령 부과기준과 다른 곳입니다. 조례로 달리 정할 수 있는 범위일 수도 있습니다.'],
   rights: ['주민 의무·불이익', '주민에게 의무를 지우거나 불이익을 주려면 법률이 맡겨야 합니다(지방자치법 제28조제1항 단서). 프로그램은 근거 법률이 조례 문장에 적혀 있는지만 봅니다. 법률이 실제로 맡겼는지는 담당자가 판단합니다.'],
-  rule: ['규칙이 정한 조례 사항', '법이 “조례로 정한다”고 맡긴 일을 규칙이 정하고 있는 것으로 보이는 곳입니다. 조례가 그 일을 규칙에 맡겼는지는 담당자가 조례에서 확인합니다.'],
+  annexFee: ['규칙 별표의 요금', '요금·사용료는 조례로 정해야 합니다(지방자치법 제156조). 규칙 별표가 요금을 정했는데 조례가 맡기지 않았거나, 조례 별표 금액과 다른 곳입니다. 저장해 둔 별표 글로 맞댔습니다.'],
+  rule: ['규칙이 정한 조례 사항','법이 “조례로 정한다”고 맡긴 일을 규칙이 정하고 있는 것으로 보이는 곳입니다. 조례가 그 일을 규칙에 맡겼는지는 담당자가 조례에서 확인합니다.'],
 };
 export const tagLabel = (k) => TAGS[k]?.[0] ?? k;
 
@@ -81,7 +83,7 @@ export const KINDS = {
 };
 /** ‘자동 판정이 어려운 것’ 칸에서 종류를 둘로 나눠 보여 줄 때의 이름 — [앞에 둘 것(front), 나머지] */
 export const KIND_PARTS = { rights: ['불이익이 따르는 조항', '그 밖의 의무 조항'] };
-const CAT_OF_TAG = { org: 'org', ministry: 'org', term: 'term', alias: 'term', pair: 'term', dup: 'term', self: 'self', other: 'self', fine: 'fine', penal: 'fine', fineLaw: 'fine', fineDecree: 'fine', rights: 'rights' };
+const CAT_OF_TAG = { annexFee: 'gap', org: 'org', ministry: 'org', term: 'term', alias: 'term', pair: 'term', dup: 'term', self: 'self', other: 'self', fine: 'fine', penal: 'fine', fineLaw: 'fine', fineDecree: 'fine', rights: 'rights' };
 /** 항목이 드는 종류 묶음 — 인용 오류(훈령·예규 포함)는 cite, 위임 공백(규칙이 정한 것 포함)은 gap, 나머지는 꼬리표로 */
 export const catOf = (x) => (x.src === 'issue' || x.src === 'dir' ? 'cite' : x.src === 'gap' ? 'gap' : CAT_OF_TAG[x.tag] ?? (x.src === 'rights' ? 'rights' : x.src === 'self' ? 'self' : 'term'));
 
@@ -372,6 +374,44 @@ function gapItem(g, fresh, local) {
   };
 }
 
+/**
+ * 규칙 별표의 요금 (src/checkup/byeolpyo-fees.js, 저장해 둔 별표 글이 있는 기관만) — ‘고쳐야 함’은 1, 나머지는 2.
+ * 화면 글은 짧게, 금액 대조와 근거 법령 원문은 ‘자세히’에.
+ */
+const won = (ns, max = 8) => (ns?.length ? ns.slice(0, max).map((n) => n.toLocaleString('ko-KR')).join('·') + '원' + (ns.length > max ? ' 등' : '') : '금액 없음');
+function annexFeeItem(f) {
+  const r = f.rule ?? {}, rel = f.related ?? [], main = rel[0], word = feeWordOf(r.title);
+  const fix = f.verdict === '고쳐야 함' && !!main;
+  const bucket = fix ? 1 : 2;
+  const deleg = (f.delegation ?? []).filter((d) => d.strength !== 'procedure');
+  const prob = fix
+    ? `규칙 별표가 ${word}${eulReul(word)} 직접 정했는데, 조례가 맡기지 않았고 「${main.name}」 ${main.label}${finalConsonant(main.label) ? '과' : '와'} 금액이 다릅니다.`
+    : `규칙 별표가 ${word}${eulReul(word)} 직접 정했습니다. ${deleg.length ? '조례가 맡긴 범위가 분명하지 않습니다.' : main ? '같은 대상 요금을 정한 조례 별표와 견줘 볼 일이 있습니다.' : '조례의 위임 조문을 찾지 못했습니다.'}`;
+  const todo = fix
+    ? '요금은 조례로 정해야 합니다. 조례 별표를 따르도록 규칙을 고치거나, 조례에 규칙 위임 근거를 두세요.'
+    : '조례가 이 요금을 규칙에 맡겼는지, 조례 별표 금액과 맞는지 원문에서 확인하세요.';
+  const basis = [['규칙 별표', `${r.label ?? '별표'} ${r.title ?? ''} — ${won(r.amounts)}`]];
+  if (main) basis.push(['조례 별표', `「${main.name}」 ${main.label} ${main.title} — ${won(main.amounts)}`]);
+  const more = [
+    `판정 이유: ${(f.reasons ?? []).join(' / ')}`,
+    ...rel.map((x) => `「${x.name}」 ${x.label}에 없는 규칙 금액: ${won(x.ruleOnly, 12)}${x.ref ? ` (「${x.ref.from}」이 가리킴: “${String(x.ref.line).replace(/\s+/g, ' ').slice(0, 120)}”)` : ''}`),
+    ...(r.feeLines ?? []).map((l) => `규칙 ${l.label}: “${String(l.line).slice(0, 200)}”`),
+    ...(f.delegation ?? []).map((d) => `조례가 맡긴 문장(${{ amount: '금액', range: '범위 안', procedure: '징수·반환 절차만', unclear: '범위 불분명' }[d.strength] ?? d.strength}): 「${d.ordinance}」 ${d.label} “${String(d.line).slice(0, 200)}”`),
+    ...(!(f.delegation ?? []).length ? ['조례가 이 요금을 규칙에 맡긴 문장을 찾지 못했습니다.'] : []),
+    ...(main?.relief?.length && r.relief?.length ? [`감면 조항 견주기: 조례 ${main.relief.map((y) => y.label).join('·')} / 규칙 ${r.relief.map((y) => y.label).join('·')}`] : []),
+    ...(f.lawLines ?? []).map((l) => `법 문장: ${l}`),
+    ...feeBasisLines(f).map((l) => `근거: ${l}`),
+    `같은 대상인지는 별표 제목 낱말(${(f.topics ?? []).join('·') || '없음'})로 고른 프로그램 판단입니다. 별표 글은 ${f.stored ?? ''} 저장본입니다.`,
+  ];
+  return {
+    id: annexFeeItemId(f), bucket, n: 1, src: 'annex', tag: 'annexFee',
+    group: { key: 'o' + (r.mst || r.name), name: r.name ?? '', kind: '규칙', link: r.mst ? `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${r.mst}` : '', dept: '' },
+    where: r.label ?? '별표', sub: r.title ?? '', prob, basis, todo, more,
+    links: main?.mst ? [{ label: '조례 보기', url: `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${main.mst}` }] : [],
+    isNew: false, newN: 0, newIds: [], depts: [''], lv: LV_WORD[bucket], check: !fix,
+  };
+}
+
 const q = (s) => `“${s}”`;
 const TERM_LINE = {
   term: (x, sure) => (sure
@@ -472,6 +512,7 @@ export function checkupItems(r, { fresh = null, local = null } = {}) {
   for (const x of byType(r.issues ?? [])) out.push(issueItem(x, fresh));
   for (const g of r.gaps ?? []) out.push(gapItem(g, fresh, local));
   for (const g of r.ruleOnly ?? []) out.push(gapItem({ ...g, ruleOnly: g.ruleOnly ?? {} }, fresh, local));
+  for (const f of r.annexFees ?? []) out.push(annexFeeItem(f));
   for (const g of r.terms ?? []) for (const x of g.items ?? []) out.push(rowItem(g.ordinance, x, 'terms'));
   for (const g of r.selfRefs ?? []) for (const x of g.items ?? []) out.push(rowItem(g.ordinance, x, 'self'));
   for (const g of r.rights ?? []) for (const x of g.items ?? []) out.push(rightsItem(g.ordinance, x));
@@ -488,7 +529,7 @@ export function checkupItems(r, { fresh = null, local = null } = {}) {
 export function sourceCount(r) {
   const rows = (groups) => (groups ?? []).reduce((n, g) => n + (g.items?.length ?? 0), 0);
   const places = (list) => new Set((list ?? []).map(placeKey)).size;
-  const c = { issues: places(r?.issues), gaps: (r?.gaps ?? []).length + (r?.ruleOnly ?? []).length, terms: rows(r?.terms), self: rows(r?.selfRefs), rights: rows(r?.rights), dir: r?.directives && !r.directives.error ? places(r.directives.issues) : 0 };
+  const c = { issues: places(r?.issues), gaps: (r?.gaps ?? []).length + (r?.ruleOnly ?? []).length + (r?.annexFees ?? []).length, terms: rows(r?.terms), self: rows(r?.selfRefs), rights: rows(r?.rights), dir: r?.directives && !r.directives.error ? places(r.directives.issues) : 0 };
   return { ...c, total: c.issues + c.gaps + c.terms + c.self + c.rights + c.dir };
 }
 
