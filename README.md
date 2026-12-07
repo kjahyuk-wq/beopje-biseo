@@ -111,14 +111,14 @@ Claude Desktop, Claude Code 같은 AI에 법제비서를 연결하면, 그 AI가
 | `compare_other_regions` | 다른 지자체의 비슷한 조례 | 읽기 |
 | `start_draft_check` | 조례 제정안·전부개정안 점검 시작(작업 번호를 돌려줌) | 점검 시작 |
 | `get_draft_check_result` | 점검 진행률이나 결과 받기 | 읽기 |
-| `make_amendment_text` | 일부개정 개정문과 신구조문대비표 글, 자체 대조 | 읽기 |
+| `make_amendment_text` | 일부개정 개정문과 신구조문대비표 글, 자체 대조. 조례·규칙·훈령, 별표와 별지 서식 글자 고치기(서식 파일을 읽어 바꿀 글자 확인) | 읽기 |
 | `write_amendment_hwpx` | 개정안·입법예고문 한글 파일. `out/mcp/`에만 쓰고 지우거나 덮어쓰지 않음 | 파일 만들기 |
 | `write_enactment_hwpx` | 제정안·전부개정안과 입법예고문 한글 파일. 조문은 넣은 글 그대로 | 파일 만들기 |
 | `write_cost_docs_hwpx` | 조례안 붙임 서류(비용추계서, 미첨부 사유서) 한글 파일. 서식은 확인 필요로 표시 | 파일 만들기 |
 | `ordinance_impact` | 법령(조)이 바뀔 때 영향받는 우리 자치법규 | 읽기 |
 | `recent_law_changes` | 최근 개정·시행된 법령 가운데 우리 자치법규가 인용한 것과 영향, 영향 큰 순 | 읽기 |
 | `applicable_version` | 지난 날짜에 적용된 법령·조례 판 | 읽기 |
-| `verify_citations` | AI가 쓴 글의 법령 인용이 실제로 있는지 대조 | 읽기 |
+| `verify_citations` | AI가 쓴 글의 법령·자치법규·판례 인용이 실제로 있는지 대조(판례는 사건번호로 법원·선고일 확인) | 읽기 |
 
 예시 대화
 

@@ -16,6 +16,8 @@
  * 내보내지 않는 것: 조례 담당 부서, 작업 기록, 설정 값. 응답은 아래 itemOut이 고른 칸만 담는다.
  */
 import { citedLaws } from '../impact/citations.js';
+import { findPrecedent, findConstDecision } from '../law/api.js';
+import { citedCases, checkCase } from './case-cite.js';
 import { findLaw, findAdminRule, listOrgOrdinances, getOrdinance, pastVersions, loadVersion, lawOc, maskOc, REGIONS } from '../law/api.js';
 import { locIssue, contentDrift, splitFor, successorFor, lawNameKind } from '../checkup/index.js';
 import { localOrgOf, closestName } from '../ordinance/cite-check.js';
@@ -34,6 +36,7 @@ export const STATUS = {
   renamed: { mark: '⚠', name: '이름 바뀜' },
   split: { mark: '⚠', name: '나뉜 법' },
   drift: { mark: '⚠', name: '내용 다를 수 있음' },
+  noCase: { mark: '⚠', name: '판례 못 찾음' },
   unknown: { mark: '?', name: '확인 못 함' },
 };
 
@@ -233,7 +236,7 @@ function ordinanceLoc(ord, loc) {
  * @returns { items: [...], counts }
  */
 export async function verifyCitations(text, { home = null, asOf = null, today = kstToday(), keyless = !lawOc(), lookups = {} } = {}) {
-  const L = { findLaw, findAdminRule, listOrgOrdinances, getOrdinance, pastVersions, loadVersion, ...lookups };
+  const L = { findLaw, findAdminRule, listOrgOrdinances, getOrdinance, pastVersions, loadVersion, findPrecedent, findConstDecision, ...lookups };
   const day = asOf ?? today;
   const failWhy = (e) => (keyless ? '저장본에 없고 법제처 키가 없어 확인하지 못했습니다.' : `법제처 조회에 실패했습니다: ${cut(maskOc(e?.message ?? e), 80)}`);
 
@@ -241,8 +244,10 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
   const bare = new Set();
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   const articles = [];
+  const cases = [];
   lines.forEach((raw, i) => {
     if (!raw.trim()) return;
+    for (const c of citedCases(raw)) cases.push({ ...c, where: `${i + 1}번째 줄`, sentence: cut(raw, 160) });
     const { text: t, names } = bracketBare(raw);
     names.forEach((n) => bare.add(n));
     articles.push({ label: `${i + 1}번째 줄`, title: '', text: t });
@@ -386,6 +391,16 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
       else push(keyOf(loc), { ...base(loc), status: 'ok', ...(t === 'soleHang' ? { why: `${joLabel(loc)}는 항으로 나뉘지 않은 조입니다. “제1항”은 빼고 적어도 됩니다.` } : {}), evidence: ev, link, ...extra });
     }
   }
+  // ── 판례(사건번호) ── 같은 사건번호는 한 번만 찾는다
+  const caseLook = {
+    findPrecedent: async (no) => { const r = await once(`prec|${no}`, () => L.findPrecedent(no)); if (r.e) throw r.e; return r.v ?? []; },
+    findConstDecision: async (no) => { const r = await once(`detc|${no}`, () => L.findConstDecision(no)); if (r.e) throw r.e; return r.v ?? []; },
+  };
+  for (const c of cases) {
+    let r;
+    try { r = await checkCase(c, caseLook); } catch (e) { r = { status: 'unknown', why: failWhy(e) }; }
+    push(`판례|${c.caseNo}|${c.court ?? ''}|${c.date ?? ''}|${c.kind ?? ''}`, { cited: c.shown, where: c.where, sentence: c.sentence, ...r });
+  }
   const counts = Object.fromEntries(Object.keys(STATUS).map((k) => [k, items.filter((x) => x.status === k).length]));
   return { items, counts };
 }
@@ -409,18 +424,18 @@ function itemOut(x) {
     글: x.sentence,
   };
 }
-const ORDER = { noLaw: 0, noLoc: 0, deleted: 0, renamed: 1, split: 1, drift: 1, unknown: 2, ok: 3 };
+const ORDER = { noLaw: 0, noLoc: 0, deleted: 0, renamed: 1, split: 1, drift: 1, noCase: 1, unknown: 2, ok: 3 };
 
 /** 결과 → 응답 객체 (시험에서 꾸민 결과를 넣어 볼 수 있게 따로 둔다) */
 export function verifyOut({ items, counts }, { asOf, today, max = 100 } = {}) {
   const bad = counts.noLaw + counts.noLoc + counts.deleted;
-  const warn = counts.renamed + counts.split + counts.drift;
+  const warn = counts.renamed + counts.split + counts.drift + counts.noCase;
   const sorted = items.map((x, i) => ({ x, i })).sort((a, b) => ORDER[a.x.status] - ORDER[b.x.status] || a.i - b.i).map((e) => e.x);
   const shown = sorted.slice(0, max);
   return {
     요약: items.length
       ? `인용 ${items.length}개 중 문제 ${bad + warn}개(✗ ${bad}, ⚠ ${warn})${counts.unknown ? `, 확인 못 함 ${counts.unknown}개` : ''}, 맞음 ${counts.ok}개`
-      : '글에서 법령·자치법규 인용을 찾지 못했습니다. 「」 안에 제명을 적은 인용(예: 「주차장법」 제14조)을 확인합니다.',
+      : '글에서 법령·자치법규·판례 인용을 찾지 못했습니다. 「」 안에 제명을 적은 인용(예: 「주차장법」 제14조)과 사건번호를 적은 판례(예: 대법원 2018. 5. 15. 선고 2016두57984 판결)를 확인합니다.',
     기준일: `${dot(asOf ?? today)}${asOf && asOf !== today ? '' : ' (오늘)'}`,
     상태별: Object.fromEntries(Object.entries(STATUS).map(([k, s]) => [`${s.mark} ${s.name}`, counts[k]]).filter(([, n]) => n)),
     한눈에: shown.map((x) => `${STATUS[x.status].mark} ${x.cited}${x.where ? ` (${x.where})` : ''} — ${STATUS[x.status].name}${x.why ? `: ${x.why}` : ''}`),
@@ -460,6 +475,7 @@ export const VERIFY_TOOLS = [
     name: 'verify_citations',
     description: 'AI가 쓴 글의 법령 인용을 마지막에 꼭 확인하세요. 조례안·검토의견·보고서 글을 넣으면 「주차장법」 제14조제2항, 같은 법 시행령 제8조, 「○○ 조례」 제5조 같은 인용마다 '
       + '✓ 있음 / ✗ 법령 없음 / ✗ 조·항·호 없음 / ✗ 삭제된 조문 / ⚠ 이름 바뀜 / ⚠ 나뉜 법 / ⚠ 내용 다를 수 있음(인용 뒤 금액·기간·조 제목이 그 조문에 없음) / ? 확인 못 함 을 근거(조문 첫 줄)와 원문 주소와 함께 돌려준다. '
+      + '대법원 2018. 5. 15. 선고 2016두57984 판결, 헌법재판소 2017헌바127 결정 같은 판례 인용도 사건번호로 법제처 판례·헌재결정례에서 찾아 법원·선고일·판결/결정이 맞는지 본다(⚠ 판례 못 찾음). '
       + '지어낸 근거를 막는 빠른 확인용이다. 조례안 전체 점검은 start_draft_check를 쓴다. 읽기 전용. 법제처 키가 없으면 저장본에 있는 법령만 확인한다.',
     inputSchema: {
       type: 'object',

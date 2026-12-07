@@ -15,14 +15,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { listOrgOrdinances, listSigungu, REGIONS, getOrdinance } from '../src/law/api.js';
-import { extractBlocks } from '../src/extract/index.js';
+import { readAnnex } from './byeolpyo-read.js';
 import { blocksToText } from '../src/checkup/byeolpyo-fees.js';
 
 const out = process.argv[2];
 // --all: 전국(시·도 본청 + 시·군·구). 없으면 대전 시범 6곳
 const ALL = process.argv.includes('--all');
+// --retry: 목록·조문은 다시 받지 않고(ordinances.jsonl 그대로) 읽지 못한 별표만 다시 — 안내 화면(HTML)으로 받은 파일은 지우고 다시 받는다
+const RETRY = process.argv.includes('--retry');
 const ORGS = ALL ? [] : ['대전광역시', '대전광역시 동구', '대전광역시 중구', '대전광역시 서구', '대전광역시 유성구', '대전광역시 대덕구'].map((org) => ({ org, region: '대전' }));
-if (ALL) for (const [region, R] of Object.entries(REGIONS)) {
+if (ALL && !RETRY) for (const [region, R] of Object.entries(REGIONS)) {
   ORGS.push({ org: R.name, region });
   for (const org of await listSigungu(region)) ORGS.push({ org, region });
 }
@@ -32,21 +34,6 @@ const log = (o) => fs.appendFileSync(path.join(out, 'log.jsonl'), JSON.stringify
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 
-/**
- * 한글(HWP 5.0·HWPX)은 기존 추출기로. 오래된 별표 가운데 EUC-KR 글 파일로 올라온 것(“[별표 1]”로 시작)은 줄마다 문단으로.
- * HWP 3.0(“HWP Document File”)·그림(JPEG)·안내 화면(HTML)은 읽지 못한 것으로 남긴다.
- */
-function readAnnex(buf) {
-  try { return extractBlocks(buf, { imageTables: true, spreadsheet: true }); } catch (e) {
-    const head = buf.subarray(0, 64).toString('latin1');
-    if (/^HWP /.test(head)) throw new Error('HWP 3.0 형식(읽지 못함)');
-    if (buf[0] === 0xff && buf[1] === 0xd8) throw new Error('그림(JPEG) 별표(읽지 못함)');
-    if (/^\s*</.test(head)) throw new Error('법제처가 파일 대신 안내 화면을 돌려줌');
-    const text = new TextDecoder('euc-kr').decode(buf);
-    if (!/별표/.test(text.slice(0, 200))) throw e;
-    return { format: 'text-euckr', blocks: text.split(/\r?\n/).map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim()).map((l) => ({ type: 'para', text: l })) };
-  }
-}
 
 // 1) 목록과 조문 — 이미 적은 자치법규는 건너뛴다
 const ordFile = path.join(out, 'ordinances.jsonl');
@@ -77,7 +64,7 @@ for (const { org, region } of ORGS) {
     } catch (e) { log({ step: 'ordinance', mst: x.mst, name: x.name, error: e.message }); }
   }
 }
-fs.writeFileSync(path.join(out, 'counts.json'), JSON.stringify(counts, null, 1));
+if (!RETRY) fs.writeFileSync(path.join(out, 'counts.json'), JSON.stringify(counts, null, 1));
 
 // 2) 별표(별지 서식은 빼고) 받기·읽기
 const targets = [...done.values()].flatMap((o) => o.annexes.filter((a) => /별표/.test(a.title) && a.flSeq).map((a) => ({ o, a })));
@@ -88,6 +75,8 @@ for (const { o, a } of targets) {
   const bin = path.join(out, 'files', a.flSeq + '.bin'), js = path.join(out, 'text', a.flSeq + '.json');
   if (fs.existsSync(js)) { ok++; continue; }
   try {
+    // 법제처가 파일 대신 안내 화면을 준 것(잠깐 막힘)은 지우고 다시 받는다
+    if (fs.existsSync(bin) && /^\s*</.test(fs.readFileSync(bin).subarray(0, 64).toString('latin1'))) fs.rmSync(bin);
     if (!fs.existsSync(bin)) {
       const u = new URL(a.download);
       if (u.hostname !== 'www.law.go.kr' || u.pathname !== '/flDownload.do') throw new Error('법제처 첨부 주소가 아님');
@@ -107,5 +96,5 @@ for (const { o, a } of targets) {
 }
 const sec = Math.round((Date.now() - t0) / 1000);
 const summary = { orgs: counts, ordinances: done.size, withAnnex: new Set(targets.map((t) => t.o.mst)).size, annexFiles: targets.length, ok, fail, seconds: sec };
-fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 1));
+fs.writeFileSync(path.join(out, RETRY ? 'summary-retry.json' : 'summary.json'), JSON.stringify(summary, null, 1));
 console.log(JSON.stringify(summary));

@@ -1,6 +1,6 @@
 {
   "name": "beopje-biseo",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "mcpName": "io.github.kjahyuk-wq/beopje-biseo",
   "description": "법제비서(규정 제·개정 에이전트) — 조례·규칙 개정·제정안, 의견조회 대조, 조례 건강검진",
   "keywords": [

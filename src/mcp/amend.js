@@ -19,7 +19,7 @@ import { searchOwnOrdinances, getOrdinance, lawKey, maskOc } from '../law/api.js
 import { structureOrdinance } from '../ordinance/structure.js';
 import { loadAnnexTables, isAnnexEdit } from '../ordinance/annex.js';
 import { validateAll } from '../ordinance/draft.js';
-import { isFormEdit, validateForms } from '../ordinance/forms.js';
+import { isFormEdit, validateForms, loadFormTexts, checkForms } from '../ordinance/forms.js';
 import { composeAmendPackage, writeAmendPackageHwpx, LAW_KINDS, lawKindOf, isAdminRule } from '../amend-cli.js';
 import { selfCheckText } from '../report/amend-html.js';
 import { safeFileName } from '../bill/text.js';
@@ -120,10 +120,11 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
   const st = structureOrdinance(ord);
   // 별표는 별표를 고치는 지시가 있을 때만 받는다(한글 첨부를 표로 읽는 데 시간이 걸린다)
   const annexes = edits.some(isAnnexEdit) && ord.annexes?.length ? await loadAnnexTables(ord).catch(() => []) : [];
-  // 별지 서식 지시는 따로 검증한다(서식 파일을 읽지 않음, src/ordinance/forms.js)
+  // 별지 서식 지시는 따로 검증한다(src/ordinance/forms.js). 법제처 원문이면 서식 파일을 받아 바꿀 글자가 있는지 본다
   const v = validateAll(st, annexes, edits.filter((e) => !isFormEdit(e)));
   const fv = validateForms(edits.filter(isFormEdit));
   const ok = [...v.ok, ...fv.ok], errors = [...v.errors, ...fv.errors];
+  const formCheck = fv.ok.length && ord.annexes?.length ? checkForms(fv.ok, await loadFormTexts(ord).catch(() => null)) : null;
   const rejected = errors.map((e) => ({ 지시: [e.edit.type, e.edit.target, e.edit.row].filter(Boolean).join(' '), 까닭: e.message }));
   const base = { home, st, ord, from, notes, rejected, unread: annexes.unread ?? [] };
   if (!ok.length) return { ...base, pkg: null };
@@ -133,7 +134,7 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
     addenda: lines(args.addenda).length ? lines(args.addenda) : [DEFAULT_ADDENDA],
     edits: ok, rejected: errors, warnings: [], trustedNames: [], provider: 'manual', model: 'MCP 수정 목록',
   };
-  const pkg = await composeAmendPackage(st, draft, { author, noticeDate, annexes, xref });
+  const pkg = await composeAmendPackage(st, draft, { author, noticeDate, annexes, xref, formCheck });
   return { ...base, pkg };
 }
 
@@ -157,6 +158,7 @@ const checkOut = (pkg) => ({
   자체_대조: `${selfCheckText(pkg.check.summary, !!pkg.annexCheck)}${pkg.check.summary.errors ? ` · 오류 ${pkg.check.summary.errors}건 — 개정문과 대비표가 서로 맞지 않습니다` : ''}`,
   ...(pkg.annexCheck ? { 별표_반영: `${pkg.annexCheck.summary.ok}/${pkg.annexCheck.summary.ops} 반영${pkg.annexCheck.summary.sums ? ` · 합계가 맞지 않는 칸 ${pkg.annexCheck.summary.sums}곳` : ''}` } : {}),
   ...(pkg.warnings.length ? { 검토할_것: pkg.warnings } : {}),
+  ...(pkg.formInfo?.length ? { 서식_확인: pkg.formInfo } : {}),
 });
 
 /** 1. 개정문·대비표 글 */
@@ -319,7 +321,7 @@ const EDITS = {
   description: '수정 목록 — 법제비서 수정 지시 모양 그대로. 한 건에 한 자리. '
     + 'replace: target 자리의 find 글자를 replace로(그 자리의 같은 글자는 모두 바뀜) · rewrite: target 자리 글 전체를 text로 · insert: 새 항·호·조를 text로(조 신설은 title도) · '
     + 'delete: target 자리 삭제 · title: 조 제목을 replace로 · 제명 바꾸기: target “제명”, type replace(find·replace) 또는 rewrite(text) · '
-    + 'form_replace: 별지 서식 글자(target “별지 제1호서식”, find, replace, where 대비표에 쓸 위치 설명 예: “허가원 중 결재란”, 같은 글자를 여러 서식에서 바꾸면 서식마다 한 건씩 — 개정문은 “각각”으로 묶음) · '
+    + 'form_replace: 별지 서식 글자(target “별지 제1호서식”, find, replace, where 대비표에 쓸 위치 설명 예: “허가원 중 결재란”, 같은 글자를 여러 서식에서 바꾸면 서식마다 한 건씩 — 개정문은 “각각”으로 묶음. 법제처에 서식 파일이 있으면 읽어 find가 있는지 서식_확인에 보임) · '
     + 'annex_replace: 별표 칸 글자(target “별표 1”, row 란 이름, find, replace) · annex_rewrite: 별표 새로 쓰기(title, text는 한 줄에 한 행, 칸은 “ | ”). '
     + '번호를 밀어내는 신설은 거부(가지번호 “제4호의2”·“제8조의2”를 쓴다), “그 밖에 …” 호 바로 뒤 신설도 거부(내용이 가장 가까운 호 뒤 가지번호로). '
     + '예) [{"type":"replace","target":"제8조제3호","find":"50퍼센트","replace":"70퍼센트"},{"type":"insert","target":"제8조제5호","text":"대전광역시가 출자·출연한 기관이 주관하는 직원 교육행사 : 50퍼센트 경감"},{"type":"annex_replace","target":"별표 1","row":"생활관","find":"10,000원","replace":"12,000원"}]',

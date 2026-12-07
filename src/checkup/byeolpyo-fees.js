@@ -251,15 +251,56 @@ export const annexFeeItemId = (f) => 'f' + crypto.createHash('sha1').update(['fe
  * 별표 블록은 text/<flSeq>.json — 자치법규마다 [{ flSeq, title, blocks }]
  */
 const loaded = new Map();
+// 기관 → 그 기관 줄들의 [시작 바이트, 길이]. 전국 저장본은 1GB가 넘어 글자로 한 번에 읽으면 멈추므로(문자열 길이 한도)
+// 16MB씩 읽으며 줄 머리의 "org"만 보고 자리를 적어 둔다 — 파일이 바뀌면(mtime) 다시 (2026. 12. 4.)
+const indexes = new Map();
+function orgIndex(file, st) {
+  const k = `${file}|${st.mtimeMs}`;
+  if (indexes.has(k)) return indexes.get(k);
+  const idx = new Map();
+  const add = (data, s, e, base) => {
+    const m = data.toString('utf8', s, Math.min(e, s + 4000)).match(/"org":("(?:[^"\\]|\\.)*")/);
+    if (!m) return;
+    const org = JSON.parse(m[1]);
+    if (!idx.has(org)) idx.set(org, []);
+    idx.get(org).push([base + s, e - s]);
+  };
+  const fd = fs.openSync(file, 'r');
+  try {
+    const CH = 16 << 20, buf = Buffer.alloc(CH);
+    let pos = 0, carry = Buffer.alloc(0);
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, CH, pos);
+      if (!n) break;
+      const data = carry.length ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n);
+      const base = pos - carry.length;
+      let s = 0, i;
+      while ((i = data.indexOf(10, s)) !== -1) { add(data, s, i, base); s = i + 1; }
+      carry = Buffer.from(data.subarray(s));
+      pos += n;
+    }
+    if (carry.length) add(carry, 0, carry.length, pos - carry.length);
+  } finally { fs.closeSync(fd); }
+  indexes.clear();
+  indexes.set(k, idx);
+  return idx;
+}
+const readLine = (file, [p, len]) => {
+  const fd = fs.openSync(file, 'r');
+  try { const b = Buffer.alloc(len); fs.readSync(fd, b, 0, len, p); return b.toString('utf8'); } finally { fs.closeSync(fd); }
+};
+
 export function loadStoredOrdinances(org, { dir = byeolpyoDir() } = {}) {
   const file = path.join(dir, 'ordinances.jsonl');
   if (!org || !fs.existsSync(file)) return [];
   const st = fs.statSync(file), memoKey = `${dir}|${org}|${st.mtimeMs}`;
   if (loaded.has(memoKey)) return loaded.get(memoKey);
-  const tag = `"org":${JSON.stringify(org)},`;
+  // 일괄 검진은 한 기관씩 차례로 본다 — 앞 기관 것은 버려 메모리가 쌓이지 않게(전국 별표 글은 수 GB)
+  if (loaded.size > 2) loaded.clear();
   const ords = [];
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    if (!line.includes(tag)) continue;
+  for (const at of orgIndex(file, st).get(org) ?? []) {
+    const line = readLine(file, at).replace(/\r$/, '');
+    if (!line.trim()) continue;
     const o = JSON.parse(line);
     if (o.org !== org) continue;
     o.annexFiles = (o.annexes ?? []).filter((a) => /별표/.test(a.title ?? '') && a.flSeq).map((a) => {

@@ -811,6 +811,29 @@ export function nameSimilarity(a, b) {
 export const lawKey = (s) => String(s ?? '').replace(/&#8231;/g, '').replace(/(\d)\s*\.\s*(?=\d)/g, '$1').replace(/[\s·‧∙•ㆍ]/g, '');
 
 /**
+ * 판례 찾기(사건번호) — 법제처 판례 목록(대법원 판례 대부분과 하급심 일부만 실림). 없으면 빈 목록
+ *   nb=사건번호로 찾으면 그 번호만 온다(query로 찾으면 본문에 그 번호가 나온 다른 판례까지 섞인다, 2026. 12. 4. 실측)
+ */
+export async function findPrecedent(caseNo) {
+  const s = await callApi('/DRF/lawSearch.do', { target: 'prec', type: 'JSON', nb: caseNo, display: 20 });
+  const key = String(caseNo).replace(/\s+/g, '');
+  return arr((s.PrecSearch || {}).prec).filter((x) => String(x.사건번호 ?? '').replace(/\s+/g, '') === key).map((x) => ({
+    caseNo: x.사건번호, court: x.법원명 || x.데이터출처명 || '', date: String(x.선고일자 ?? '').replace(/\D/g, ''),
+    type: x.판결유형 ?? '', name: x.사건명 ?? '', link: `https://www.law.go.kr/LSW/precInfoP.do?precSeq=${encodeURIComponent(x.판례일련번호)}`,
+  }));
+}
+
+/** 헌법재판소 결정 찾기(사건번호) — 없으면 빈 목록 */
+export async function findConstDecision(caseNo) {
+  const s = await callApi('/DRF/lawSearch.do', { target: 'detc', type: 'JSON', query: caseNo, display: 20 });
+  const key = String(caseNo).replace(/\s+/g, '');
+  return arr((s.DetcSearch || {}).Detc).filter((x) => String(x.사건번호 ?? '').replace(/\s+/g, '') === key).map((x) => ({
+    caseNo: x.사건번호, court: '헌법재판소', date: String(x.종국일자 ?? '').replace(/\D/g, ''),
+    type: '결정', name: x.사건명 ?? '', link: `https://www.law.go.kr/LSW/detcInfoP.do?detcSeq=${encodeURIComponent(x.헌재결정례일련번호)}`,
+  }));
+}
+
+/**
  * 행정규칙(고시·훈령·예규·지침)이 있는지 — 이름이 같거나, 꼬리표만 다른 것
  *   앞: 여러 부처가 함께 내는 규칙은 “(국토교통부) 산업입지의 개발에 관한 통합지침”처럼 부처명이 붙어 있다
  *   뒤: 고시 번호 “(NFPC 303)”

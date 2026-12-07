@@ -19,7 +19,7 @@ import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet }
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx } from './hwpx/daejeon-notice.js';
 import { draftOrdinanceEdits, validateAll } from './ordinance/draft.js';
-import { isFormEdit, buildFormAmendment, buildFormCompareRows } from './ordinance/forms.js';
+import { isFormEdit, buildFormAmendment, buildFormCompareRows, formCheckLines } from './ordinance/forms.js';
 import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
 import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
@@ -232,7 +232,7 @@ export function writeAmendPackageHwpx(pkg, billFile, noticeFile) {
  * 개정안 만들기에서 파일을 쓰지 않는 부분 — 개정문·신구조문대비표·자체 대조·새 문구 인용 확인·함께 고칠 곳·절차 안내·입법예고문 내용.
  * buildAmendPackage(앱·명령줄)와 MCP 도구(src/mcp/amend.js)가 함께 쓴다. AI는 부르지 않는다(수정 지시는 받은 것을 그대로 쓴다).
  */
-export async function composeAmendPackage(st, draft, { author = loadAuthor(), noticeDate = null, annexes = [], citeLookups = {}, xref = true, citedByFrom = null } = {}) {
+export async function composeAmendPackage(st, draft, { author = loadAuthor(), noticeDate = null, annexes = [], citeLookups = {}, xref = true, citedByFrom = null, formCheck = null } = {}) {
   const kind = lawKindOf(st);
   // 훈령·예규(행정규칙)는 입법예고·조례규칙심의회 대상이 아니다 — 예고문 파일·앞장의 예고 기간 줄을 만들지 않고, 제출자는 받은 값(없으면 빈칸)
   const admin = isAdminRule(kind);
@@ -306,7 +306,8 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
     ...(annexChk && annexChk.summary.errors - (annexChk.summary.sumAnnexes ?? 0) > 0 ? [`별표 반영 오류 ${annexChk.summary.errors - (annexChk.summary.sumAnnexes ?? 0)}건`] : []),
     // 정원표: 고친 칸의 소계·계·총계를 함께 고치지 않음 — 맞아야 할 값은 보고서 별표 줄에
     ...(annexChk?.summary.sums ? [`별표 합계가 맞지 않는 칸 ${annexChk.summary.sums}곳 — 고친 칸의 소계·계·총계도 함께 고치세요`] : []),
-    ...(formEdits.length ? [`별지 서식 ${[...new Set(formEdits.map((f) => f.label))].join(', ')}: 서식 파일은 읽지 않았습니다 — 바꿀 글자가 서식에 실제로 있는지, 같은 글자가 더 있는지 확인하세요`] : []),
+    // 서식 파일을 읽었으면 지시마다 찾은 결과로, 못 읽었으면 확인 안내 하나(src/ordinance/forms.js)
+    ...(formEdits.length ? (formCheck ? formCheckLines(formCheck).warn : [`별지 서식 ${[...new Set(formEdits.map((f) => f.label))].join(', ')}: 서식 파일은 읽지 않았습니다 — 바꿀 글자가 서식에 실제로 있는지, 같은 글자가 더 있는지 확인하세요`]) : []),
     ...(draft.warnings ?? []), // 지시를 만든 쪽이 남긴 확인 사항 (건강검진 정비안의 오기 정정 등)
   ];
   // 절차·예고문 근거: 이 자치법규를 가진 기관의 입법예고·비용추계·심의회 등 규정
@@ -332,7 +333,7 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
   // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
   //   (본청 서식이 아니면 관계법령 발췌를 쓰지 않으므로 조회하지 않는다 — 빈 목록)
   const related = await relatedOrNames(daejeon ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw });
-  return { st, draft, kind, noNotice: admin, warnings, citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
+  return { st, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
 }
 
 /**
