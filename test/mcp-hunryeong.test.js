@@ -1,5 +1,5 @@
 // 훈령(학칙) 일부개정 — 인재개발원 학칙을 MCP로 고치다 나온 문제(2026. 12. 4.)
-//   ① 대시가 여러 조각으로 쪼개지는 줄은 전문을 싣고 바뀐 어절에 밑줄 ② 훈령은 안 제목 “일부개정안”, 부칙 “발령한 날”, 입법예고문 없음
+//   ① 대시가 여러 조각으로 쪼개지는 줄은 전문을 싣고 바뀐 어절에 밑줄 ② 훈령은 안 제목 “일부개정규정안”, 부칙 “발령한 날”, 입법예고문 없음
 //   ③ 별지 서식 글자 바꾸기(form_replace) ④ 파일을 응답에 담아 받기(return_file)
 // 실제 AI·인터넷 호출 없이, 넣은 원문(ordinance_text)만으로 본다. 원문은 시험용으로 줄인 것
 process.env.LAW_OFFLINE = '1';
@@ -47,11 +47,11 @@ test('이름으로 종류를 알 수 없는 학칙은 조례로 짐작하지 않
   assert.match(r.text, /kind/);
 });
 
-test('훈령: 안 제목 “일부개정안”, 부칙 “이 훈령은 발령한 날부터”', async () => {
+test('훈령: 안 제목 “일부개정규정안”, 부칙 “이 훈령은 발령한 날부터”', async () => {
   const r = await call('make_amendment_text', { ...base, kind: '훈령', edits: [EDIT9] });
   assert.ok(!r.isError, r.text);
   assert.equal(r.data.종류, '훈령');
-  assert.equal(r.data.안_제목, `${NAME} 일부개정안`);
+  assert.equal(r.data.안_제목, `${NAME} 일부개정규정안`);
   assert.deepEqual(r.data.부칙, ['이 훈령은 발령한 날부터 시행한다.']);
   assert.match(r.data.개정문, /^대전광역시인재개발원 학칙 일부를 다음과 같이 개정한다\./);
   assert.match(r.data.자체_대조, /일치|맞음|오류 없/);
@@ -84,7 +84,7 @@ test('훈령 한글 파일: 개정안 하나만(입법예고문 없음), 의안 
   const r = await call('write_amendment_hwpx', { ...base, kind: '훈령', submitter: '대전광역시인재개발원장', edits: [EDIT9] });
   assert.ok(!r.isError, r.text);
   assert.equal(r.data.만든_파일.length, 1);
-  assert.match(r.data.만든_파일[0].경로, /_일부개정안\.hwpx$/);
+  assert.match(r.data.만든_파일[0].경로, /_일부개정규정안\.hwpx$/);
 });
 
 test('조례는 그대로: 제목 “일부개정조례안”, 입법예고문까지 두 파일', async () => {
@@ -148,4 +148,51 @@ test('return_file: 한글 파일을 응답에 MCP resource(base64)로 담는다,
   assert.match(r.data.받는_방법, /응답에 담았습니다/);
   const plain = await call('write_amendment_hwpx', { ...base, kind: '훈령', edits: [EDIT9] });
   assert.equal(plain.content.length, 1);
+});
+
+// 훈령·예규 한글 파일을 실제 인재개발원 학칙·훈령 개정안 꼴로(2026. 12. 8. 참고자료 비교, 사용자 결정 “한 조 한 칸”)
+test('훈령 앞장: 의안번호 표 없음, 1. 개정이유, 주요내용 “…함.”, 라. 기타 1)~6)', async () => {
+  const { billCover } = await import('../src/hwpx/amend-doc.js');
+  const c = billCover({ rule: true, reason: '직제 개편을 반영하려는 것임.', mainPoints: ['학적 담당 부서 명칭 정비(안 제12조)', '이수 기준 명확화함'], laws: ['지방공무원 교육훈련법'] });
+  const text = c.lines.join('\n');
+  assert.ok(!c.blocks.some((b) => b.style === 'meta'));
+  assert.doesNotMatch(text, /의안번호|제출자|입법예고/);
+  assert.match(text, /^1\. 개정이유/);
+  assert.ok(c.lines.includes('가. 학적 담당 부서 명칭 정비함(안 제12조).'), text);
+  assert.ok(c.lines.includes('나. 이수 기준 명확화함.'));
+  assert.ok(c.lines.includes('가. 관계법령 : 「지방공무원 교육훈련법」'));
+  assert.ok(c.lines.includes('나. 예산조치 : 별도조치 필요 없음'));
+  assert.ok(c.lines.some((l) => /1\) 신ㆍ구조문대비표 : 별첨/.test(l)));
+  assert.ok(c.lines.some((l) => /6\) 행정예고 : 해당 없음/.test(l)));
+  // 규제·비용 판단이 있으면 “없음”으로 단정하지 않는다
+  const w = billCover({ rule: true, cost: true, regulation: true }).lines.join('\n');
+  assert.match(w, /비용 수반 여부 확인/);
+  assert.match(w, /규제 신설ㆍ강화 해당 여부 확인/);
+});
+
+test('대비표 한 조 한 칸: 조 머리 줄부터 다음 조 전까지 한 행으로, 밑줄 범위도 함께', async () => {
+  const { joRows } = await import('../src/hwpx/amend-doc.js');
+  const rows = [
+    [['제11조(이수) ① 생략'], ['제11조(이수) ① (현행과 같음)']],
+    [['  9. 옛 글'], ['  9. 새 글']],
+    [['제12조(담당) 교학과장이 한다.'], ['제12조(담당) ----교육운영과장이 ----.']],
+    [['[별지 제1호서식] “교학과장”'], ['[별지 제1호서식] “교육운영과장”']],
+  ];
+  const g = joRows(rows);
+  assert.equal(g.length, 3);
+  assert.deepEqual(g[0][1], ['제11조(이수) ① (현행과 같음)', '  9. 새 글']);
+  assert.equal(g[0].premarks.new.length, 2);
+  assert.ok(g[0].premarks.new[1].some((s) => s.u), '9호 바뀐 글 밑줄');
+});
+
+test('훈령 한글 파일: 번호 줄 “대전광역시 훈령 제 호”, 앞장에 의안번호 없음', async () => {
+  const { readHwpx } = await import('../src/hwpx/package.js');
+  const r = await call('write_amendment_hwpx', { ...base, kind: '훈령', edits: [EDIT9, { type: 'replace', target: '제12조', find: '교학과장', replace: '교육운영과장' }] });
+  assert.ok(!r.isError, r.text);
+  const pkg = readHwpx(r.data.만든_파일[0].경로);
+  const secs = pkg.entries.filter((e) => /^Contents\/section\d+\.xml$/.test(e.name)).sort((a, b) => a.name.localeCompare(b.name)).map((e) => [...e.data.toString('utf8').matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map((m) => m[1]).join(''));
+  assert.doesNotMatch(secs[0], /의안번호/);
+  assert.match(secs[0], /1\. 개정이유/);
+  assert.match(secs[1], /대전광역시 훈령 제/);
+  assert.match(secs[0] + secs[1], /일부개정규정안/);
 });

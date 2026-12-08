@@ -284,7 +284,7 @@ async function amendmentHwpx(args) {
   const kind = lawKindOf(r.st);
   const base = `${kstStamp()}_${safeFileName(r.st.name).slice(0, 80)}`;
   const files = [
-    { 종류: '개정안 — 의안 앞장, 개정문, 신구조문대비표', name: `${base}_일부개정${isAdminRule(kind) ? '' : kind}안${pkg.warnings.length ? '_검토필요' : ''}.hwpx` },
+    { 종류: isAdminRule(kind) ? '개정규정안 — 앞장, 개정문, 신구조문대비표, 관계법령' : '개정안 — 의안 앞장, 개정문, 신구조문대비표', name: `${base}_일부개정${isAdminRule(kind) ? '규정' : kind}안${pkg.warnings.length ? '_검토필요' : ''}.hwpx` },
     // 훈령·예규는 입법예고 대상이 아니다 — 예고문 파일을 만들지 않는다
     ...(pkg.noNotice ? [] : [{ 종류: pkg.notice.format === 'daejeon' ? '입법예고문 — 대전광역시 본청 서식(공고문, 의안, 개정문·대비표, 관계법령)' : '입법예고문', name: `${base}_입법예고.hwpx` }]),
   ];
@@ -308,7 +308,7 @@ async function amendmentHwpx(args) {
     ...rejectedOut(r),
     ...unreadOut(r),
     ...(cost ? cost.out : {}),
-    담당자_칸: author.dept ? '입법예고문의 담당 부서 칸에 넣은 부서를 썼습니다. 전화·팩스·전자우편은 빈칸(000)입니다.' : '담당 부서를 넣지 않아 입법예고문의 담당자 칸은 빈칸(○○)입니다.',
+    ...(pkg.noNotice ? {} : { 담당자_칸: author.dept ? '입법예고문의 담당 부서 칸에 넣은 부서를 썼습니다. 전화·팩스·전자우편은 빈칸(000)입니다.' : '담당 부서를 넣지 않아 입법예고문의 담당자 칸은 빈칸(○○)입니다.' }), // 훈령·예규는 입법예고문이 없다
     ...(given && !noticeDate ? { 알림: `공고일 “${given}”을(를) 읽지 못해 비워 두었습니다. YYYY-MM-DD로 적어 주세요.` } : {}),
     ...noteOf([...new Set([...r.notes, ...(cost?.notes ?? [])])]),
     주의: '만든 파일은 초안입니다. 한글에서 열어 개정문·대비표와 예고문 내용을 확인한 뒤 쓰세요. 법률 자문이 아닙니다.',
@@ -349,7 +349,7 @@ const COMMON = {
   reason: { type: 'string', description: '개정이유(선택) — 의안 앞장·입법예고문에 쓴다' },
   main_points: { type: 'array', items: { type: 'string' }, description: '주요내용 줄(선택). 없으면 수정 목록의 why와 자리로 만든다' },
   addenda: { type: 'array', items: { type: 'string' }, description: '부칙 문장(선택). 없으면 “이 조례(규칙)는 공포한 날부터 시행한다.”, 훈령·예규는 “이 훈령(예규)은 발령한 날부터 시행한다.”' },
-  kind: { type: 'string', enum: LAW_KINDS, description: '자치법규 종류(선택). 없으면 이름 끝으로 판단. 학칙·운영규정처럼 이름으로 알 수 없으면 꼭 넣는다. 훈령·예규는 안 제목이 “○○ 일부개정안”, 입법예고문을 만들지 않는다' },
+  kind: { type: 'string', enum: LAW_KINDS, description: '자치법규 종류(선택). 없으면 이름 끝으로 판단. 학칙·운영규정처럼 이름으로 알 수 없으면 꼭 넣는다. 훈령·예규는 안 제목이 “○○ 일부개정규정안”, 입법예고문을 만들지 않고, 한글 파일은 실제 학칙·훈령 꼴(의안번호 표 없음·개정이유·한 조 한 칸 대비표·끝에 관계법령)' },
   submitter: { type: 'string', description: '훈령·예규 의안 앞장의 제출자(선택, 예: 대전광역시인재개발원장). 조례·규칙은 기관장이 자동으로 들어간다' },
 };
 

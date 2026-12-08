@@ -260,7 +260,7 @@ function buildSection2(xml, rows, ulChar = null, gridStyle = null) {
   rows = rows.filter((r) => !r.inAnnexTable);
   const made = rows.map((row, i) => {
     const [oldLines, newLines] = row;
-    const marks = compareMarks(oldLines, newLines, row.marks);
+    const marks = row.premarks ?? compareMarks(oldLines, newLines, row.marks);
     let col = 0;
     return dataTmpl.replace(/<hp:tc\b[\s\S]*?<\/hp:tc>/g, (tc) => {
       const side = col++ === 0 ? 'old' : 'new';
@@ -315,7 +315,8 @@ const GA = '가나다라마바사아자차카타파하';
  * @returns { blocks: [{ style, text }], lines(미리보기) }
  */
 export const COVER_LAWS_MAX = 6; // 앞장 관계법령에 이름을 다 적는 최대 개수 (넘으면 5개 + “외 N개”)
-export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws = [], cost = null, submitter = '', council = false, note = '', period = null, noticeLine = true } = {}) {
+export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws = [], cost = null, submitter = '', council = false, note = '', period = null, noticeLine = true, rule = false, regulation = false } = {}) {
+  if (rule) return ruleCover({ mode, reason, mainPoints, laws, cost, regulation, note });
   const year = kstYear(); // 한국 시각의 올해
   const tidy = (s) => String(s ?? '').replace(/[ \t]+/g, ' ').trim();
   const why = mode === 'enact' ? '제정이유' : '제안이유';
@@ -359,6 +360,53 @@ export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws =
   return { blocks: fitCover(B, council), lines: B.map((b) => b.text) };
 }
 
+/** 주요내용 한 줄을 “…함(안 제N조).” 꼴로 — 이미 “함·임·음·됨·다”로 끝나면 덧붙이지 않는다 */
+export function hamPoint(p) {
+  let s = String(p ?? '').trim().replace(/[.。]\s*$/, '');
+  const ref = s.match(/\s*(\((?:안|현행)\s[^()]*(?:\([^()]*\)[^()]*)*\))$/);
+  if (ref) s = s.slice(0, ref.index).replace(/[.。]\s*$/, '');
+  if (s && !/(?:함|임|음|됨|다)$/.test(s)) s += '함';
+  return `${s}${ref ? ref[1] : ''}.`;
+}
+
+/**
+ * 훈령·예규(학칙 포함) 앞장 — 인재개발원 학칙·훈령 실제 개정안 꼴(2026. 12. 8. 참고자료 비교).
+ *   의안번호 표 없이 1. 개정이유 / 2. 주요내용(…함.) / 3. 참고사항 가.~라.(라. 기타 1)~6))
+ *   예산·규제는 판단이 있으면 단정하지 않고 확인으로 둔다(놓침 금지)
+ */
+function ruleCover({ mode, reason, mainPoints, laws, cost, regulation, note }) {
+  const tidy = (s) => String(s ?? '').replace(/[ \t]+/g, ' ').trim();
+  const why = mode === 'enact' ? '제정이유' : '개정이유';
+  const B = [];
+  const t = (text) => B.push({ style: 'text', text });
+  const hd = (text) => B.push({ style: 'head', text });
+  const i = (text) => B.push({ style: 'indent', text });
+  const blank = () => B.push({ style: 'blank', text: '' });
+  hd(`1. ${why}`);
+  const paras = String(reason ?? '').split(/\n+/).map(tidy).filter(Boolean);
+  if (paras.length) paras.forEach((p) => t(p)); else t(`(${why})`);
+  blank();
+  hd('2. 주요내용');
+  const points = mainPoints.map(tidy).filter(Boolean).map((p) => p.replace(/^(?:[가-하]|\d+)[.)]\s*/, ''));
+  if (points.length) points.forEach((p, k) => i(`${GA[k] ?? '-'}. ${hamPoint(p)}`)); else i('(주요내용)');
+  blank();
+  hd('3. 참고사항');
+  const names = [...new Set(laws.map(tidy).filter(Boolean))];
+  const shown = names.length > COVER_LAWS_MAX ? names.slice(0, COVER_LAWS_MAX - 1) : names;
+  i(`가. 관계법령 : ${names.length ? shown.map((n) => `「${n}」`).join(', ') + (shown.length < names.length ? ` 외 ${names.length - shown.length}개` : '') : '해당 없음'}`);
+  i(`나. 예산조치 : ${cost ? '비용 수반 여부 확인' : '별도조치 필요 없음'}`);
+  i('다. 합    의 : 해당 없음');
+  i('라. 기    타');
+  const etc = [
+    ...(mode === 'enact' ? [] : ['신ㆍ구조문대비표 : 별첨']),
+    `규제심사 : ${regulation ? '규제 신설ㆍ강화 해당 여부 확인' : '규제 신설ㆍ강화 등 없음'}`,
+    '부패영향평가 : 해당 없음', '성별영향평가 : 해당 없음', '자치영향평가 : 해당 없음', '행정예고 : 해당 없음',
+  ];
+  etc.forEach((x, k) => i(`   ${k + 1}) ${x}`));
+  if (note) i(`   ※ ${tidy(note)}`);
+  return { blocks: fitCover(B, false, 3), lines: B.map((b) => b.text) }; // 의안번호 표(3줄)가 없어 세 줄 더 든다
+}
+
 // 앞장 한 쪽에 드는 줄 수 — 의안번호 표 아래, 제명 한 줄일 때(32차 뒤 대전 정비안 26건 한글 실측으로 맞춤)
 const COVER_PAGE_LINES = 14;
 // 어절 단위로 줄을 바꿔 센 줄 수 — 한글·「」·“” 등은 1칸, 숫자·영문·문장부호는 0.55칸, 띄어쓰기 0.3칸, 한 줄 32칸(들여 쓴 줄은 29칸 — 낫표·화살표가 든 긴 주요내용 줄이 한 줄 적게 세어지던 것, 33차 2-1)
@@ -377,9 +425,9 @@ function coverLines(text, width) {
  *   조금 넘치면 항목 사이 빈 줄을 빼 한 쪽에, 그보다 더 넘치면 “3. 참고사항”을 통째로 둘째 쪽에.
  *   원래 여러 쪽인 긴 앞장(제정안 등)은 그대로 둔다. 줄 수는 어림(실측과 ±1줄)
  */
-function fitCover(B, council) {
+function fitCover(B, council, extra = 0) {
   const L = B.reduce((n, b) => n + (b.style === 'meta' ? 0 : b.style === 'blank' ? 1 : coverLines(b.text, b.style === 'indent' ? 29 : 32)), 0);
-  const room = COVER_PAGE_LINES - (council ? 1 : 0); // 의회 소관은 발의자 줄이 하나 더(부제는 L에 셈)
+  const room = COVER_PAGE_LINES + extra - (council ? 1 : 0); // 의회 소관은 발의자 줄이 하나 더(부제는 L에 셈)
   const gaps = B.filter((b) => b.style === 'blank').length;
   if (L <= room) return B;
   if (L - gaps <= room) return B.filter((b) => b.style !== 'blank');
@@ -459,7 +507,33 @@ const coverPreview = (doc) => (doc.cover ? [doc.title, ...doc.cover.lines, ''] :
  */
 export function writeAmendHwpx(outFile, doc) {
   const { pkg, fit, sections, preview } = amendParts(doc);
-  finalize(pkg, doc.cover ? [coverSection(pkg, doc, fit.charId), ...sections] : sections, doc.title, [...coverPreview(doc), ...preview], outFile);
+  const all = doc.cover ? [coverSection(pkg, doc, fit.charId), ...sections] : sections;
+  // 훈령·예규: 대비표 뒤 새 쪽에 관계법령(doc.tail — daejeon-notice.js relatedTail)
+  if (doc.tail) all[all.length - 1] = all.at(-1).replace(/<\/hs:sec>\s*$/, () => `${doc.tail.build(pkg)}</hs:sec>`);
+  finalize(pkg, all, doc.title, [...coverPreview(doc), ...preview, ...(doc.tail?.lines ?? [])], outFile);
+}
+
+/**
+ * 대비표를 조마다 한 칸으로 묶는다 — 훈령·예규(실제 인재개발원 학칙·훈령 개정안 대비표는 한 조가 한 칸, 2026. 12. 8. 사용자 결정)
+ *   행마다 밑줄 범위를 먼저 구해 함께 잇는다(premarks). 별표 표가 든 행·별표·별지 행은 묶지 않는다
+ */
+export function joRows(rows) {
+  const out = [];
+  const starts = (r) => [r[0]?.[0], r[1]?.[0]].some((l) => /^\s*(?:제\d+조|\[?별[표지])/.test(l ?? ''));
+  let cur = null;
+  for (const r of rows) {
+    if (r.annexGrid || r.inAnnexTable) { out.push(r); cur = null; continue; }
+    const m = compareMarks(r[0], r[1], r.marks);
+    if (!cur || starts(r)) {
+      cur = [[...r[0]], [...r[1]]];
+      Object.defineProperty(cur, 'premarks', { value: { old: [...m.old], new: [...m.new] }, enumerable: false });
+      out.push(cur);
+      continue;
+    }
+    cur[0].push(...r[0]); cur[1].push(...r[1]);
+    cur.premarks.old.push(...m.old); cur.premarks.new.push(...m.new);
+  }
+  return out;
 }
 /** 개정안의 안·대비표 구역 — 대전광역시 본청 입법예고문(daejeon-notice.js)이 같은 내용을 그대로 싣는다 */
 export function amendParts(doc) {
@@ -475,7 +549,7 @@ export function amendParts(doc) {
   pkg.set('Contents/header.xml', wordBreak(st.header, [st.left, st.center], true));
   const gridStyle = { char: small.id, ul: smallUl.id, center: st.center, headFill: st.headFill };
   const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, titleCharId: fit.charId, sec2 }));
-  const table = continuousPages(buildSection2(sec2, doc.compareRows, ul.id, gridStyle));
+  const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle));
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]);
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };
 }

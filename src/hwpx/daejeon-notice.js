@@ -116,6 +116,12 @@ function relatedParas(pkg, S, related) {
   return out;
 }
 
+/** 훈령·예규 개정안 끝에 붙이는 관계법령(실제 학칙·훈령 개정안 꼴) — writeAmendHwpx의 doc.tail로 넘긴다 */
+export const relatedTail = (related) => ({
+  build: (pkg) => relatedParas(pkg, styler(pkg), related).join(''),
+  lines: ['', '관계법령', ...related.flatMap((l) => [`□ ${l.name}`, ...l.articles.flatMap((a) => a.lines), ...(l.note ? [`※ ${l.note}`] : [])])],
+});
+
 /**
  * @param notice buildNotice() 결과(format: 'daejeon')
  * @param o {
