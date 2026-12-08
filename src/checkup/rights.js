@@ -900,8 +900,16 @@ export const anyoneConcrete = (hits, sentence) => (hits ?? []).some((h) => /누�
 // 주민 권리를 제한한다(법제처 의견제시 13-0261 취지). 주어가 없거나 주민이 주어인 것만 2단으로 올리고, 위원회 중복 설치·영상정보 활용·부서 업무 같은 행정 내부 규율은 3단에 둔다
 const BAN_INTERNAL = /위원회|자문기관|영상정보|처리기기|정보주체|운영자|공무원|담당|부서|설치\s*목적|용도로|관제|예산|기금|인적사항|업무|사업계획/;
 const BAN_WHO = /^(?:\(주어 없음\)|누구나|시민|군민|구민|도민|주민)$|운전자|행위자|반입자|포획자/;
+// 금지한 부분이 “타인의 건강에 피해를 끼치는 행위”처럼 추상적이면 앞 구절의 ‘설치·관리하는 시설’ 같은 말로 올리지 않는다(건강도시 기본 조례, 2026. 12. 9.).
+// 금지 구절에 구체 행위가 없어도 추상 표현이 없으면 그대로 둔다 — 옥외광고 전단 “공중에 뿌리거나 창문에 끼워 넣어서는 아니 된다”
+const BAN_CLAUSE = /아니\s*된다|아니\s*한다|수\s*없다|금지/;
+const BAN_HARM = /피해를\s*(?:끼치|주)|해를\s*(?:끼치|주)/;
+const vagueBanClause = (sentence) => {
+  const seg = sentence.split(/(?:며|고|으나|지만|하되),\s*/).find((s) => BAN_CLAUSE.test(s)) ?? sentence;
+  return !ANYONE_ACT.test(seg) && BAN_HARM.test(seg);
+};
 export const plainConcreteBan = (hits, sentence) => !(hits ?? []).some((h) => /누구든지/.test(h.who ?? '')) && (hits ?? []).some((h) => BAN_WHO.test(h.who ?? ''))
-  && ANYONE_ACT.test(sentence) && !ANYONE_ABSTRACT.test(sentence) && !BAN_INTERNAL.test(sentence);
+  && ANYONE_ACT.test(sentence) && !ANYONE_ABSTRACT.test(sentence) && !BAN_INTERNAL.test(sentence) && !vagueBanClause(sentence);
 const MONEY_SANCTION = /과태료|과징금|이행강제금|가산금/;
 
 export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeLaws = [], delegating = () => null, delegLines = null, lawFines = null, lawArts = null, sanctions = [], ordName = '', sources = null, finInside = [], ctx = null } = {}) {
