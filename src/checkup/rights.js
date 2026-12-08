@@ -114,8 +114,11 @@ const THING = /(?:가이드라인|지침|기준|방침|공인|직인|공원|정�
 const ADMIN_UNIT = /(?:^|\s)(?:시|도|군|구|자치구|시ㆍ도|시ㆍ군|시ㆍ군ㆍ구|국가|정부)$/;
 const HEAD_TAIL = /(?:의\s*장|[가-힣]장)$/; // ○○의 장, 센터장·관장·소장·단장·이사장·동장 …
 // 행정 쪽 사람·의회 사람(2026. 12. 1. 전수 점검) — 예전 ADMIN과 달리 줄을 지우지 않고 ‘참고’로 내린다(staff)
-const STAFF = /(?:공사감독자|공인관리자|공인관수자|관수자|관제요원|상담원|실무반원|심사보조자|당선인|공직자|공직자등|배심원|검사요원|실태조사자|사회자|선정대리인)$/;
-const STAFF_PHRASE = /주재한|주재하는|(?:업무를|업무에)\s*(?:처리하는|종사하는)|지원업무에\s*종사|피감기관|지역재난관리책임기관/;
+// 2026. 12. 8. 더함: 물품 검사원·검수원·출납원(물품관리 조례), 공인 보관자, 공청회·토론회 주재자 — 인용 법령 없는 경고 4,466건에서 본 것
+const STAFF = /(?:공사감독자|공인관리자|공인관수자|관수자|관제요원|상담원|실무반원|심사보조자|당선인|공직자|공직자등|배심원|검사요원|실태조사자|사회자|선정대리인|검사원|검수원|검수자|물품출납원|출납원|공인\s*보관자|주재자)$/;
+// “공인의 날인은 공인 보관자가 … 날인하여야 한다”는 주어 자리에 ‘공인의 날인’이 오지만 지는 사람은 공인 보관자다.
+// 이장·통장이 바뀔 때 전임자의 인계 의무는 행정 보조 조직 안의 일이다(이장의 임무와 실비변상 조례 ‘복무’)
+const STAFF_PHRASE = /주재한|주재하는|(?:업무를|업무에)\s*(?:처리하는|종사하는)|지원업무에\s*종사|피감기관|지역재난관리책임기관|^(?:시행문의\s*)?공인(?:의)?\s*(?:날인|사용|관리|보관)|(?:이장|통장|리장|반장)[이가]\s*(?:교체|경질|결정|바뀌)[^ ]*\s*(?:때에는|경우에는)\s*(?:전임자|후임자)/;
 // 스스로 맺은 관계(지원·위탁·시설 사용·신청) — 그 관계의 조건이지 주민 일반에게 지우는 의무가 아니다
 const CONTRACT = /(?:수탁|위탁\s*받|위탁을\s*받|대행|보조사업|보조금|지원금|장학금|융자|지원\s*을?\s*받|지원대상|지원\s*대상|수혜|수급|신청|응모|참가|참여|출연|입주|입소|입교|입장|관람|이용|사용|대관|대여|임차|대부|차용|수강|교육생|수료|강사|회원|자원봉사|명예|수상|입상|선수|단원|출품|전시|입점|계약상대|계약\s*상대|낙찰|협약|인증\s*을?\s*받|지정\s*을?\s*받|선정된|선정\s*된|위촉|추천|후보|피추천|장학생|연구자|연구책임|용역|당사자|포상|대상자|기자|평가단|모니터|서포터즈|홍보대사|해설사)/;
 const PERSON_TAIL = /(?:누구든지|자|사람|인|주|민|원|객|법인|단체|기관|업체|기업|업소|상인|학교|병원|의원|약국|어린이집|유치원|학원|시설|조합|회사|세대|가구|주체|상가|점포|건축물|공동주택|아파트|차량|자동차)$/;
@@ -893,6 +896,12 @@ const UNRELATED_NOTE = ' 위탁·보조·계약 관계라도 그 관계와 무�
 const ANYONE_ACT = /방치|설치|반입|주차|주정차|정차|적치|투기|버리|훼손|포획|채취|방류|점유|게시|부착|소각|굴착|야영|취사|흡연|음주|낚시|출입|통행|운행|방목|사육|경작|벌채|매립|형질/;
 const ANYONE_ABSTRACT = /명예|유통|유포|차별|학대|폭력|괴롭힘|비밀|누설|인권|혐오|강요|부당|보복|불이익|폭언|모욕|성희롱|간과/;
 export const anyoneConcrete = (hits, sentence) => (hits ?? []).some((h) => /누구든지/.test(h.who ?? '')) && ANYONE_ACT.test(sentence) && !ANYONE_ABSTRACT.test(sentence);
+// 놓침 막기(2026. 12. 8.) — ‘누구든지’ 없이 구체적 행위를 막은 금지(“자연재해위험지구 안에서는 … 형질변경을 할 수 없다”, “가축 분뇨를 하천에 방류하여서는 아니 된다”)도
+// 주민 권리를 제한한다(법제처 의견제시 13-0261 취지). 주어가 없거나 주민이 주어인 것만 2단으로 올리고, 위원회 중복 설치·영상정보 활용·부서 업무 같은 행정 내부 규율은 3단에 둔다
+const BAN_INTERNAL = /위원회|자문기관|영상정보|처리기기|정보주체|운영자|공무원|담당|부서|설치\s*목적|용도로|관제|예산|기금|인적사항|업무|사업계획/;
+const BAN_WHO = /^(?:\(주어 없음\)|누구나|시민|군민|구민|도민|주민)$|운전자|행위자|반입자|포획자/;
+export const plainConcreteBan = (hits, sentence) => !(hits ?? []).some((h) => /누구든지/.test(h.who ?? '')) && (hits ?? []).some((h) => BAN_WHO.test(h.who ?? ''))
+  && ANYONE_ACT.test(sentence) && !ANYONE_ABSTRACT.test(sentence) && !BAN_INTERNAL.test(sentence);
 const MONEY_SANCTION = /과태료|과징금|이행강제금|가산금/;
 
 export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeLaws = [], delegating = () => null, delegLines = null, lawFines = null, lawArts = null, sanctions = [], ordName = '', sources = null, finInside = [], ctx = null } = {}) {
@@ -953,6 +962,7 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     // 전수 점검에서 고친 갈래(2026. 12. 1.)
     const sents = g.sentences.join(' ');
     const anyone = anyoneConcrete(g.hits, sents);
+    const plainBan = !anyone && plainConcreteBan(g.hits, sents);
     const adminHit = g.hits.some((h) => h.admin);
     const staffOnly = g.hits.length && g.hits.every((h) => h.staff);
     const moneySanction = hitS.some((s) => MONEY_SANCTION.test(s.text));
@@ -1131,6 +1141,9 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
       // 놓침 막기(2026. 12. 1.) — 불이익 조항이 없어도 누구에게나 구체적 행위를 막은 것은 주민 권리를 제한한다
       tier = 2;
       why = '누구든지 하지 못하게 막은 구체적 행위입니다 — 어겼을 때의 불이익 조항은 안 보이지만 주민의 권리를 제한하는 조항입니다.';
+    } else if (plainBan) {
+      tier = 2;
+      why = '구체적 행위를 하지 못하게 막은 조항입니다 — 어겼을 때의 불이익 조항은 안 보이지만 주민의 권리를 제한하는 조항일 수 있으니 근거 법률을 확인하세요.';
     } else if (/비밀|누설|목적\s*외/.test(g.sentences.join(' '))) {
       tier = 3;
       why = '비밀 유지나 목적 외 사용 금지처럼 여러 조례에 흔히 있는 조항입니다 — 어겼을 때의 불이익을 정한 조항은 이 조례에 안 보입니다.';

@@ -19,7 +19,7 @@ test('근거 표: 모든 줄에 법령·조문·확인한 원문·핵심어가 �
   for (const e of t.entries) {
     assert.ok(e.id && e.law && e.at && e.quote && e.keys?.length, e.id);
     assert.match(e.at, /^제\d+조/, e.id);
-    assert.ok(['direct', 'deleg', 'fine'].includes(e.kind), e.id);
+    assert.ok(['direct', 'deleg', 'fine', 'charge'].includes(e.kind), e.id);
   }
   for (const r of t.rules) {
     assert.ok(r.basis?.length, r.id);
@@ -134,4 +134,19 @@ test('일반 규칙 fee-evasion: 부정한 방법으로 사용료를 내지 아�
   // 6배는 범위 밖 — 1단
   const o6 = ord([art(69, '과태료', '② 시장은 거짓 그 밖의 부정한 방법으로 제33조에 따른 사용료를 내지 아니한 자에게는 내야 할 사용료의 6배에 해당하는 과태료를 부과한다.')], '가나특별시 국가유산 보존 및 활용에 관한 조례');
   assert.equal(at(collect(o6), '제69조제2항').tier, 1);
+});
+
+test('부담금 줄(charge): 법이 정한 부담금 부과·납부는 금전 문장이어도 낮추고, 가산금·하수도/상수도 혼동은 막는다(2026. 12. 8.)', () => {
+  const pay = { title: '유지관리비의 부과 및 납부', sentences: ['사업자는 제1항에 따른 부담금을 매월 25일까지 납부하여야 한다'] };
+  const opt = { ordName: '가나시 농공단지 공공폐수처리시설 운영 및 비용부담 조례', allText: '「물환경보전법」 제48조의3', money: true };
+  assert.equal(manualBasis(pay, opt)?.id, 'water-48-2-charge');
+  assert.ok(['water-48-1', 'water-48-2-charge'].includes(manualBasis(pay, { ...opt, money: false })?.id), '의무 문장으로 잡혀도 맞춘다(먼저 있는 운영비 줄이 맞아도 된다)');
+  const late = { title: '가산금', sentences: ['부담금을 납부기한까지 납부하지 아니한 때에는 가산금을 부과하여야 한다'] };
+  assert.equal(manualBasis(late, opt), null, '가산금은 법이 따로 정해야 한다');
+  const sewer = { title: '건축물 등에 대한 원인자부담금', sentences: ['하수발생량을 초과하는 경우에는 원인자부담금을 부과할 수 있다'] };
+  assert.equal(manualBasis(sewer, { ordName: '가나시 하수도 사용 조례', allText: '「하수도법」 「수도법」', money: true })?.id, 'sewer-61-charge');
+  const water = { title: '부담금 부과대상 및 범위', sentences: ['용도를 변경하였을 경우에는 원인자부담금을 부과한다'] };
+  assert.equal(manualBasis(water, { ordName: '가나시 상수도원인자부담금 산정ㆍ징수 등에 관한 조례', allText: '「수도법」 제71조', money: true })?.id, 'waterworks-71-1-charge');
+  const hide = { title: '원인자 등의 의무', sentences: ['수도시설을 손괴한 자는 시장에게 신고하여야 하며, 이를 은폐하여서는 아니 된다'] };
+  assert.equal(manualBasis(hide, { ordName: '가나시 상수도 원인자부담금 징수 조례', allText: '「수도법」', money: false }), null, '손괴 신고·은폐 금지는 법에 없다');
 });

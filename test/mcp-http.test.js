@@ -1,5 +1,7 @@
 // 원격 MCP(src/mcp/http.js) — 임의 포트로 띄워 HTTP로 주고받는다. 실제 AI·인터넷(법제처) 호출은 하지 않는다(저장본만)
 process.env.LAW_OFFLINE = '1';
+// 한글 파일 폴더는 시험마다 따로 — 다른 MCP 시험과 out/mcp를 함께 쓰면 한꺼번에 돌릴 때 부딪친다
+process.env.MCP_OUT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-http-'));
 process.env.ELIS = '0';
 // 이 PC의 별표 저장본(D:)을 보지 않게 — 별표 판정은 test/mcp-enact-annex.test.js가 시험용 저장본으로 본다
 process.env.BYEOLPYO_DIR = '__없는_별표_폴더__';
@@ -257,3 +259,4 @@ test('원격에서는 author.json·.env·AI 저장 답을 열지 않고 서버 A
     assert.throws(() => llmFrom({ provider: 'anthropic', apiKey: 'x' }), /원격 MCP/);
   });
 });
+after(() => fs.rmSync(process.env.MCP_OUT_DIR, { recursive: true, force: true }));

@@ -38,6 +38,8 @@ export const isSidoOrdinance = (name) => {
 const AMOUNT = /(\d[\d,]*)\s*(천만|백만|십만|만|천)?\s*원/g;
 const maxAmount = (t) => Math.max(0, ...[...String(t ?? '').matchAll(AMOUNT)].map((m) => +m[1].replace(/,/g, '') * ({ 천만: 1e7, 백만: 1e6, 십만: 1e5, 만: 1e4, 천: 1e3 }[m[2]] ?? 1)));
 
+// 부담금 줄로 낮추지 않는 금전 문장 — 과태료·가산금·연체금은 법이 따로 정해야 한다(수도법 제68조처럼 법이 정한 것은 다른 줄로)
+const CHARGE_NOT = /과태료|과징금|이행강제금|가산금|연체금/;
 /**
  * 이 조례 조항의 근거가 표에 있는가 — 애매하면 null
  * @param g { title, sentences } @param opt { ordName, allText(조례 전문), artText(그 조 전문), money(금전 제재 문장인가) }
@@ -47,7 +49,8 @@ export function manualBasis(g, { ordName = '', allText = '', artText = '', money
   if (!ruleLowers('basis-table', table)) return null;
   const item = nspc(`${g.title ?? ''} ${(g.sentences ?? []).join(' ')}`), all = nspc(allText), art = nspc(artText);
   for (const e of table.entries ?? []) {
-    if ((e.kind === 'fine') !== !!money) continue; // 과태료 줄은 과태료 문장에만, 의무 줄은 의무 문장에만
+    // 과태료 줄은 과태료 문장에만, 의무 줄은 의무 문장에만. 부담금 줄(charge)은 부담금을 부과·납부하게 한 문장이면 금전 문장이든 의무 문장이든 맞춘다
+    if (e.kind === 'charge') { if (CHARGE_NOT.test((g.sentences ?? []).join(' '))) continue; } else if ((e.kind === 'fine') !== !!money) continue;
     if (anyone && !e.anyone) continue; // ‘누구든지’ 구체적 금지는 법률이 ‘누구든지’ 금지를 직접 정한 줄(anyone: true)로만 낮춘다(놓침 금지)
     if (!(e.cite ?? [e.law]).some((n) => all.includes(nspc(n)))) continue; // 조례가 그 법령을 인용해야
     if (e.ordName && !new RegExp(e.ordName).test(ordName)) continue;
@@ -68,6 +71,7 @@ export function manualBasis(g, { ordName = '', allText = '', artText = '', money
 export function manualText(e) {
   const at = `「${e.law}」 ${e.at}`;
   const why = e.kind === 'fine' ? `법률이 조례에 정하게 한 과태료로 보입니다(근거: ${at}).`
+    : e.kind === 'charge' ? `법률이 부과·징수를 정한 부담금·사용료로 보입니다(근거: ${at}).`
     : e.kind === 'deleg' ? `법률이 조례에 맡긴 내용으로 보입니다(근거: ${at}).`
       : `법률이 직접 정한 의무·권한으로 보입니다(근거: ${at}).`;
   const ground = `${at}: “${e.quote}” — 사람이 법령 원문을 읽고 확인한 근거 표(config/rights-basis.json)에 있는 조문입니다. 조례가 법보다 대상·사유·의무를 더하지 않았는지만 보고, 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`;

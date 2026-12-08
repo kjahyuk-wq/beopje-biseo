@@ -327,8 +327,11 @@ export function citedLaws(ordinance) {
         if (sameLawStale(m.index)) continue;
         if (/^\s*「\s*시행(?:령|규칙)\s*」/.test(art.text.slice(end))) continue; // 같은 법 「시행령」 — 뒤 낫표에서 읽는다
         name = last + (m[2] ? compact(m[2]) : ''); via = '“같은 법”';
-        // 앞 이름이 법률이 아니면(「지방공무원 임용령」 … 같은 법 시행령) 무엇을 가리키는지 확실하지 않다
-        extra = { sameRef: { word: m[2] ? `같은 법 ${compact(m[2])}` : '같은 법', guessed: !STATUTE.test(last) } };
+        // 앞 이름이 법률이 아니면(「지방공무원 임용령」 … 같은 법 시행령) 무엇을 가리키는지 확실하지 않다.
+        // 바로 앞 인용이 시행령·시행규칙인데 “같은 법 제N조”라고 쓴 것도 그 시행령을 뜻했을 수 있다
+        // (대전 중구 아동복지심의위원회 운영 조례: 「아동복지법 시행령」에 따른 … 같은 법 제13조의2 — 시행령에 있는 조)
+        const afterSub = !m[2] && /시행(?:령|규칙)$/.test(lastFull ?? '');
+        extra = { sameRef: { word: m[2] ? `같은 법 ${compact(m[2])}` : '같은 법', guessed: !STATUTE.test(last) || afterSub } };
       }
       lastFull = name;
       priors.push(name);

@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 process.env.LAW_OFFLINE = '1';
+// 한글 파일 폴더는 시험마다 따로 — 다른 MCP 시험과 out/mcp를 함께 쓰면 한꺼번에 돌릴 때 부딪친다
+process.env.MCP_OUT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-enact-'));
 // 서버 AI를 부를 수 있는 설정을 일부러 넣어 둔다 — 도구가 AI 경로로 가면 아래 fetch 가짜에 걸린다
 process.env.ANTHROPIC_API_KEY = 'sk-ant-test-should-not-be-used';
 process.env.LLM_PROVIDER = 'openai';
@@ -250,3 +252,4 @@ test('실제 도구 경로: 저장된 검진 결과에 별표 요금을 더해 �
   // 저장된 서구 검진이 이미 별표 판정을 담고 있으면(전국 별표 재판정 뒤의 out/stats) 그것을 그대로 보이므로 이 확인은 건너뛴다
   if (!Array.isArray(batchResult('대전광역시 서구')?.annexFees)) assert.equal(seo.별표_판정, undefined, '별표 저장본이 없는 기관은 조용히 빠짐');
 });
+after(() => fs.rmSync(process.env.MCP_OUT_DIR, { recursive: true, force: true }));

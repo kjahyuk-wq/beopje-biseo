@@ -1,6 +1,8 @@
 // MCP 서버 2단계(조례안 점검 시작·조회, 개정문·대비표, 한글 파일) — 실제 AI·인터넷 호출 없이 저장본(snapshot/)만으로 본다
 // LAW_OFFLINE은 api.js를 불러오기 전에 정해야 한다 (node --test는 파일마다 따로 돈다)
 process.env.LAW_OFFLINE = '1';
+// 한글 파일 폴더는 시험마다 따로 — 다른 MCP 시험과 out/mcp를 함께 쓰면 한꺼번에 돌릴 때 부딪친다
+process.env.MCP_OUT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-stage2-'));
 process.env.BYEOLPYO_DIR = '__없는_별표_폴더__';
 // 서버 AI를 부를 수 있는 설정을 일부러 넣어 둔다 — 도구가 AI 경로로 가면 아래 fetch 가짜에 걸린다
 process.env.ANTHROPIC_API_KEY = 'sk-ant-test-should-not-be-used';
@@ -341,3 +343,4 @@ test('표준 입출력 서버: 2단계 도구 왕복', async () => {
   for (const f of made) assert.ok(fs.existsSync(f.경로));
   assert.equal(done.상태, '끝');
 });
+after(() => fs.rmSync(process.env.MCP_OUT_DIR, { recursive: true, force: true }));

@@ -97,3 +97,11 @@ test('보고서: 부칙으로 맞춘 새 법 인용은 참고 칸, 할 일 없�
   assert.match(item.prob, /부칙에서 이 조의 시행일을 새 법 시행일에 맞춰/);
   assert.match(item.more[0], /2027\. 1\. 1\./);
 });
+
+test('바로 앞이 「…시행령」인데 “같은 법 제N조” — 시행령을 뜻했을 수 있어 짐작(guessed, 확인할 곳) (대전 중구 아동복지심의위원회 운영 조례 제5조의2)', () => {
+  const sub = cite('「아동복지법 시행령」에 따른 소위원회를 둘 경우 같은 법 제13조의2에 따른다.', '제5조의2');
+  assert.deepEqual(sub.map((x) => [x.name, x.sameRef?.guessed ?? null]), [['아동복지법시행령', null], ['아동복지법', true]]);
+  // 앞이 법률이면 그대로 확실하다
+  const law = cite('「아동복지법」 제12조 및 같은 법 제15조에 따른다.', '제6조');
+  assert.deepEqual(law.map((x) => [x.name, x.sameRef?.guessed ?? null]), [['아동복지법', null], ['아동복지법', false]]);
+});
