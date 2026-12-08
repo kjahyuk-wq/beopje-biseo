@@ -909,6 +909,11 @@ function articleNo(raw) {
 }
 
 export async function getOrdinance(mst) {
+  // 훈령·예규(“elis:자치법규번호”)는 법제처가 아니라 자치법규정보시스템(ELIS)에서 — 화면의 ‘조례 고치기’에서 고른 훈령(2026. 12. 8.)
+  if (/^elis:\d+$/.test(String(mst))) {
+    const [{ getDirectiveByMst }, { getHome }] = await Promise.all([import('./elis.js'), import('../home.js')]);
+    return getDirectiveByMst(mst, getHome());
+  }
   const json = await callApi('/DRF/lawService.do', { target: 'ordin', type: 'JSON', MST: mst });
   const svc = json.LawService || {};
   const info = svc.자치법규기본정보 || {};

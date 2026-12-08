@@ -35,6 +35,7 @@ import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import { ROOT, loadEnv } from './config.js';
 import { llmFromEnv, llmFrom } from './llm/index.js';
+import { searchOrgDirectives } from './law/elis.js';
 import { dotDate, lawOc, snapshotInfo, lawFallback, trackFallback, searchOwnOrdinances, listSigungu, getOrdinance, getAnnex, REGIONS, trackDataRange, warmSnapshot } from './law/api.js';
 import { structureOrdinance } from './ordinance/structure.js';
 import { getHome, resolveHome } from './home.js';
@@ -152,6 +153,8 @@ function listOutputs(dir, id) {
 const validDate = (s) => validNoticeDate(s);
 const hwpxFile = (p, url) => ({ name: path.basename(p), url: url(p), kind: 'hwpx' });
 // 의회 소관이면 보고서와 같은 의회 절차 (procedure/index.js shownSteps)
+/** 훈령·예규 발령 절차(화면 ‘이후 절차’) — 입법예고·심의회 없음. 단계는 우리 판단, 보고서 ‘발령 절차 안내’와 같음 */
+const RULE_STEPS = [{ title: '기관 훈령·예규 관리 규정 확인(법무 부서 검토·협의)', need: 'must' }, { title: '개정규정안 결재 뒤 발령', need: 'must' }, { title: '자치법규정보시스템 등록·내부 공지', need: 'must' }];
 const stepsBrief = (pr, notice) => shownSteps(pr, notice?.council).map((s) => ({ title: s.title, need: s.need }));
 
 /* 기록 — 작업마다 out/jobs/<id>/job.json. 서버를 다시 켜도 목록이 남는다 (이 PC 안에만) */
@@ -204,7 +207,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const what = params.upstream ? `「${clip(params.upstream, 30)}」 개정 반영` : clip(params.intent || draft?.summary || '');
     job.title = `${st.name} 개정${what ? ` — ${what}` : ''}`;
     job.result = pkg
-      ? { report: url(pkg.files.html), files: [hwpxFile(pkg.files.hwpx, url), hwpxFile(pkg.files.notice, url)], warnings: pkg.warnings, summary: draft.summary, procedure: stepsBrief(pkg.procedure, pkg.notice), rejected: draft.rejected.map((r) => `${r.edit.type} ${r.edit.target}: ${r.message}`), related: pkg.xrefCount ?? 0 }
+      ? { report: url(pkg.files.html), files: [hwpxFile(pkg.files.hwpx, url), ...(pkg.noNotice ? [] : [hwpxFile(pkg.files.notice, url)])], warnings: pkg.warnings, summary: draft.summary, procedure: pkg.noNotice ? RULE_STEPS : stepsBrief(pkg.procedure, pkg.notice), rejected: draft.rejected.map((r) => `${r.edit.type} ${r.edit.target}: ${r.message}`), related: pkg.xrefCount ?? 0 }
       : { summary: draft.summary, noChange: true, rejected: draft.rejected.map((r) => `${r.edit.type} ${r.edit.target}: ${r.message}`) };
   } else if (job.type === 'enact' && params.selfcheckAll) {
     // 필수 위임조례 자가진단을 우리 기관 지금 자치법규 전체에 — 후보 목록 (enact/selfcheck-all.js)
@@ -638,9 +641,12 @@ async function handle(req, res) {
       if (q.length < 2) return send(res, 200, []);
       const home = getHome();
       // 우리 기관 것 먼저 — 시·도는 본청 것이 시·군 조례에 밀려 빠지지 않게
-      return send(res, 200, await searchOwnOrdinances(q, home, { limit: 30 }));
+      // 훈령·예규(ELIS)도 뒤에 붙인다 — ‘조례 고치기’에서 학칙 같은 훈령도 고를 수 있게(2026. 12. 8.). ELIS를 못 읽어도 조례 검색은 그대로
+      const [ords, dirs] = await Promise.all([searchOwnOrdinances(q, home, { limit: 30 }), searchOrgDirectives(q, home).catch(() => [])]);
+      return send(res, 200, [...ords, ...dirs]);
     }
-    const am = p.match(/^\/api\/ordinance\/(\d+)\/annex\/(\d+)$/);
+    // mst: 법제처 자치법규일련번호, 훈령·예규는 “elis:자치법규번호”(getOrdinance가 ELIS에서 읽음)
+    const am = p.match(/^\/api\/ordinance\/((?:elis:)?\d+)\/annex\/(\d+)$/);
     if (req.method === 'GET' && am) {
       // 별표·별지 한 건 — 한글 첨부를 받아 문단·표로
       const a = (await getOrdinance(am[1])).annexes[+am[2]];
@@ -649,9 +655,9 @@ async function handle(req, res) {
       return send(res, 200, { title: a.title, blocks: await getAnnex(a.download), download: a.download });
     }
     // 상위법 확인 — 이 조례가 인용한 법령이 조례 시행일 뒤에 바뀌었는지 (법제처 신구법 비교)
-    const um = p.match(/^\/api\/ordinance\/(\d+)\/upstream$/);
+    const um = p.match(/^\/api\/ordinance\/((?:elis:)?\d+)\/upstream$/);
     if (req.method === 'GET' && um) return send(res, 200, await upstreamCheck(um[1]));
-    const om = p.match(/^\/api\/ordinance\/(\d+)$/);
+    const om = p.match(/^\/api\/ordinance\/((?:elis:)?\d+)$/);
     if (req.method === 'GET' && om) {
       // 조례 본문 보기 — 조·항·호·목으로 나눈 조문
       const ord = await getOrdinance(om[1]);

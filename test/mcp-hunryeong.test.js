@@ -196,3 +196,22 @@ test('훈령 한글 파일: 번호 줄 “대전광역시 훈령 제 호”, 앞
   assert.match(secs[1], /대전광역시 훈령 제/);
   assert.match(secs[0] + secs[1], /일부개정규정안/);
 });
+
+// 화면 ‘조례 고치기’에서 훈령(ELIS) 고르기(2026. 12. 8.)
+test('ELIS 본문 띄어쓰기 정리: 낫표 안쪽, 조·항 번호 뒤 조사 앞 빈칸만', async () => {
+  const { tidyElis } = await import('../src/law/elis.js');
+  assert.equal(tidyElis('「 지방공무원 복무규정」 제7조의7제8항 에 따른 자녀돌봄휴가'), '「지방공무원 복무규정」 제7조의7제8항에 따른 자녀돌봄휴가');
+  assert.equal(tidyElis('제1호 및 제4호에 해당하는'), '제1호 및 제4호에 해당하는');
+  assert.equal(tidyElis('제3조. 이 경우'), '제3조. 이 경우');
+});
+
+test('훈령 보고서: 입법예고문·조례 절차 대신 발령 절차 안내', async () => {
+  const { renderAmendReport } = await import('../src/report/amend-html.js');
+  const r = await call('make_amendment_text', { ...base, kind: '훈령', edits: [EDIT9] });
+  assert.ok(!r.isError, r.text);
+  const { composeAmendPackage } = await import('../src/amend-cli.js');
+  assert.equal(typeof composeAmendPackage, 'function');
+  const html = renderAmendReport({ st: { name: NAME }, draft: { edits: [], rejected: [], addenda: ['이 훈령은 발령한 날부터 시행한다.'] }, amendLines: ['x'], compareRows: [], check: { summary: { errors: 0, warnings: 0 }, issues: [] }, title: `${NAME} 일부개정규정안`, files: {}, procedure: { steps: [] }, notice: { title: '입법예고' }, noNotice: true });
+  assert.match(html, /발령 절차 안내/);
+  assert.doesNotMatch(html, /입법예고문 초안/);
+});

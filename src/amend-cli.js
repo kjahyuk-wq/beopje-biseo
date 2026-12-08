@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadEnv } from './config.js';
 import { getOrdinance, searchOrdinanceByTitle, dotDate, getLaw, findLaw, lawKey } from './law/api.js';
+import { searchOrgDirectives } from './law/elis.js';
 import { structureOrdinance } from './ordinance/structure.js';
 import { applyEdits, isUnder, findAll } from './ordinance/edits.js';
 import { buildAmendment, buildCompareRows, selfCheck, addendaForKind, numberAddenda, nameLine, nameRow } from './ordinance/render.js';
@@ -40,9 +41,15 @@ import { findRelatedFixes, findCitedBy, xrefCount, xrefLine, isRenameEdit, renam
 const safe = safeFileName;
 
 export async function resolveOrdinance(q) {
-  if (/^\d+$/.test(q)) return getOrdinance(q);
+  if (/^(?:elis:)?\d+$/.test(q)) return getOrdinance(q);
   const home = getHome();
   const found = await searchOrdinanceByTitle(q, homeScope(home));
+  // 조례·규칙에 없으면 우리 기관 훈령·예규(ELIS)에서 — 제명이 같거나 하나만 걸릴 때
+  if (!found.some((f) => nospace(f.name).includes(nospace(q)))) {
+    const dirs = await searchOrgDirectives(q, home).catch(() => []);
+    const d = dirs.find((x) => nospace(x.name) === nospace(q)) ?? (dirs.length === 1 ? dirs[0] : null);
+    if (d) return getOrdinance(d.mst);
+  }
   const norm = nospace;
   // 제명이 정확히 같은 것 → 없으면 제명에 들어 있는 것. 들어 있는 것이 여럿이면 우리 기관 것 하나일 때만 고르고, 아니면 목록을 보여 준다
   //  (시·도에서 “청년 기본 조례”로 찾으면 소속 시·군의 같은 이름 조례까지 걸린다)
@@ -527,7 +534,8 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
   if (pkg.relatedFixes || pkg.citedBy) log(xrefLine(pkg.relatedFixes, pkg.citedBy) + (pkg.xrefCount ? ' — 보고서의 “함께 고칠 곳”' : ''));
   for (const x of pkg.citeCheck ?? []) log(`${x.level === 'error' ? '✗' : x.level === 'warn' ? '⚠' : '·'} 새 문구의 인용 확인: ${x.article ? x.article + ' ' : ''}${x.title}`);
   const f = pkg.procedure.flags;
-  log(`절차 안내 ${pkg.notice.council ? '의회 소관 — ' : ''}${shownSteps(pkg.procedure, pkg.notice.council).length}단계${f.cost ? ' · 비용추계 확인' : ''}${f.regulation ? ' · 규제 심사 확인' : ''} · 입법예고문 초안 작성`);
+  if (pkg.noNotice) log(`절차 안내: ${pkg.kind}은(는) 입법예고·조례규칙심의회·공포가 없습니다 — 발령 절차만 보고서에 적었습니다`);
+  else log(`절차 안내 ${pkg.notice.council ? '의회 소관 — ' : ''}${shownSteps(pkg.procedure, pkg.notice.council).length}단계${f.cost ? ' · 비용추계 확인' : ''}${f.regulation ? ' · 규제 심사 확인' : ''} · 입법예고문 초안 작성`);
   return { st, draft, pkg };
 }
 

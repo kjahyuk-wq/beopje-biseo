@@ -58,7 +58,13 @@ ${names.length ? `<p class="sub">이 밖에 이 ${kind}를 인용하지만 바�
 ${citedBy?.note ? `<p class="sub">${h(citedBy.note)}</p>` : ''}</details>`;
 }
 
-export function renderAmendReport({ warnings = [], citeCheck = [], relatedFixes = [], citedBy = null, st, draft, amendLines, compareRows, check, title, files, procedure, notice, annexCheck, annexPages = [] }) {
+/**
+ * 훈령·예규 절차 — 입법예고·조례규칙심의회·공포 대상이 아니다(조례·규칙만 지방자치법 제32조·「행정절차법」 제41조). 기관 안의 발령 절차만 안내한다
+ * 단계는 법제처 자료가 아닌 우리 판단(2026. 12. 8.) — 기관 훈령 관리 규정을 먼저 보게 한다
+ */
+const RULE_PROCEDURE = `<h2>발령 절차 안내 <span class="sub">훈령·예규</span></h2><section class="card"><p>훈령·예규는 조례·규칙과 달리 입법예고, 조례규칙심의회, 공포를 거치지 않습니다. 그래서 입법예고문은 만들지 않았습니다.</p><ol><li>기관의 훈령·예규 관리 규정(법무 부서 사전 검토, 협의 대상)을 먼저 확인합니다.</li><li>개정규정안(앞장·개정문·신·구조문대비표·관계법령)으로 결재를 받아 발령합니다.</li><li>발령 뒤 자치법규정보시스템 등록과 내부 공지를 합니다.</li></ol><p class="sub">이 단계는 일반적인 흐름을 정리한 우리 판단입니다. 규제 신설·강화가 있으면 규제심사를 따로 확인하세요.</p></section>`;
+
+export function renderAmendReport({ warnings = [], citeCheck = [], relatedFixes = [], citedBy = null, st, draft, amendLines, compareRows, check, title, files, procedure, notice, annexCheck, annexPages = [], noNotice = false }) {
   const s = check.summary;
   const edits = draft.edits.map((e, i) => `<li><span class="badge">${h(TYPE[e.type] ?? e.type)}</span> <b>${h(e.key)}</b>
       ${e.type === 'replace' || e.type === 'annex_replace' ? `<div>“${h(e.find)}” → “${h(e.replace)}”</div>` : ''}${e.type === 'title' ? `<div>(${h(e.oldTitle)}) → (${h(e.replace)})</div>` : ''}${e.type === 'name' ? `<div>「${h(e.oldName)}」 → 「${h(e.newName)}」</div>` : ''}${e.text ? `<div class="quote">${h(e.text)}</div>` : ''}${e.why ? `<div class="sub">${h(e.why)}</div>` : ''}</li>`).join('');
@@ -98,8 +104,8 @@ ${annexCheck ? `<div class="verdict${annexCheck.summary.errors ? ' bad' : ''}">�
 <h2>개정문</h2><section class="card doc">${amend}<p style="margin-top:14px;text-align:center">부 칙</p>${draft.addenda.map((l) => `<p>${h(l)}</p>`).join('')}${annexPages.map((a) => `<p style="margin-top:18px">[${h(a.label)}] &lt;개정&gt;</p><p style="text-align:center;font-weight:600">${h(a.title)}</p><div class="scroll"><table class="annex">${a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${h(c)}</td>` : `<th>${h(c)}</th>`)).join('')}</tr>`).join('')}</table></div>`).join('')}</section>
 <h2>신·구조문대비표 <span class="sub">노란 글자가 바뀐 부분, ⋯ 는 현행과 같은 부분</span></h2>
 <div class="scroll"><table><thead><tr><th>현 행</th><th>개 정 안</th></tr></thead><tbody>${rows}</tbody></table></div>
-${procedure ? `<h2>제·개정 절차 안내</h2>${procedureSection(procedure, { council: notice?.council, submitCheck: notice?.submitCheck })}` : ''}
-${notice ? `<h2>입법예고문 초안</h2>${noticeSection(notice, files.notice)}` : ''}
+${noNotice ? RULE_PROCEDURE : procedure ? `<h2>제·개정 절차 안내</h2>${procedureSection(procedure, { council: notice?.council, submitCheck: notice?.submitCheck })}` : ''}
+${notice && !noNotice ? `<h2>입법예고문 초안</h2>${noticeSection(notice, files.notice)}` : ''}
 ${files.hwpx ? (() => { const name = String(files.hwpx).split(/[\\/]/).pop(); return `<p class="sub" style="margin-top:20px">한글 파일: <a href="${h(encodeURIComponent(name))}">${h(name)}</a> <span>(이 보고서와 같은 폴더)</span></p>`; })() : ''}
 </main>${PRINT_OPEN}</body></html>`;
 }

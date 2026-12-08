@@ -606,8 +606,8 @@ ordQ.addEventListener('input', () => {
     suggestions = Array.isArray(got) ? got : [];
     ordList.innerHTML = got?.error ? `<li class="err" role="option" aria-disabled="true">조례를 검색하지 못했습니다 — ${esc(got.error)}</li>`
       : suggestions.length
-        ? suggestions.map((s, i) => `<li data-i="${i}" id="ordOpt${i}" role="option" aria-selected="false">${esc(s.name)}<span class="org">${esc(orgShort(s.org))} · 시행 ${esc(upDot(s.effective))}</span></li>`).join('')
-        : `<li class="muted" role="option" aria-disabled="true">${esc(status.home.org)} 조례·규칙에서 찾지 못했습니다</li>`;
+        ? suggestions.map((s, i) => `<li data-i="${i}" id="ordOpt${i}" role="option" aria-selected="false">${esc(s.name)}<span class="org">${esc(orgShort(s.org))}${s.directive ? ` · ${esc(s.kind)}` : ''} · ${s.directive ? '개정' : '시행'} ${esc(upDot(s.effective))}</span></li>`).join('')
+        : `<li class="muted" role="option" aria-disabled="true">${esc(status.home.org)} 조례·규칙·훈령에서 찾지 못했습니다</li>`;
     ordActive = -1;
     ordOpen(true);
   }, 300);

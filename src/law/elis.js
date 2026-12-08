@@ -214,13 +214,45 @@ export async function listOrgDirectives(home) {
   return [...out.values()];
 }
 
+/**
+ * ELIS 본문은 법령 이름·조 번호를 고리로 감싸며 띄어쓰기를 덧붙인다 — “「 지방공무원 복무규정」 제7조의6 에 따른”.
+ * 개정문·대비표에 그대로 실리지 않게 낫표 안쪽 빈칸과 조·항·호 번호 뒤 조사 앞 빈칸만 뺀다(“및” 같은 낱말 앞 빈칸은 둔다)
+ */
+export const tidyElis = (t) => String(t ?? '')
+  .replace(/「\s+/g, '「').replace(/\s+」/g, '」')
+  .replace(/((?:제\d+(?:조|항|호|목)(?:의\d+)?)+)\s+(?=(?:에서|에는|에도|에|의|를|을|과|와|으로|로|부터|까지|은|는)(?=[\s,.)」]|$))/g, '$1');
+
 /** 훈령·예규 본문 — getOrdinance와 같은 모양 (mst는 “elis:자치법규번호”) */
 export async function getDirective(item) {
   const form = { alrNo: item.alrNo, histNo: item.histNo, menuNm: 'allAlr', curPage: '1', listCnt: '10' };
   const body = await cached(`body|${item.alrNo}|${item.histNo}`, () => request('GET', '/allalr/selectAlrBdtOne', form), parseBody);
   return {
     mst: 'elis:' + item.alrNo, name: body.name || item.name, kind: item.kind, org: item.org, department: item.department ?? '',
-    effective: item.revisedAt ?? '', articles: body.articles, hidden: !!body.hidden, chapters: [], annexes: [], addenda: [], source: 'ELIS',
+    effective: item.revisedAt ?? '', articles: body.articles.map((a) => ({ ...a, text: tidyElis(a.text) })), hidden: !!body.hidden, chapters: [], annexes: [], addenda: [], source: 'ELIS',
     link: `${HOST}/allalr/selectAlrBdtOne?alrNo=${item.alrNo}&histNo=${item.histNo}&menuNm=allAlr`,
   };
+}
+
+/**
+ * 우리 기관 훈령·예규를 제명으로 찾기 — 조례 검색 결과와 같은 모양(mst는 “elis:자치법규번호”), 정확히 같은 제명 먼저
+ * 화면의 ‘조례 고치기’에서 훈령도 고를 수 있게(2026. 12. 8.)
+ */
+export async function searchOrgDirectives(query, home, { limit = 10 } = {}) {
+  if (!elisEnabled()) return [];
+  const list = (await listOrgDirectives(home)) ?? [];
+  const key = String(query ?? '').replace(/\s+/g, '');
+  if (!key) return [];
+  const flat = (s) => s.replace(/\s+/g, '');
+  return list.filter((x) => flat(x.name).includes(key))
+    .sort((a, b) => (flat(b.name) === key) - (flat(a.name) === key))
+    .slice(0, limit)
+    .map((x) => ({ mst: 'elis:' + x.alrNo, name: x.name, org: x.org, kind: x.kind, effective: x.revisedAt ?? '', department: x.department ?? '', directive: true }));
+}
+
+/** “elis:자치법규번호” → 본문(getDirective) — 차수(histNo)는 우리 기관 목록에서 찾는다 */
+export async function getDirectiveByMst(mst, home) {
+  const alrNo = String(mst).replace(/^elis:/, '');
+  const item = ((await listOrgDirectives(home)) ?? []).find((x) => x.alrNo === alrNo);
+  if (!item) throw new Error(`${home.org} 훈령·예규에서 ${alrNo}번을 찾지 못했습니다.`);
+  return getDirective(item);
 }
