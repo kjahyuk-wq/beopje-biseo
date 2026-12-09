@@ -330,3 +330,8 @@ test('대전광역시 중구 서식(2026. 12. 9.) — 중구 실제 예고문 18
   writeNoticeHwpx(out, n);
   assert.ok(fs.statSync(out).size > 1000);
 });
+
+test('법령이 아닌 기관 내부 규정은 참고(지침 목록) — 중구 강의 준비(2026. 12. 9.)', async () => {
+  const { unregisteredGuide } = await import('../src/checkup/index.js');
+  for (const n of ['대한적십자사봉사회시행규칙', '민방위교육 추진지침', '여신관리규정']) assert.equal(unregisteredGuide(n, '')?.why, 'known', n);
+});

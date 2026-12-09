@@ -2310,6 +2310,9 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
 
   // 폐지·통합·분법으로 없어진 법령은 대체 법령을 붙인다 (config/successors.json — 법령ID가 끊겨 연혁으로 못 잇는 것)
   for (const x of issues.filter((i) => i.type === 'notFound' || i.type === 'adminNotFound')) {
+    // 목록(unregistered-guides.json)에 올린 기관 내부 규정은 이름이 「…규칙」이어도 참고로 — 대한적십자사봉사회시행규칙처럼 법령이 아닌 것(중구 강의 준비 2026. 12. 9.)
+    const listed = !x.successor && loadGuides().get(succKey(x.law));
+    if (listed) { delete x.similar; Object.assign(x, { type: 'guide', ...ISSUE.guide, guide: { why: 'known', by: listed.by ?? null, note: listed.note ?? null } }); continue; }
     const s = successorFor(x.law);
     if (s) x.successor = s;
   }
