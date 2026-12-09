@@ -87,7 +87,7 @@ export const noticeFiles = (html) => [...String(html).matchAll(/fnFileDown\('([^
 /** 한글 파일 → 글(문단과 표 칸) */
 function hwpText(buf) {
   const { blocks } = extractBlocks(buf);
-  return blocks.map((b) => (b.type === 'table' ? (b.rows ?? []).map((r) => r.map((c) => (typeof c === 'string' ? c : c?.text ?? '')).join(' ')).join('\n') : b.text ?? '')).join('\n');
+  return blocks.map((b) => (b.type === 'table' ? (b.rows ?? []).map((r) => r.map((c) => (Array.isArray(c) ? c.join('\n') : typeof c === 'string' ? c : c?.text ?? '')).join(' ')).join('\n') : b.text ?? '')).join('\n');
 }
 
 /** 원문 주소 */

@@ -47,7 +47,8 @@ test('받아 오기(흉내) → 거르기·마감 추정·구독 주소·달력'
     return form.pbancSn === '839' ? '<div>부서</div><div>운영지원과</div><p>2026. 12. 28.까지 의견 제출</p>' : '<p>다음과 같이 공고합니다.</p>';
   };
   // 붙임 한글 파일(흉내) — 본청 예고는 본문에 마감일이 없고 붙임에만 있다
-  const section = '<hs:sec><hp:p><hp:run><hp:t>의견이 있는 분은 2026년 12월 26일까지 의견서를 제출하여 주시기 바랍니다.</hp:t></hp:run></hp:p></hs:sec>';
+  // 입법예고문 서식은 대개 표 한 칸 안에 글이 다 들어 있다
+  const section = '<hs:sec><hp:p><hp:run><hp:tbl><hp:tr><hp:tc><hp:subList><hp:p><hp:run><hp:t>의견이 있는 분은 2026년 12월 26일까지 의견서를 제출하여 주시기 바랍니다.</hp:t></hp:run></hp:p></hp:subList></hp:tc></hp:tr></hp:tbl></hp:run></hp:p></hs:sec>';
   const download = async (name, real) => { asked.push(real); return zipBuffer([{ name: 'mimetype', data: Buffer.from('application/hwp+zip') }, { name: 'Contents/section0.xml', data: Buffer.from(section) }]); };
   const r = await refreshNotices({ request, download, file, now: new Date('2026-12-09T10:00:00+09:00') });
   assert.equal(r.count, 3);
