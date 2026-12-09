@@ -159,7 +159,7 @@ const stepsBrief = (pr, notice) => shownSteps(pr, notice?.council).map((s) => ({
 
 /* 기록 — 작업마다 out/jobs/<id>/job.json. 서버를 다시 켜도 목록이 남는다 (이 PC 안에만) */
 // ai: 이 작업이 AI를 무엇으로 썼나 — 'mine'(내 키) · 'server'(서버 키) · 'saved'(저장된 AI 답) · null(AI 안 씀). 키 글자는 어디에도 적지 않는다
-const META = ['id', 'type', 'title', 'org', 'status', 'log', 'result', 'error', 'started', 'finished', 'ai'];
+const META = ['id', 'type', 'title', 'org', 'owner', 'status', 'log', 'result', 'error', 'started', 'finished', 'ai'];
 function saveJob(job) {
   try { fs.writeFileSync(path.join(job.dir, 'job.json'), JSON.stringify(Object.fromEntries(META.map((k) => [k, job[k]])))); } catch { /* 기록 실패는 작업에 영향 없음 */ }
 }
@@ -292,8 +292,18 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
   }
 }
 
-/** 우리 기관 작업만 (기관이 적히지 않은 예전 작업은 모두에게) — 작업 번호를 알아도 다른 기관 작업은 열거나 지울 수 없다 */
-const visibleJob = (id) => { const j = jobs.get(id); return j && (!j.org || j.org === getHome().org) ? j : null; };
+/**
+ * 이 브라우저의 표(x-owner) — 화면이 처음 열릴 때 만들어 이 브라우저에만 두는 무작위 글자. 로그인 대신 “누가 만든 작업인가”를 가린다
+ * (같은 기관을 고른 다른 사람이 내가 올린 조례안·개정안을 보거나 지우지 못하게, 2026. 12. 9.). 형식이 틀리면 없는 것으로
+ */
+const ownerOf = (req) => { const v = String(req.headers['x-owner'] ?? ''); return /^[a-f0-9]{32}$/.test(v) ? v : null; };
+/**
+ * 내가 볼 수 있는 작업인가 — 우리 기관 작업이면서, 내가 만든 것(표가 같음). 건강검진은 공개 자료라 기관 안에서 함께 본다.
+ * 표가 적히지 않은 예전 작업은 기관 안에서 모두에게, 기관이 적히지 않은 더 예전 작업은 모두에게
+ */
+const canSee = (j, owner) => (!j.org || j.org === getHome().org) && (!j.owner || j.type === 'checkup' || j.owner === owner);
+/** 작업 번호로 찾기 — 작업 번호를 알아도 다른 기관·다른 사람 작업은 열거나 지울 수 없다 */
+const visibleJob = (id, owner = null) => { const j = jobs.get(id); return j && canSee(j, owner) ? j : null; };
 
 /**
  * 바뀐 것 알림(알림판·건강검진 화면) — 우리 기관의 가장 최근 검진을 7일 전 무렵 검진과 견준 것(최근 7일 누적) (src/checkup/history.js)
@@ -346,7 +356,7 @@ function planAi(type, p, example) {
   try { const l = llmFromEnv(); return { ai: !l ? null : l.name === 'replay' ? 'saved' : 'server', noLlm: false }; } catch { return { ai: null, noLlm: false }; }
 }
 
-async function createJob(body) {
+async function createJob(body, owner = null) {
   const type = body.type;
   if (!['review', 'amend', 'enact', 'delegation', 'checkup', 'fix'].includes(type)) throw new Error('알 수 없는 작업');
   const p = body.params ?? {};
@@ -361,7 +371,7 @@ async function createJob(body) {
   if (type === 'checkup' && [...jobs.values()].some((j) => j.type === 'checkup' && j.status === 'running' && j.org === getHome().org)) throw new Error('조례 건강검진이 이미 진행 중입니다.');
   if (type === 'fix') {
     // 작업을 만들기 전에 확인 — 틀린 요청이 실패한 작업 기록·폴더를 남기지 않게
-    const src = /^[a-f0-9]+$/.test(String(p.from ?? '')) ? visibleJob(String(p.from)) : null;
+    const src = /^[a-f0-9]+$/.test(String(p.from ?? '')) ? visibleJob(String(p.from), owner) : null;
     if (!src || src.type !== 'checkup' || src.status !== 'done' || !fs.existsSync(path.join(src.dir, 'output', 'checkup.json'))) throw new Error('건강검진 결과를 찾지 못했습니다. 검진을 먼저 하세요.');
   }
   if (type === 'review' && !body.files?.length) throw new Error('의안원문 한글 파일을 올려 주세요');
@@ -407,7 +417,7 @@ async function createJob(body) {
     : type === 'fix' ? '조례 정비안'
       : type === 'amend' ? `${String(p.ordinanceName ?? '').trim() || p.ordinance} 개정` : p.selfcheckAll ? `${getHome().org} 위임조례 자가진단(조례 전체)` : p.inspect ? `초안 검사 ${folders[0] ?? ''}`.trim() : `${p.name} 제정`;
   // 작업마다 기관을 적어 둔다 — 기록은 자기 기관 것만 보이고, 사용 현황도 기관별로 센다
-  const job = { id, type, title, org: getHome().org, dir, status: 'running', log: [], result: null, error: null, started: Date.now(), fingerprint, ai: plan.ai };
+  const job = { id, type, title, org: getHome().org, owner, dir, status: 'running', log: [], result: null, error: null, started: Date.now(), fingerprint, ai: plan.ai };
   jobs.set(id, job);
   saveJob(job);
   // 응답을 먼저 보내고 일을 시작한다 — 저장본으로 도는 검진은 첫 조회부터 CPU만 쓰는 구간이 길어, 바로 시작하면 “작업 시작” 응답이 그만큼 늦는다
@@ -683,14 +693,14 @@ async function handle(req, res) {
     }
     if (req.method === 'GET' && p === '/api/jobs') {
       // 여러 기관이 함께 쓰는 서버: 우리 기관 작업만 (기관이 적히지 않은 예전 작업은 모두에게)
-      const mineOrg = getHome().org;
-      const list = [...jobs.values()].filter((j) => !j.org || j.org === mineOrg).sort((a, b) => b.started - a.started)
+      const owner = ownerOf(req);
+      const list = [...jobs.values()].filter((j) => canSee(j, owner)).sort((a, b) => b.started - a.started)
         .map((j) => ({ id: j.id, type: j.type, title: j.title, status: j.status, started: j.started, files: j.result?.files?.length ?? 0, ai: j.ai ?? null }));
       return send(res, 200, list);
     }
     const dm = p.match(/^\/api\/jobs\/([a-f0-9]+)$/);
     if (req.method === 'DELETE' && dm) {
-      const j = visibleJob(dm[1]);
+      const j = visibleJob(dm[1], ownerOf(req));
       if (!j) return send(res, 404, { error: '없는 작업' });
       if (j.status === 'running') return send(res, 409, { error: '진행 중인 작업은 지울 수 없습니다' });
       fs.rmSync(j.dir, { recursive: true, force: true });
@@ -701,7 +711,7 @@ async function handle(req, res) {
     if (req.method === 'POST' && (p === '/api/jobs' || p === '/api/ai/test')) {
       const mine = readPersonalAi(req.headers);
       if (mine.error) return send(res, 400, { error: mine.error });
-      if (p === '/api/jobs') { const body = await readBody(req); return send(res, 200, await runWithAi(mine.value, () => createJob(body))); }
+      if (p === '/api/jobs') { const body = await readBody(req); return send(res, 200, await runWithAi(mine.value, () => createJob(body, ownerOf(req)))); }
       await readBody(req, 4 * 1024);
       if (!mine.value) return send(res, 400, { error: '키를 먼저 넣어 주세요.' });
       if (process.env.LLM_REPLAY) return send(res, 200, { ok: false, error: '이 서버는 저장된 AI 답만 쓰는 상태(LLM_REPLAY)라 내 키를 쓰지 않습니다.' });
@@ -710,7 +720,7 @@ async function handle(req, res) {
     }
     const jm = p.match(/^\/api\/jobs\/([a-f0-9]+)$/);
     if (req.method === 'GET' && jm) {
-      const j = visibleJob(jm[1]);
+      const j = visibleJob(jm[1], ownerOf(req));
       if (!j) return send(res, 404, { error: '없는 작업' });
       return send(res, 200, { id: j.id, type: j.type, title: j.title, status: j.status, log: j.log, result: j.result, error: j.error, ai: j.ai ?? null, progress: j.status === 'running' ? j.progress ?? null : null, started: j.started, elapsed: (j.finished ?? Date.now()) - j.started });
     }
@@ -726,7 +736,7 @@ async function handle(req, res) {
       // 화면(검진 결과 숫자 칸)이 그 작업의 숫자에서 뺄 곳 수를 묻는다
       if (req.method === 'GET' && p === '/api/opinions/summary') {
         const id = u.searchParams.get('job') ?? '';
-        const j = /^[a-f0-9]+$/.test(id) ? visibleJob(id) : null;
+        const j = /^[a-f0-9]+$/.test(id) ? visibleJob(id, ownerOf(req)) : null;
         const r = j?.type === 'checkup' ? readResult(path.join(j.dir, 'output', 'checkup.json')) : latest;
         if (!r?.summary) return send(res, 200, { org, minus: {}, minus3: {}, done: 0, pending: 0 });
         const o = overlayFor(r.home.org, r, { items: itemsFor(r) });

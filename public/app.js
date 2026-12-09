@@ -32,10 +32,19 @@ const AI_KEY = 'regulation-agent.ai';
 const loadAi = () => { try { const a = JSON.parse(localStorage.getItem(AI_KEY) || 'null'); return a && typeof a.key === 'string' && a.key ? a : null; } catch { return null; } };
 let myAi = loadAi();
 const aiHeaders = (a) => ({ 'x-ai-key': a.key, 'x-ai-provider': a.provider === 'openai' ? 'openai' : 'anthropic', ...(a.model ? { 'x-ai-model': a.model } : {}), ...(a.provider === 'openai' && a.base ? { 'x-ai-base': a.base } : {}) });
+/* 이 브라우저의 표 — 로그인이 없어서, 내가 만든 작업만 목록에 보이게 서버가 이 표로 가린다(src/server.js ownerOf). 이름·기관과 상관없는 무작위 글자 */
+const OWNER_KEY = 'regulation-agent.owner';
+const owner = (() => {
+  try { const v = localStorage.getItem(OWNER_KEY); if (/^[a-f0-9]{32}$/.test(v ?? '')) return v; } catch { /* 아래에서 새로 */ }
+  const v = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  try { localStorage.setItem(OWNER_KEY, v); } catch { /* 저장 못 하는 브라우저는 이번 화면에서만 */ }
+  return v;
+})();
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (url, opts = {}) => {
   if (typeof url === 'string' && url.startsWith('/')) {
     const h = new Headers(opts.headers || {});
+    h.set('x-owner', owner);
     if (me.home) h.set('x-home', encodeURIComponent(me.home));
     if (me.author) h.set('x-author', encodeURIComponent(JSON.stringify(me.author)));
     if (aiMine() && wantsAiKey(url, opts)) for (const [k, v] of Object.entries(aiHeaders(myAi))) h.set(k, v);
