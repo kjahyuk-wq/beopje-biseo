@@ -23,7 +23,9 @@
   }
   async function load() {
     const p = params();
-    history.replaceState(null, '', p.toString() ? `?${p}` : location.pathname);
+    // 안에 띄운 화면은 주소 뒤 embed 표시를 지키고, 구독 주소(RSS)·달력에는 넣지 않는다
+    const shown = new URLSearchParams(p); if (document.documentElement.classList.contains('embed')) shown.set('embed', '1');
+    history.replaceState(null, '', shown.toString() ? `?${shown}` : location.pathname);
     $('ics').href = `/notices.ics${p.toString() ? `?${p}` : ''}`;
     let data;
     try { data = await (await fetch(`/api/notices?${p}`)).json(); } catch { data = { error: '불러오지 못했습니다' }; }

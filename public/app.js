@@ -53,8 +53,17 @@ window.fetch = (url, opts = {}) => {
   return nativeFetch(url, opts);
 };
 
-/* 새 창으로 여는 화면(입법예고 모아보기 등) — data-href */
-for (const b of document.querySelectorAll('button[data-href]')) b.addEventListener('click', () => window.open(b.dataset.href, '_blank', 'noopener'));
+/* 입법예고 모아보기 — 처음 열 때 /notices.html 을 안에 띄우고, 내용 높이에 맞춰 틀 높이를 늘린다(같은 서버라 안을 읽을 수 있다) */
+function loadNoticesFrame() {
+  const f = document.getElementById('ntcFrame');
+  if (!f || f.src) return;
+  f.addEventListener('load', () => {
+    const body = f.contentDocument?.body; if (!body) return;
+    const fit = () => { f.style.height = `${body.scrollHeight + 8}px`; };
+    fit(); new ResizeObserver(fit).observe(body);
+  });
+  f.src = '/notices.html?embed=1';
+}
 
 /* ── 상태 ─────────────────────────────────────────── */
 let status = null;
@@ -375,7 +384,7 @@ function setCurrentMenu(name) {
 }
 
 /* ── 열린 화면 탭(e호조식) ─ ⌂ 홈은 늘 있고, 화면을 열면 탭이 생긴다. ×로 닫아도 그 화면의 입력·돌고 있는 작업은 그대로다 */
-const TAB_NAMES = { review: '의견조회 회신', amend: '조례 고치기', enact: '조례 만들기', delegation: '위임사항 확인', checkup: '조례 건강검진', selfcheck: '위임조례 자가진단', stats: '전국 현황', history: '작업 기록', settings: '설정', result: '작업 결과' };
+const TAB_NAMES = { review: '의견조회 회신', amend: '조례 고치기', enact: '조례 만들기', delegation: '위임사항 확인', checkup: '조례 건강검진', selfcheck: '위임조례 자가진단', stats: '전국 현황', notices: '입법예고 모아보기', history: '작업 기록', settings: '설정', result: '작업 결과' };
 let openTabs = [];
 let resultId = null; // ‘작업 결과’ 탭이 보여 주는 작업
 function addTab(name) { if (TAB_NAMES[name] && !openTabs.includes(name)) { openTabs.push(name); rememberWork({ tabs: openTabs }); } renderTabs(); }
@@ -420,6 +429,7 @@ function openPanel(name, fromHistory = false) {
   window.scrollTo({ top: 0 });
   updateRunning();
   if (name === 'stats') loadStats();
+  if (name === 'notices') loadNoticesFrame();
   if (name === 'settings') loadAdmin();
   if (name === 'checkup' && !pollers.has(work.jobs?.checkup)) showTodayCheckup();
   else showPanelJob(name);
