@@ -10,6 +10,7 @@ import { validateEdits, applyEdits } from '../src/ordinance/edits.js';
 import { buildAmendment, buildCompareRows, selfCheck } from '../src/ordinance/render.js';
 import { writeAmendHwpx } from '../src/hwpx/amend-doc.js';
 import { analyzeFile } from '../src/analyze.js';
+import { readZipEntries } from '../src/extract/zip.js';
 
 // 법제처 API가 주는 모양 그대로: 조내용 한 덩어리, 호가 문장에 바로 붙어 옴(“면제2.”), 연혁 표시 섞임
 const ORD = {
@@ -92,6 +93,13 @@ test('한글 파일: 만든 HWPX를 다시 읽어 대조해도 일치', () => {
   assert.equal(r.bill.lawName, st.name);
   assert.equal(r.check.summary.errors, 0);
   assert.equal(r.check.summary.opsOk, r.check.summary.ops);
+  // 대비표의 줄표 줄(③ -------)은 영문도 글자 단위로 나눠 “③” 바로 옆에서 줄표가 시작되게(2026. 12. 10.) — 줄표를 한 낱말로 보면 통째로 다음 줄로 넘어간다
+  const zip = readZipEntries(fs.readFileSync(out));
+  const header = zip.get('Contents/header.xml')().toString('utf8');
+  const sec = [...zip.keys()].filter((n) => /^Contents\/section\d+\.xml$/.test(n)).map((n) => zip.get(n)().toString('utf8')).join('');
+  const dashParas = [...sec.matchAll(/<hp:p [^>]*paraPrIDRef="(\d+)"[^>]*>(?:(?!<\/hp:p>)[\s\S])*?<hp:t>[^<]*-{3,}/g)].map((m) => m[1]);
+  assert.ok(dashParas.length > 0, '대비표에 줄표 줄이 있어야 함');
+  for (const id of new Set(dashParas)) assert.match(header.match(new RegExp(`<hh:paraPr id="${id}"[\\s\\S]*?</hh:paraPr>`))[0], /breakLatinWord="BREAK_WORD"/);
 });
 
 test('바꿀 문구: 여러 곳이면 모두 바꾸고 “각각”, 숫자·낱말 중간에 걸리면 거부', () => {

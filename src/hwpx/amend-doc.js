@@ -219,7 +219,7 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   return xml.slice(0, ps[0].start) + headXml + body.join('') + tail.join('') + pages.join('') + xml.slice(ps.at(-1).end);
 }
 
-function buildSection2(xml, rows, ulChar = null, gridStyle = null) {
+function buildSection2(xml, rows, ulChar = null, gridStyle = null, dashPara = null) {
   const trs = [...xml.matchAll(/<hp:tr>[\s\S]*?<\/hp:tr>/g)].map((m) => ({ xml: m[0], index: m.index }));
   const [headRow0, gapRow] = trs;
   // “현 행 | 개 정 안” 머리행을 다음 쪽에서 되풀이(24차 D5)
@@ -231,8 +231,10 @@ function buildSection2(xml, rows, ulChar = null, gridStyle = null) {
   const joStyle = styleOf(tcs[0].match(/<hp:p\b[\s\S]*?<\/hp:p>/)[0]);
   const subOld = styleOf((trs.find((t) => /^\s+\d+\.|&lt;신/.test(textOf(t.xml.match(/<hp:tc\b[\s\S]*?<\/hp:tc>/)[0]))) ?? trs[2]).xml.match(/<hp:tc\b[\s\S]*?<\/hp:tc>/)[0].match(/<hp:p\b[\s\S]*?<\/hp:p>/)[0]);
   // 바뀐 부분은 밑줄 글자 모양으로 (현행·개정안 양쪽 — 24차 D4·L7, 범위는 compareMarks)
+  // ‘현행과 같음’ 줄표(③ -------)가 있는 줄은 글자 단위로 줄을 나눈다 — 영문처럼 한 낱말로 붙어 있으면 “③”만 남고 줄표가 통째로 다음 줄로 넘어간다
+  const dashed = (st, l) => (dashPara && /[-－‐‑–—―─]{3,}/.test(l) ? { ...st, open: st.open.replace(/paraPrIDRef="(\d+)"/, (m, id) => (dashPara[id] ? `paraPrIDRef="${dashPara[id]}"` : m)) } : st);
   const cellParas = (lines, segs) => lines.map((l, k) => {
-    const st = /^제\d+조/.test(l) ? joStyle : subOld;
+    const st = dashed(/^제\d+조/.test(l) ? joStyle : subOld, l);
     return segs?.[k] && ulChar ? paraSegs(st, segs[k], ulChar) : para(st, l);
   }).join('');
 
@@ -546,10 +548,15 @@ export function amendParts(doc) {
   const small = cloneStyle(ul.header, 'charPr', 'charProperties', dataChar, (x) => x.replace(/height="\d+"/, `height="${ANNEX_FONT}"`));
   const smallUl = underlineChar(small.header, small.id);
   const st = addTableStyles(smallUl.header, small.id);
-  pkg.set('Contents/header.xml', wordBreak(st.header, [st.left, st.center], true));
+  let hdr = wordBreak(st.header, [st.left, st.center], true);
+  // 줄표 줄 문단 모양 — 대비표 칸 문단 모양마다 영문도 글자 단위로 나누는 짝을 하나씩 만든다(buildSection2 dashed).
+  //   양쪽 맞춤이면 줄 끝 남는 폭이 “③” 뒤 빈칸 하나에 몰려 벌어지므로 왼쪽 맞춤(한글 실측 2026. 12. 10.)
+  const dashPara = {};
+  for (const id of new Set(paraIdsOf(sec2))) { const c = cloneStyle(hdr, 'paraPr', 'paraProperties', id, (x) => x.replace(/breakLatinWord="\w+"/, 'breakLatinWord="BREAK_WORD"').replace('<hh:align horizontal="JUSTIFY"', '<hh:align horizontal="LEFT"')); hdr = c.header; dashPara[id] = c.id; }
+  pkg.set('Contents/header.xml', hdr);
   const gridStyle = { char: small.id, ul: smallUl.id, center: st.center, headFill: st.headFill };
   const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, titleCharId: fit.charId, sec2 }));
-  const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle));
+  const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]);
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };
 }
