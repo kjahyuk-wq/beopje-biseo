@@ -205,6 +205,16 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   const c = (text) => B.push({ style: 'center', text });
   const blank = () => B.push({ style: 'blank', text: '' });
 
+  // 대전광역시 중구 서식 — 중구 실제 입법예고문 18건(2026. 8.~11.)의 가장 흔한 꼴. 문단 모양은 공통 틀과 같고 글자만 다르다
+  if (isDaejeonJunggu(home)) {
+    const jg = junguBlocks({ lawName, billTitle, kind, verb, verbStem, mode, reason: tidy(reason), points, ref, dept, phone, fax, email, council,
+      address: author.address || fixed.officeAddress || JG_ADDRESS, site: fixed.homepage ?? JG_SITE,
+      dateText: start ? long(start) : `${year}년    월    일`, endText: end ? long(end) : `${year}년    월    일` });
+    const jgNumber = fixed.noticeHead ? numberLine : council ? `${council.name} 제${year}-     호` : `${home.org} 공고 제${year}-     호`;
+    return { numberLine: jgNumber, council, submitCheck: councilSubmitCheck(lawName) ? SUBMIT_CHECK_NOTE : null, regulationAttach: false, title, blocks: jg, lines: [jgNumber, title, ...jg.map((b) => b.text)],
+      deadline: end ? dot(end) : null, deadlineUnsure: !!end && !knowsLunar(end), start: start ? dot(start) : null, days, verbStem };
+  }
+
   t(`  ${lawName}${eulReul(lawName)} ${verbStem}에 있어 그 내용과 취지를 주민에게 미리 알려 이에 대한 의견을 듣고자 ${basis}에 따라 다음과 같이 공고합니다.`);
   blank();
   c(start ? long(start) : `${year}년    월    일`);
@@ -244,6 +254,62 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   // 의정활동비·월정수당 조례 — 단체장 명의 그대로 두되 제출 주체 확인 표시
   const submitCheck = councilSubmitCheck(lawName) ? SUBMIT_CHECK_NOTE : null;
   return { numberLine: numberOut, council, submitCheck, regulationAttach: !!regulation, title, blocks: B, lines, deadline: end ? dot(end) : null, deadlineUnsure: !!end && !knowsLunar(end), start: start ? dot(start) : null, days, verbStem };
+}
+
+/**
+ * 대전광역시 중구 공고문 — 실제 18건(구청장 명의 5건, 의회 명의 13건)을 견준 꼴:
+ *   앞글(근거: 집행부는 「대전광역시 중구 법제사무 운영 조례」 제5조, 의회는 「대전광역시 중구의회 회의 규칙」 제20조의5 — 둘 다 2026. 12. 9. 현행 확인)
+ *   → 날짜 → 대전광역시 중구청장(의회는 의장) → 1. 자치법규명 2. 제정·개정이유 3. 주요내용 4. 의견제출(가~라) 5. 기타 → 붙임(의견서·안)
+ *   의견제출은 “가. 의견 나. 성명·주소 다. 제출할 곳 라. 제출방법” 꼴이 18건 가운데 가장 많다
+ */
+export const isDaejeonJunggu = (home) => !!home && home.level === 'sigungu' && home.org === '대전광역시 중구';
+const JG_BASIS = '「대전광역시 중구 법제사무 운영 조례」 제5조';
+const JG_COUNCIL_BASIS = '「대전광역시 중구의회 회의 규칙」 제20조의5';
+const JG_ADDRESS = '우) 34939 대전광역시 중구 중앙로 100(대흥동)';
+const JG_SITE = 'www.djjunggu.go.kr';
+function junguBlocks({ lawName, billTitle, kind, verb, verbStem, mode, reason, points, ref, dept, phone, fax, email, council, address, site, dateText, endText }) {
+  const B = [];
+  const t = (text) => B.push({ style: 'text', text });
+  const i = (text) => B.push({ style: 'indent', text });
+  const c = (text) => B.push({ style: 'center', text });
+  const blank = () => B.push({ style: 'blank', text: '' });
+  const signer = council ? '대전광역시 중구의회 의장' : '대전광역시 중구청장';
+  const name = `「${lawName}」`;
+  t(`  ${name}${eulReul(name)} ${verbStem}에 있어 그 내용과 취지를 주민에게 미리 알려 의견을 듣고자 ${council ? JG_COUNCIL_BASIS : JG_BASIS}에 따라 다음과 같이 ${council ? '입법예고' : '공고'}합니다.`);
+  blank();
+  c(dateText);
+  blank();
+  c(signer);
+  blank();
+  t(`1. 자치법규명: ${billTitle}`);
+  t(`2. ${mode === 'enact' ? '제정' : '개정'}이유`);
+  t(`  ${reason || `(${verb} 이유)`}`);
+  t('3. 주요내용');
+  if (points.length) points.forEach((p, k) => i(`${GA[k] ?? '-'}. ${p}`));
+  else i('(주요내용)');
+  t('4. 의견제출');
+  i(`이 ${kind}안에 대하여 의견이 있는 단체 또는 개인은 ${endText}까지 다음의 사항을 기재한 의견서를 작성하여 ${signer}(참조: ${council ? '의회사무국' : ref})에게 제출하여 주시기 바랍니다.`);
+  i('가. 입법예고 사항에 대한 의견(찬ㆍ반 여부 및 그 사유)');
+  i('나. 성명(단체의 경우에는 단체명과 그 대표자 성명), 주소 및 전화번호');
+  i(`다. 의견 제출할 곳: ${address} ${council ? '대전광역시 중구의회 의회사무국' : `중구청 ${dept}`}`);
+  i(`   (전화 ${council ? '000-000-0000' : phone}, 팩스 ${council ? '000-000-0000' : fax}, 전자우편 ${council ? '○○○@○○.go.kr' : email})`);
+  i(`라. 의견 제출방법: 우편, 전화, 팩스, 전자우편, 홈페이지(${site}), 직접방문 등`);
+  t('5. 기타');
+  i(`기타 자세한 사항은 대전광역시 중구 ${council ? '의회사무국' : dept} 담당자(전화: ${council ? '000-000-0000' : phone})에게 문의하시기 바랍니다.`);
+  blank();
+  t('붙임  1. 입법예고사항에 대한 의견서 1부.');
+  t(`      2. ${billTitle} 1부.  끝.`);
+  // 붙임 1 — 중구 예고문은 모두 의견서 서식을 함께 싣는다(실제 서식의 찬반·의견 표는 줄 글로)
+  blank(); blank();
+  c('입법예고사항에 대한 의견서');
+  blank();
+  t(`□ 자치법규명: ${billTitle}`);
+  i('○ 성명(단체명):                          (서명 또는 날인)');
+  i('○ 주       소:');
+  i('○ 전 화 번 호:');
+  i('○ 찬성 여부:  찬성 [  ]   반대 [  ]');
+  i('○ 의       견:');
+  return B;
 }
 
 /**

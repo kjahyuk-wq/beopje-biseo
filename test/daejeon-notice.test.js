@@ -9,7 +9,7 @@ import path from 'node:path';
 
 const { ROOT } = await import('../src/config.js');
 const { resolveHome } = await import('../src/home.js');
-const { buildNotice, daejeonSheet, isDaejeonHq } = await import('../src/notice/index.js');
+const { buildNotice, daejeonSheet, isDaejeonHq, isDaejeonJunggu } = await import('../src/notice/index.js');
 const { relatedLaws, relatedNamesOnly, pickLines, RELATED_MAX } = await import('../src/notice/related.js');
 const { writeDaejeonNoticeHwpx } = await import('../src/hwpx/daejeon-notice.js');
 const { writeNoticeHwpx } = await import('../src/hwpx/amend-doc.js');
@@ -308,4 +308,25 @@ test('관계법령 발췌를 만들지 못하면 빈 채로 두지 않고 법령
     assert.match(src, /(?:const )?related = await relatedOrNames\(/, f);
     assert.doesNotMatch(src, /relatedLaws\([^\n]*\.catch\(\(\) => \[\]\)/, f);
   }
+});
+
+test('대전광역시 중구 서식(2026. 12. 9.) — 중구 실제 예고문 18건의 꼴: 중구 법제사무 운영 조례 제5조, 1~5 문단, 의견서 붙임', () => {
+  assert.ok(isDaejeonJunggu(resolveHome('대전광역시 중구')));
+  const n = buildNotice({ lawName: '대전광역시 중구 구세 감면 조례', billTitle: '대전광역시 중구 구세 감면 조례 일부개정조례안', mode: 'amend', org: '대전광역시 중구',
+    reason: '세액공제를 늘리려는 것임.', mainPoints: ['세액공제 금액 인상'], author: { dept: '세정과', phone: '042-000-0000' }, noticeDate: '2026-12-10' });
+  assert.equal(n.numberLine, '대전광역시 중구 공고 제2026-     호');
+  const text = n.lines.join('\n');
+  assert.match(text, /「대전광역시 중구 법제사무 운영 조례」 제5조에 따라 다음과 같이 공고합니다/);
+  assert.match(text, /^대전광역시 중구청장$/m);
+  for (const h of ['1. 자치법규명: 대전광역시 중구 구세 감면 조례 일부개정조례안', '2. 개정이유', '3. 주요내용', '4. 의견제출', '5. 기타']) assert.ok(n.lines.includes(h), h);
+  assert.match(text, /라\. 의견 제출방법/);
+  assert.match(text, /입법예고사항에 대한 의견서/);
+  // 다른 자치구는 공통 틀 그대로
+  const y = buildNotice({ lawName: 'x 조례', billTitle: 'x 조례안', org: '대전광역시 유성구' });
+  assert.equal(y.numberLine.split(' 제')[0], '유성구 공고');
+  assert.doesNotMatch(y.lines.join('\n'), /법제사무 운영 조례/);
+  // 한글 파일도 공통 쓰기로 열린다
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jg-')), 'n.hwpx');
+  writeNoticeHwpx(out, n);
+  assert.ok(fs.statSync(out).size > 1000);
 });
