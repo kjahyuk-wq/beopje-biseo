@@ -52,7 +52,10 @@ export function manualBasis(g, { ordName = '', allText = '', artText = '', money
     // 과태료 줄은 과태료 문장에만, 의무 줄은 의무 문장에만. 부담금 줄(charge)은 부담금을 부과·납부하게 한 문장이면 금전 문장이든 의무 문장이든 맞춘다
     if (e.kind === 'charge') { if (CHARGE_NOT.test((g.sentences ?? []).join(' '))) continue; } else if ((e.kind === 'fine') !== !!money) continue;
     if (anyone && !e.anyone) continue; // ‘누구든지’ 구체적 금지는 법률이 ‘누구든지’ 금지를 직접 정한 줄(anyone: true)로만 낮춘다(놓침 금지)
-    if (!(e.cite ?? [e.law]).some((n) => all.includes(nspc(n)))) continue; // 조례가 그 법령을 인용해야
+    // 조례가 그 법령을 인용해야. ordNameAlone: 조례 이름(ordName)만으로 주제가 분명하면 인용이 없어도 맞춘다
+    // (옥외행사 안전관리 조례는 재난안전법을 적지 않은 것이 많다 — 2026. 12. 9.)
+    const byName = e.ordNameAlone && e.ordName && new RegExp(e.ordName).test(ordName);
+    if (!byName && !(e.cite ?? [e.law]).some((n) => all.includes(nspc(n)))) continue;
     if (e.ordName && !new RegExp(e.ordName).test(ordName)) continue;
     if (e.level === 'sido' && !isSidoOrdinance(ordName)) continue; // 시ㆍ도지사 권한·시ㆍ도 조례 위임
     if (!(e.keys ?? []).some((ks) => ks.every((k) => item.includes(nspc(k))))) continue;

@@ -911,6 +911,16 @@ const vagueBanClause = (sentence) => {
 export const plainConcreteBan = (hits, sentence) => !(hits ?? []).some((h) => /누구든지/.test(h.who ?? '')) && (hits ?? []).some((h) => BAN_WHO.test(h.who ?? ''))
   && ANYONE_ACT.test(sentence) && !ANYONE_ABSTRACT.test(sentence) && !BAN_INTERNAL.test(sentence) && !vagueBanClause(sentence);
 const MONEY_SANCTION = /과태료|과징금|이행강제금|가산금/;
+// 애매 26건 판단(2026. 12. 9.) — 적용 범위 조, 심의 결과 반영, 행위를 특정하지 않은 주의·홍보 의무, 손괴 원상회복
+const SCOPE_TITLE = /적용\s*(?:범위|대상)/;
+const SCOPE_PRIVATE = /민간|인ㆍ?허가|허가ㆍ?인가|인가ㆍ?허가|그\s*밖의\s*자/;
+const DELIB_REFLECT = /심의\s*(?:결과|의결|의견)[을를]?\s*(?:[가-힣]+에\s*)?(?:반영|따라|따르)/;
+// 홍보·계도 의무는 넣지 않는다 — 법제처 18-0015는 법이 맡긴 범위 밖의 책무를 사업자에게 더하는 것을 부적절로 봤다(공회전 제8조는 2단 그대로)
+const VAGUE_CARE = /주의(?:하여야|해야|할\s*의무|의무를\s*다하여야)/;
+const CIVIL_RESTORE = /(?:손괴|훼손|파손|멸실)[^.]{0,60}?(?:원상\s*(?:회복|복구)|배상|변상)/;
+// 법제처 의견제시 21-0037(포항, 500명 이상 1,000명 미만 옥외행사 주최자 신고 의무 — 불가)·26-0162(연제구, 민간 주최자에게 협의 의무 — 불가)
+const EVENT_NOTE = '옥외행사 주최자에게 신고·계획 수립 같은 의무를 지운 조항입니다 — 법제처는 법률 위임 없이 민간 옥외행사 주최자에게 이런 의무를 지우면 지방자치법 제28조제1항 단서에 위반될 소지가 있다고 봤습니다(의견제시 21-0037·26-0162). 재난안전법 제66조의11이 정한 지역축제 범위 안인지, 구가 주최하거나 보조하는 행사로 좁혔는지 보세요.';
+const EVENT_SCOPED_NOTE = '옥외행사 주최자에게 지운 의무입니다 — 이 조례는 대상을 지자체·출자출연기관이 주최·후원하거나 지원하는 행사로 좁힌 것으로 보입니다. 보조·지원 조건으로 지우는 것은 가능하지만(법제처 의견제시 21-0037), 민간이 여는 행사까지 넣으면 법률 위임이 필요합니다(21-0037·26-0162). “그 밖에 시장이 인정하는 행사”처럼 민간 행사가 들어갈 길이 있는지 보세요.';
 
 export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeLaws = [], delegating = () => null, delegLines = null, lawFines = null, lawArts = null, sanctions = [], ordName = '', sources = null, finInside = [], ctx = null } = {}) {
   const by = new Map();
@@ -1014,6 +1024,20 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     // 손으로 확인한 근거 표(config/rights-basis.json, 2026. 12. 2.) — 조례가 인용한 법령의 조문이 이 의무·명령을 직접 정했거나 조례에 맡긴 것.
     // 조례 사유(호)가 법보다 많거나 ‘누구든지’ 구체적 금지이면 쓰지 않는다(놓침 금지)
     const manual = !order?.more ? manualBasis(g, { ordName, allText: ctx?.all ?? '', artText, money: !!moneyHit, anyone }) : null;
+    // 옥외행사 조례가 주최자에게 지운 의무 — 조례 어디에서든 구·출자출연기관·보조·후원 행사로 대상을 좁혔으면(보조 조건은 가능, 21-0037 다) 올리지 않는다.
+    // 21-0037 뒤 많은 조례가 대상을 이렇게 좁혀 고쳤고, 적용 범위를 다른 조(“제4조제1항 각 호”)에 두기도 한다 — 애매하면 2단 그대로(놓침 아님)
+    const eventScope = /옥외행사|다중운집/.test(ordName) && g.types.includes('duty') && !adminHit && !moneyHit && /주최|주관|개최하려는|개최하는/.test(sents);
+    const eventDuty = eventScope && !/보조금|출자|출연|후원|비용을\s*지원|행사비를\s*지원|지원하는\s*(?:기관|단체)/.test(`${ctx?.all ?? ''} ${artText} ${sents}`);
+    // 애매 26건 판단(2026. 12. 9., 우리 판단 — 법제처 사례 없음). 빼지 않고 3단 참고로 내린다(놓침 금지)
+    // ① 적용 범위 조가 대상을 시·공사·공단이 ‘발주하는’ 공사로 묶은 조례 — 공사 정지·반영 지시는 발주자가 계약에 따라 하는 일(건설신기술 제8조, 부실방지 제5조)
+    const scopeArt = ctx?.arts ? [...ctx.arts.values()].find((a) => SCOPE_TITLE.test(a.title ?? '')) : null;
+    const ownWorks = !moneyHit && !moneySanction && !anyoneHit && !!scopeArt && /발주/.test(scopeArt.text) && /적용한다/.test(scopeArt.text) && !SCOPE_PRIVATE.test(scopeArt.text) && /공사|용역|발주|시공|설계/.test(`${g.title} ${sents}`);
+    // ② 법정 위원회의 심의 결과를 반영하라는 의무(경관 제33조) ③ 행위를 특정하지 않은 주의 의무(급수설비 주의) — 불이익이 붙으면 내리지 않는다
+    const plainDuty = !moneyHit && !moneySanction && !anyoneHit && !adminHit && !hitS.length && !g.hits.some((h) => h.permit) && g.types.includes('duty');
+    const reflect = plainDuty && DELIB_REFLECT.test(sents);
+    const vagueCare = plainDuty && VAGUE_CARE.test(sents);
+    // ④ 손괴한 사람에게 원상회복·배상하게 한 것 — 민법 제750조 불법행위 책임을 다시 적은 것(도시녹화 제31조)
+    const civil = plainDuty && CIVIL_RESTORE.test(sents);
     // 공무원 복무·국외출장 조례(일반 규칙 civil-servant, 지방공무원법 제59조)
     const servant = !manual && !moneyHit && !anyoneHit && ruleLowers('civil-servant') && /공무원|공무국외|국외출장/.test(ordName) && /복무|출장/.test(ordName);
     if (manual) {
@@ -1087,6 +1111,22 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
       tier = 3; basisKind = 'declare';
       why = '책무·기본원칙을 밝힌 선언·당부형 조항으로 보입니다.';
       ground = `조 제목이 “${g.title}”이고 노력·협력을 당부하는 말이 들어 있습니다. 어겼을 때의 불이익을 정한 조항도 안 보입니다.`;
+    } else if (ownWorks) {
+      tier = 3; basisKind = 'selfRel';
+      why = '시·공사·공단이 발주한 공사에만 적용하는 조례입니다 — 공사 계약 관계 안의 지시로 보입니다(우리 판단).';
+      ground = `이 조례의 ${scopeArt.title ? `“${scopeArt.title}” 조` : '적용 범위 조'}가 대상을 발주청이 발주하는 공사로 묶었습니다. 공사 정지나 심의 결과 반영은 발주자가 공사 계약에 따라 시공사에 하는 지시라 주민의 권리 제한과 성격이 다릅니다. 민간이 발주한 공사까지 넣은 문장이 있는지만 보세요.`;
+    } else if (reflect) {
+      tier = 3; basisKind = 'declare';
+      why = '위원회 심의 결과를 반영하라는 조항입니다 — 법률이 정한 심의 절차를 따르게 한 것으로 보입니다(우리 판단).';
+      ground = '심의 결과를 사업에 반영하라는 것은 그 심의를 정한 법률의 절차를 따르게 한 것입니다. 심의 대상을 법률보다 넓혔는지, 반영 방법을 법률에 없는 방식으로 특정했는지만 보세요.';
+    } else if (vagueCare) {
+      tier = 3; basisKind = 'declare';
+      why = '무엇을 하라고 특정하지 않은 주의 의무이고, 어겼을 때의 불이익도 없습니다(우리 판단).';
+      ground = '법률 위임 범위 밖일 수는 있지만 실제로 지우는 부담과 제재가 없습니다. 다음에 고칠 때 “노력하여야 한다”나 “협조하여야 한다”로 바꾸면 깔끔합니다.';
+    } else if (civil) {
+      tier = 3; basisKind = 'declare';
+      why = '손괴한 사람에게 원상회복·배상하게 한 조항입니다 — 민법 제750조 불법행위 책임을 다시 적은 것으로 보입니다(우리 판단).';
+      ground = '남의 재산을 망가뜨린 사람이 배상하는 것은 민법이 정한 책임입니다. 조례가 배상 범위를 민법보다 넓히거나 과태료 같은 제재를 붙였는지만 보세요.';
     } else if (deleg) {
       tier = 3; basisKind = 'deleg';
       const at = `${deleg.label}${deleg.hang ? `제${deleg.hang}항` : ''}`;
@@ -1142,6 +1182,13 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     } else if (g.hits.some((h) => h.permit)) {
       tier = 1;
       why = `허가를 받거나 신고를 해야만 할 수 있게 한 조항입니다 — ${basis}`;
+    } else if (eventDuty) {
+      // 옥외행사 주최자에게 지운 신고·계획 수립·요원 배치 의무(2026. 12. 9.) — 불이익 조항이 없어도 법제처가 ‘불가’로 본 유형이라 1단
+      tier = 1;
+      why = EVENT_NOTE;
+    } else if (eventScope) {
+      tier = 2;
+      why = EVENT_SCOPED_NOTE;
     } else if (g.types.includes('duty')) {
       tier = 2;
       why = '주민·사업자가 할 일을 정했지만, 어겼을 때의 불이익을 정한 조항은 이 조례에 안 보입니다.';
