@@ -54,7 +54,7 @@ import { selfRefCount } from './checkup/selfref.js';
 import { termCount } from './checkup/terms.js';
 import { renderCheckupReport, renderFixReport } from './report/checkup-html.js';
 import { deptSheetXlsx } from './checkup/dept-sheet.js';
-import { refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs } from './law/notices.js';
+import { refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs, noticeMatcher } from './law/notices.js';
 import { runFix } from './checkup/fix.js';
 import { runBulk } from './checkup/bulk.js';
 import { buildStats, batchResult, localCoverage, snapshotSigungu } from './checkup/stats.js';
@@ -252,7 +252,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     // 부서별 배정표(엑셀)도 같은 폴더에 — 보고서의 ‘부서별 배정표’ 단추가 이 파일을 가리킨다
     const deptName = `${fileSafe(r.home.org)}_부서별배정표_${r.date}.xlsx`;
     try { fs.writeFileSync(path.join(outDir, deptName), deptSheetXlsx(r, { fresh: freshMarks(r), local: localCoverage(r) })); } catch (e) { log(`부서별 배정표를 만들지 못했습니다 — ${e.message}`); }
-    fs.writeFileSync(html, renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: encodeURIComponent(deptName) }));
+    fs.writeFileSync(html, renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: encodeURIComponent(deptName), noticesFor: noticeMatcher(loadNotices(), { exceptOrg: r.home?.org }) }));
     fs.writeFileSync(path.join(outDir, 'checkup.json'), JSON.stringify(r));
     saveHistory(r, { via: 'job', jobId: job.id });
     // 의견·해제 — 해제해 둔 항목의 근거 법령이 그 뒤 바뀌었으면 해제를 풀어 다시 올린다(이력에 ‘자동 되살림’)
@@ -773,7 +773,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && (p === '/api/notices' || p === '/notices.rss' || p === '/notices.ics')) {
       const g = (k, n = 40) => String(u.searchParams.get(k) ?? '').slice(0, n).trim();
       const data = loadNotices();
-      const f = { sido: g('sido', 10), sigungu: g('sigungu', 20), q: g('q', 60), status: u.searchParams.has('status') ? g('status', 10) : 'open', kind: g('kind', 4) };
+      const f = { sido: g('sido', 10), sigungu: g('sigungu', 20), q: g('q', 60), same: g('same', 80), status: u.searchParams.has('status') ? g('status', 10) : 'open', kind: g('kind', 4) };
       const list = queryNotices(data, { ...f, limit: 301 });
       const label = `입법예고 ${[f.sido || '전국', f.sigungu, f.q && `‘${f.q}’`].filter(Boolean).join(' ')}`;
       if (p === '/notices.rss') return send(res, 200, noticesRss(list, { title: label, link: `http://${req.headers.host}/notices.html` }), 'application/rss+xml; charset=utf-8');
@@ -786,7 +786,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && sm) {
       const r = batchResult(sm[1]);
       if (!r) return send(res, 404, { error: '그 지자체의 검진 결과가 없습니다' });
-      return send(res, 200, withOpinions(renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: `/stats/dept/${encodeURIComponent(r.home.org)}` }), r), TYPES['.html'], REPORT_SANDBOX);
+      return send(res, 200, withOpinions(renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: `/stats/dept/${encodeURIComponent(r.home.org)}`, noticesFor: noticeMatcher(loadNotices(), { exceptOrg: r.home.org }) }), r), TYPES['.html'], REPORT_SANDBOX);
     }
     // 부서별 배정표(엑셀) — 저장된 검진 결과로 그때 만든다(src/checkup/dept-sheet.js)
     const dpm = p.match(/^\/stats\/dept\/(.+)$/);

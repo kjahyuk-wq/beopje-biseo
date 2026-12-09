@@ -160,11 +160,12 @@ export async function refreshNotices({ days = 45, detailMax = 200, request = eli
  * 거르기 — { sido, sigungu, q(낱말, 띄어 쓰면 모두 들어간 것), status: 'open'|'closed'|'', kind }
  *   sigungu '본청'이면 시·도 본청만. 마감이 가까운 순(의견 받는 중), 지난 것은 최근 순
  */
-export function queryNotices(data, { sido = '', sigungu = '', q = '', status = 'open', kind = '', today = iso(new Date()), limit = 300 } = {}) {
+export function queryNotices(data, { sido = '', sigungu = '', q = '', same = '', status = 'open', kind = '', today = iso(new Date()), limit = 300 } = {}) {
   const words = String(q).trim().split(/\s+/).filter(Boolean).map((w) => w.toLowerCase());
   const list = data.items.map(enrich).filter((x) => (!sido || x.sido === sido)
     && (!sigungu || (sigungu === '본청' ? !x.sigungu : x.sigungu === sigungu))
     && (!kind || x.kind === kind)
+    && (!same || sameOrdinance(x, flat(same)))
     && words.every((w) => `${x.title} ${x.org}`.toLowerCase().includes(w))
     && (status === 'open' ? x.deadline >= today : status === 'closed' ? x.deadline < today : true));
   list.sort(status === 'open' ? (a, b) => a.deadline.localeCompare(b.deadline) || b.noticedAt.localeCompare(a.noticedAt) : (a, b) => b.noticedAt.localeCompare(a.noticedAt));
@@ -192,4 +193,42 @@ export function noticesIcs(list, { title }) {
   const ev = list.slice(0, 200).map((x) => ['BEGIN:VEVENT', `UID:elis-${x.id}@beopje-biseo`, `DTSTAMP:${d(x.noticedAt)}T000000Z`, `DTSTART;VALUE=DATE:${d(x.deadline)}`, `DTEND;VALUE=DATE:${d(addDays(x.deadline, 1))}`,
     `SUMMARY:${esc(`의견 마감${x.estimated ? '(추정)' : ''}: ${x.title}`)}`, `DESCRIPTION:${esc(`${x.org} · 공고 ${x.noticedAt}\n${x.url}`)}`, `URL:${x.url}`, 'END:VEVENT'].join('\r\n'));
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//beopje-biseo//notices//KO', `X-WR-CALNAME:${esc(title)}`, ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n';
+}
+
+/* ── 같은 이름 자치법규의 다른 지자체 입법예고 ─────────────────────────────
+ * 건강검진에서 고칠 곳이 나온 우리 조례·규칙과 이름이 같은(지자체 이름을 뗀) 자치법규를 다른 지자체가 최근 입법예고했는지 —
+ * 같은 상위법 개정을 먼저 반영하는 곳의 예고문을 참고로 열어 보게 한다. 판정에는 쓰지 않는다(참고 연결) */
+const flat = (s) => String(s ?? '').replace(/[\s「」『』"“”'‘’]/g, '');
+/** 자치법규 이름에서 앞의 지자체 이름을 뗀 것(띄어쓰기·낫표 없이) — '대전광역시 중구 주차장 설치 및 관리 조례' → '주차장설치및관리조례' */
+export function ordCore(name, org = '') {
+  const n = flat(name);
+  for (const head of [flat(org), flat(String(org).trim().split(/\s+/).at(-1))]) if (head && n.startsWith(head)) return n.slice(head.length);
+  return n;
+}
+/** 예고 제목이 그 자치법규(core)를 고치는 것인지 — 제목에서 지자체 이름 바로 뒤나 맨 앞에 core가 와야 한다.
+ *  ‘주차장 설치 및 관리 조례’가 ‘공영주차장 설치 및 관리 조례’나 ‘… 조례 시행규칙’ 예고에 걸리지 않게 */
+export function sameOrdinance(x, core) {
+  if (!core || core.length < 4) return false;
+  const t = flat(x.title);
+  const heads = [flat(x.org), flat(String(x.org ?? '').trim().split(/\s+/).at(-1)), ''];
+  for (const head of heads) {
+    if (head && !t.includes(head + core)) continue;
+    const at = head ? t.indexOf(head + core) + head.length + core.length : t.startsWith(core) ? core.length : -1;
+    if (at < 0) continue;
+    if (!/시행규칙$/.test(core) && t.slice(at).startsWith('시행규칙')) continue;
+    return true;
+  }
+  return false;
+}
+/** 이름 → { n: 예고한 다른 지자체 수, orgs, same(화면 주소의 same 값) } — 우리 기관(exceptOrg) 예고는 세지 않는다 */
+export function noticeMatcher(data, { exceptOrg = '' } = {}) {
+  const items = (data?.items ?? []).filter((x) => x.org !== exceptOrg);
+  return (name, org = exceptOrg) => {
+    const core = ordCore(name, org);
+    if (core.length < 4) return null;
+    const orgs = [...new Set(items.filter((x) => sameOrdinance(x, core)).map((x) => x.org))];
+    // same는 화면에 그대로 보이므로 띄어쓰기를 살린 이름(지자체 이름만 뗌) — 거를 때는 띄어쓰기를 무시한다
+    const label = String(name).trim().startsWith(String(org).trim()) && org ? String(name).trim().slice(String(org).trim().length).trim() : String(name).trim();
+    return orgs.length ? { n: orgs.length, orgs, same: label || core } : null;
+  };
 }

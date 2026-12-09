@@ -23,6 +23,8 @@ select,input[type=search]{min-height:34px;padding:0 10px;border:1px solid var(--
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 .chips button{appearance:none;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--fg-head);font-size:13px;cursor:pointer}
 .chips button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.same{margin:0 0 8px;padding:8px 12px;border:1px solid var(--line);background:var(--head);font-size:13px}
+.same button{margin-left:6px;min-height:26px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer;font-size:12.5px}
 .count{font-size:13px;color:var(--fg-head);margin:0 0 4px}
 ul.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--navy)}
 ul.list li{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--line-weak)}
@@ -55,6 +57,7 @@ ul.list li{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-
   <button type="button" data-kind="조례" aria-pressed="false">조례만</button>
   <button type="button" data-kind="규칙" aria-pressed="false">규칙만</button>
 </div>
+<p class="same" id="same" hidden>건강검진에서 온 목록: 이름이 ‘<b id="sameName"></b>’인 자치법규의 입법예고만 봅니다. <button type="button" id="sameOff">모두 보기</button></p>
 <p class="count" id="count" aria-live="polite"></p>
 <ul class="list" id="list"></ul>
 <p class="empty" id="empty" hidden>조건에 맞는 입법예고가 없습니다.</p>

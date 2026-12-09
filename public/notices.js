@@ -5,10 +5,11 @@
   const dot = (s) => (s ? s.split('-').map((v, i) => (i ? +v : v)).join('. ') + '.' : '');
   // 고른 조건은 주소 뒤(?sido=…)에도 남긴다 — 주소를 그대로 나눠 줄 수 있게
   const start = new URLSearchParams(location.search);
-  const st = { sido: start.get('sido') ?? '', sigungu: start.get('sigungu') ?? '', q: start.get('q') ?? '', status: start.get('status') ?? 'open', kind: start.get('kind') ?? '' };
+  const st = { sido: start.get('sido') ?? '', sigungu: start.get('sigungu') ?? '', q: start.get('q') ?? '', status: start.get('status') ?? 'open', kind: start.get('kind') ?? '', same: start.get('same') ?? '' };
+  if (st.status === 'all') st.status = '';
   let places = {};
 
-  const params = () => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(st)) if (v && !(k === 'status' && v === 'open')) p.set(k, v); return p; };
+  const params = () => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(st)) if (v && !(k === 'status' && v === 'open')) p.set(k, v); if (!st.status) p.set('status', 'all'); return p; };
   function fillSigungu() {
     const sel = $('sigungu');
     const names = places[st.sido] ?? [];
@@ -37,11 +38,13 @@
       ? `전국 지자체의 조례·규칙 입법예고를 매일 새벽 모읍니다. 마지막으로 모은 때: ${new Date(data.updated).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })} · 자료: 자치법규정보시스템(ELIS)`
       : '아직 입법예고를 모으지 않았습니다. 서버가 처음 켜지면 몇 분 안에 모읍니다.';
     const list = data.list ?? [];
+    $('same').hidden = !st.same;
+    if (st.same) $('sameName').textContent = st.same;
     $('count').textContent = `${list.length.toLocaleString()}건${data.more ? ' (앞의 300건만 보입니다 — 조건을 좁혀 보세요)' : ''}`;
     $('empty').hidden = list.length > 0;
     $('list').innerHTML = list.map((x) => {
-      const cls = st.status === 'closed' ? '' : x.dday <= 3 ? ' r' : x.dday <= 9 ? ' o' : '';
-      const dd = st.status === 'closed' ? '마감' : x.dday === 0 ? '오늘' : `D-${x.dday}`;
+      const cls = x.dday < 0 ? '' : x.dday <= 3 ? ' r' : x.dday <= 9 ? ' o' : '';
+      const dd = x.dday < 0 ? '마감' : x.dday === 0 ? '오늘' : `D-${x.dday}`;
       return `<li><span class="dd${cls}">${dd}</span><div><div class="t"><a href="${h(x.url)}" target="_blank" rel="noopener">${h(x.title)}</a></div>`
         + `<div class="m">${h(x.org)} · 공고 ${h(dot(x.noticedAt))} · 의견 마감 ${h(dot(x.deadline))}${x.estimated ? ' <span class="est">추정</span>' : ''}${x.dept ? ` · ${h(x.dept)}` : ''}</div></div></li>`;
     }).join('');
@@ -66,6 +69,7 @@
     catch { window.prompt('이 주소를 복사해 구독 앱에 붙여 넣으세요', url); }
     setTimeout(() => { $('rss').textContent = '구독 주소 복사(RSS)'; }, 2000);
   });
+  $('sameOff').addEventListener('click', () => { st.same = ''; load(); });
   chips();
   load();
 })();

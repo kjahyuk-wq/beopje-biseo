@@ -60,6 +60,7 @@ export function groupHtml(g, { tags = {}, kinds = {}, open = false, bucket = 0 }
   return `<details class="ord" data-g="${esc(g.key)}"${open ? ' open' : ''}>
 <summary><span class="o-name"><span class="o-kind">${esc(g.kind)}</span>${esc(g.name)}</span><span class="o-n"><b data-gn>${g.n}</b>건</span>
 <span class="o-gist">${esc(gist)}${g.dept ? ` · ${esc(g.dept)}` : ''}</span></summary>
+${g.notices ? `<p class="o-ntc">다른 지자체 ${g.notices.n}곳이 같은 이름의 ${g.kind === '규칙' ? '규칙' : '자치법규'}를 최근 입법예고했습니다(${esc(g.notices.orgs.slice(0, 3).join(', '))}${g.notices.n > 3 ? ' 등' : ''}). <a href="${esc(g.notices.href)}" target="_blank" rel="noopener">예고문 보기</a></p>` : ''}
 ${g.items.map((x) => itemHtml(x, { tags })).join('\n')}
 ${same ? `<p class="o-also">이 칸의 ${same} 있습니다.</p>` : ''}${also ? `<p class="o-also">이 ${g.kind === '조례 없음' || g.kind === '규칙에만' ? '법령' : g.kind === '조례' ? '조례' : '자치법규'}는 ${also} 있습니다.</p>` : ''}
 </details>`;
@@ -197,6 +198,7 @@ export const ITEMS_CSS = `
 .ord[open] .o-gist{display:none}
 .o-also{margin:0;padding:6px 12px 8px 34px;border-top:1px solid var(--k-weak);font-size:12.5px;color:var(--k-sub)}
 .o-also+.o-also{border-top:0;padding-top:0}
+.o-ntc{margin:0;padding:7px 12px 7px 34px;font-size:12.5px;color:var(--k-sub);background:#f5f8fd;border-bottom:1px solid var(--k-weak)}
 
 .it{display:grid;grid-template-columns:96px minmax(0,1fr);gap:0 12px;margin-left:22px;padding:12px 12px 10px 0;border-top:1px solid var(--k-weak)}
 .ord>summary+.it,.it.first-shown{border-top:0}

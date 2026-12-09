@@ -279,10 +279,20 @@ function reportScript() {
  * @param local 광역 본청이면 localCoverage(r) — 위임 공백마다 산하 시·군·구가 조례로 정했는지
  * @param fresh 7일 전 무렵 검진과 견준 것(src/checkup/history.js freshMarks) — { prevDay, span(며칠), ids: Map(placeKey → 이름표), gaps: Set('법령|조'), rules(규칙 개선으로 찾은 곳 수) }. 새로 생긴 항목에 ‘새로’ 표시와 ‘새로 생긴 것만’ 거르기를 단다. 없으면 표시 없이
  */
-export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHref = null } = {}) {
+export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHref = null, noticesFor = null } = {}) {
   const items = checkupItems(r, { fresh, local });
   const counts = bucketCounts(items);
   const buckets = bucketGroups(items);
+  // 고쳐야 할 것·확인이 필요한 것의 조례·규칙 — 같은 이름을 다른 지자체가 최근 입법예고했으면 그 예고 목록으로 잇는다(src/law/notices.js noticeMatcher)
+  if (noticesFor) {
+    for (const b of buckets.filter((x) => x.bucket === 1 || x.bucket === 2)) {
+      for (const g of [...b.groups, ...b.kinds.flatMap((k) => k.groups)]) {
+        if (g.notices !== undefined || !['조례', '규칙'].includes(g.kind)) continue;
+        const m = noticesFor(g.name);
+        g.notices = m ? { ...m, href: `/notices.html?same=${encodeURIComponent(m.same)}&status=all` } : null;
+      }
+    }
+  }
   const src = sourceCount(r);
   const tags = Object.fromEntries([...new Set(items.map((x) => x.tag))].filter((k) => TAGS[k]).map((k) => [k, TAGS[k]]));
   const NEW_TAG = '<em class="nw">새로</em>';
