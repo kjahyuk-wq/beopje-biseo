@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+const { zipBuffer } = await import('../src/hwpx/package.js');
 const { parseNoticeList, deadlineIn, placeOf, kindOf, refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs, noticeUrl } = await import('../src/law/notices.js');
 
 const row = (sn, c, s, org, title, no, day) => `<tr><td>${org}</td><td><a href="#" onclick="fnSrchDtls('${sn}','${c}','${s}')">${title}</a></td><td>${no}</td><td>${day}</td></tr>`;
@@ -42,22 +43,28 @@ test('받아 오기(흉내) → 거르기·마감 추정·구독 주소·달력'
   const request = async (method, p, form) => {
     asked.push(p);
     if (p.endsWith('lgsltNtcList')) return form.curPage === '1' ? LIST : '<table></table>';
+    if (form.pbancSn === '1588') return `<a onclick="fnFileDown('(입법예고)인사 규칙.hwpx','6110000_인사_1.hwpx');">붙임</a>`;
     return form.pbancSn === '839' ? '<div>부서</div><div>운영지원과</div><p>2026. 12. 28.까지 의견 제출</p>' : '<p>다음과 같이 공고합니다.</p>';
   };
-  const r = await refreshNotices({ request, file, now: new Date('2026-12-09T10:00:00+09:00') });
+  // 붙임 한글 파일(흉내) — 본청 예고는 본문에 마감일이 없고 붙임에만 있다
+  const section = '<hs:sec><hp:p><hp:run><hp:t>의견이 있는 분은 2026년 12월 26일까지 의견서를 제출하여 주시기 바랍니다.</hp:t></hp:run></hp:p></hs:sec>';
+  const download = async (name, real) => { asked.push(real); return zipBuffer([{ name: 'mimetype', data: Buffer.from('application/hwp+zip') }, { name: 'Contents/section0.xml', data: Buffer.from(section) }]); };
+  const r = await refreshNotices({ request, download, file, now: new Date('2026-12-09T10:00:00+09:00') });
   assert.equal(r.count, 3);
   const data = loadNotices(file);
   const open = queryNotices(data, { sido: '대전', today: '2026-12-09' });
-  // 서구(본문 마감 12. 28.)와 본청(공고 12. 4. + 20일 = 12. 24. 추정) — 마감이 가까운 순. 11. 1. 중구는 마감 지남
-  assert.deepEqual(open.map((x) => [x.org, x.deadline, x.estimated]), [['대전광역시', '2026-12-24', true], ['대전광역시 서구', '2026-12-28', false]]);
-  assert.equal(open[0].dday, 15);
+  // 서구(본문 마감 12. 28.)와 본청(붙임 마감 12. 26.) — 마감이 가까운 순. 11. 1. 중구는 마감 지남
+  assert.deepEqual(open.map((x) => [x.org, x.deadline, x.estimated]), [['대전광역시', '2026-12-26', false], ['대전광역시 서구', '2026-12-28', false]]);
+  assert.equal(open[0].dday, 17);
+  assert.ok(asked.includes('6110000_인사_1.hwpx'));
+  assert.equal(data.items.find((x) => x.pbancSn === '1588').deadlineFrom, 'attach');
   assert.deepEqual(queryNotices(data, { sido: '대전', sigungu: '본청', today: '2026-12-09' }).map((x) => x.org), ['대전광역시']);
-  assert.deepEqual(queryNotices(data, { q: '주차장', status: 'closed', today: '2026-12-09' }).map((x) => x.sigungu), ['중구']);
+  assert.deepEqual(queryNotices(data, { q: '주차장', status: 'closed', today: '2026-12-09' }).map((x) => [x.sigungu, x.estimated]), [['중구', true]]);
   assert.deepEqual(queryNotices(data, { kind: '규칙', status: '', today: '2026-12-09' }).length, 1);
   assert.deepEqual(noticePlaces(data), { 대전: ['서구', '중구'] });
   const rss = noticesRss(open, { title: '입법예고 대전', link: 'http://x/notices.html' });
   assert.match(rss, /<rss version="2.0">[\s\S]*<item><title>대전광역시 지방공무원 인사 규칙/);
-  assert.match(rss, /의견 마감 2026-12-24\(추정\)/);
+  assert.match(rss, /의견 마감 2026-12-26/);
   const ics = noticesIcs(open, { title: '입법예고 대전' });
-  assert.match(ics, /BEGIN:VCALENDAR[\s\S]*DTSTART;VALUE=DATE:20261224[\s\S]*END:VCALENDAR/);
+  assert.match(ics, /BEGIN:VCALENDAR[\s\S]*DTSTART;VALUE=DATE:20261226[\s\S]*END:VCALENDAR/);
 });

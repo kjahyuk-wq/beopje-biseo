@@ -2,7 +2,7 @@
  * 입법예고 모아보기 — 전국 자치법규 입법예고를 자치법규정보시스템(ELIS)에서 받아 모아 둔다(2026. 12. 9.). AI는 쓰지 않는다.
  *
  * 받는 것: ELIS 입법예고 목록(전국, 한 쪽 20건) — 자치단체·제목·공고번호·공고일. 지난 한 달이 1,461건(2026. 12. 9. 실측).
- * 의견 마감일: ELIS 화면 본문에 “○○까지”가 있으면 그 날, 없으면(대부분 붙임 한글 파일에만 있음)
+ * 의견 마감일: ELIS 화면 본문에 “○○까지”가 있으면 그 날, 없으면 붙임 한글 파일(hwp·hwpx, 두 개까지)을 받아 읽고, 그래도 없으면
  *   공고일 + 20일로 짐작하고 ‘추정’으로 표시한다 — 「행정절차법」 제43조: 자치법규 입법예고기간은 특별한 사정이 없으면 20일 이상.
  *   기관 조례가 더 길게 정한 곳이 있어 실제 마감은 원문으로 확인하라고 화면에 안내한다.
  * 원문 주소: https://www.elis.go.kr/lgsltntc/lgsltNtcDtl?pbancSn=…&srchCtpvCd=…&srchSggCd=… (주소로 바로 열림, 2026. 12. 9. 확인)
@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from '../config.js';
 import { REGIONS } from './api.js';
-import { elisRequest, elisText, elisEnabled } from './elis.js';
+import { elisRequest, elisText, elisEnabled, elisNoticeFile } from './elis.js';
+import { extractBlocks } from '../extract/index.js';
 
 const DIR = process.env.NOTICES_DIR ? path.resolve(process.env.NOTICES_DIR) : path.join(ROOT, 'out', 'notices');
 const FILE = path.join(DIR, 'notices.json');
@@ -80,6 +81,15 @@ export function deadlineIn(text, noticedAt = '') {
   return null;
 }
 
+/** 상세 화면의 붙임 [{ name, real }] — fnFileDown('보이는 이름','저장 이름') */
+export const noticeFiles = (html) => [...String(html).matchAll(/fnFileDown\('([^']+)','([^']+)'\)/g)].map((m) => ({ name: m[1], real: m[2] }));
+
+/** 한글 파일 → 글(문단과 표 칸) */
+function hwpText(buf) {
+  const { blocks } = extractBlocks(buf);
+  return blocks.map((b) => (b.type === 'table' ? (b.rows ?? []).map((r) => r.map((c) => (typeof c === 'string' ? c : c?.text ?? '')).join(' ')).join('\n') : b.text ?? '')).join('\n');
+}
+
 /** 원문 주소 */
 export const noticeUrl = (x) => `${HOST}/lgsltntc/lgsltNtcDtl?pbancSn=${encodeURIComponent(x.pbancSn)}&srchCtpvCd=${encodeURIComponent(x.ctpv)}&srchSggCd=${encodeURIComponent(x.sgg)}`;
 
@@ -104,7 +114,7 @@ function enrich(x) {
  * 받아 오기 — 지난 days일 목록 전체(전국), 새로 본 예고는 본문을 열어 마감일을 찾는다(한 번에 detailMax건까지, 나머지는 다음 번에)
  * @param opts { days, detailMax, request(테스트용 흉내), now, log }
  */
-export async function refreshNotices({ days = 45, detailMax = 200, request = elisRequest, now = new Date(), log = () => {}, file = FILE } = {}) {
+export async function refreshNotices({ days = 45, detailMax = 200, request = elisRequest, download = elisNoticeFile, now = new Date(), log = () => {}, file = FILE } = {}) {
   if (!elisEnabled() && request === elisRequest) throw new Error('ELIS를 쓰지 않도록 설정되어 있습니다(ELIS=0)');
   const old = loadNotices(file);
   const byId = new Map(old.items.map((x) => [x.id, x]));
@@ -122,14 +132,21 @@ export async function refreshNotices({ days = 45, detailMax = 200, request = eli
   } while (page <= pages);
   if (got < total) log(`입법예고 목록 ${total}건 가운데 ${got}건만 받았습니다`);
   log(`입법예고 목록 ${got}건 (${from} ~ ${to})`);
-  // 본문 — 아직 열어 보지 않은, 의견을 받고 있을 만한(공고 30일 안) 것만
-  const fresh = [...byId.values()].filter((x) => !x.checked && x.noticedAt >= addDays(to, -30)).sort((a, b) => b.noticedAt.localeCompare(a.noticedAt)).slice(0, detailMax);
+  // 본문 — 아직 열어 보지 않은(붙임을 읽기 전에 열어 마감일을 못 찾은 것 포함), 의견을 받고 있을 만한(공고 30일 안) 것만
+  const fresh = [...byId.values()].filter((x) => (!x.checked || (!x.deadline && x.deadlineFrom === undefined)) && x.noticedAt >= addDays(to, -30)).sort((a, b) => b.noticedAt.localeCompare(a.noticedAt)).slice(0, detailMax);
   for (const x of fresh) {
     try {
       const html = await request('POST', '/lgsltntc/lgsltNtcDtl', { pbancSn: x.pbancSn, srchCtpvCd: x.ctpv, srchSggCd: x.sgg, curPage: '1' });
       const text = elisText(html);
       const dept = text.match(/부서\s*\n(?:부서\s*\n)?([^\n]{2,40})/)?.[1]?.replace(/^부서\s*/, '').trim() || null;
-      Object.assign(x, { checked: true, deadline: deadlineIn(text, x.noticedAt) ?? null, dept });
+      let deadline = deadlineIn(text, x.noticedAt), from = deadline ? 'body' : null;
+      // 본문에 없으면 붙임 한글 파일에서 — 입법예고문은 대부분 붙임에 “○○까지 의견 제출”이 있다
+      for (const file of noticeFiles(html).filter((a) => /\.hwpx?$/i.test(a.name)).slice(0, 2)) {
+        if (deadline) break;
+        try { deadline = deadlineIn(hwpText(await download(file.name, file.real)), x.noticedAt); if (deadline) from = 'attach'; }
+        catch (e) { log(`붙임을 읽지 못함 ${file.name}: ${e.message}`); }
+      }
+      Object.assign(x, { checked: true, deadline: deadline ?? null, deadlineFrom: from, dept });
     } catch (e) { log(`본문을 읽지 못함 ${x.title}: ${e.message}`); }
   }
   const keep = addDays(to, -KEEP_DAYS);

@@ -259,3 +259,34 @@ export async function getDirectiveByMst(mst, home) {
 
 /** 입법예고 모아보기(src/law/notices.js)가 같은 세션·요청 줄을 쓴다 — 0.6초 간격과 세션 다시 열기를 함께 지키려고 */
 export { request as elisRequest, htmlText as elisText };
+
+/** ELIS 화면의 fnMakeIntervalDate()와 같은 꼴: 'chkTime_' + 연월일시분초 */
+const chkTime = () => { const d = new Date(); return 'chkTime_' + d.getFullYear() + (d.getMonth() + 1) + d.getDate() + d.getHours() + d.getMinutes() + d.getSeconds(); };
+/**
+ * 입법예고 붙임 파일 받기 — 화면과 같은 두 단계: 확인(attListDownAajx) → 파일(attFileDown.do). 요청 줄을 함께 쓴다.
+ * adFileNm·realFileNm은 상세 화면의 fnFileDown('보이는 이름','저장 이름') 그대로. 너무 큰 파일(10MB 넘음)은 받지 않는다
+ */
+export function elisNoticeFile(adFileNm, realFileNm) {
+  const turn = line.then(async () => {
+    await open();
+    await throttle();
+    const pre = await fetch(HOST + '/lgsltntc/attListDownAajx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-CSRF-TOKEN': session.csrf, 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': UA, Referer: HOST + '/lgsltntc/lgsltNtcDtl', Cookie: cookieHeader() },
+      body: new URLSearchParams({ _csrf: session.csrf, adFileNm, realFileNm }), signal: AbortSignal.timeout(15000),
+    });
+    absorb(pre);
+    const ok = (await pre.text()).trim();
+    if (!pre.ok || !ok || /^(?:false|null)$/i.test(ok)) throw new Error('ELIS가 붙임 내려받기를 허용하지 않았습니다');
+    await throttle();
+    const res = await fetch(`${HOST}/lgsltntc/attFileDown.do?${new URLSearchParams({ adFileNm, realFileNm, chkTime: chkTime() })}`, { headers: { 'User-Agent': UA, Referer: HOST + '/lgsltntc/lgsltNtcDtl', Cookie: cookieHeader() }, signal: AbortSignal.timeout(30000) });
+    if (!res.ok) throw new Error(`ELIS 붙임 내려받기 실패: HTTP ${res.status}`);
+    absorb(res);
+    if (+(res.headers.get('content-length') ?? 0) > 10 * 1024 * 1024) throw new Error('붙임이 너무 큽니다');
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 10 * 1024 * 1024) throw new Error('붙임이 너무 큽니다');
+    return buf;
+  });
+  line = turn.catch(() => {});
+  return turn;
+}
