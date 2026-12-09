@@ -1,0 +1,178 @@
+/**
+ * 입법예고 모아보기 — 전국 자치법규 입법예고를 자치법규정보시스템(ELIS)에서 받아 모아 둔다(2026. 12. 9.). AI는 쓰지 않는다.
+ *
+ * 받는 것: ELIS 입법예고 목록(전국, 한 쪽 20건) — 자치단체·제목·공고번호·공고일. 지난 한 달이 1,461건(2026. 12. 9. 실측).
+ * 의견 마감일: ELIS 화면 본문에 “○○까지”가 있으면 그 날, 없으면(대부분 붙임 한글 파일에만 있음)
+ *   공고일 + 20일로 짐작하고 ‘추정’으로 표시한다 — 「행정절차법」 제43조: 자치법규 입법예고기간은 특별한 사정이 없으면 20일 이상.
+ *   기관 조례가 더 길게 정한 곳이 있어 실제 마감은 원문으로 확인하라고 화면에 안내한다.
+ * 원문 주소: https://www.elis.go.kr/lgsltntc/lgsltNtcDtl?pbancSn=…&srchCtpvCd=…&srchSggCd=… (주소로 바로 열림, 2026. 12. 9. 확인)
+ *
+ * 저장: out/notices/notices.json — { updated, items: [...] }, 공고일이 120일 넘게 지난 것은 지운다. 이 PC 안에만.
+ * 주민 연락처는 받지 않는다 — 알림은 구독 주소(RSS)와 달력(ics)으로, 받는 사람이 자기 앱에서 구독한다.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT } from '../config.js';
+import { REGIONS } from './api.js';
+import { elisRequest, elisText, elisEnabled } from './elis.js';
+
+const DIR = process.env.NOTICES_DIR ? path.resolve(process.env.NOTICES_DIR) : path.join(ROOT, 'out', 'notices');
+const FILE = path.join(DIR, 'notices.json');
+const KEEP_DAYS = 120;
+const MIN_DAYS = 20;
+const PAGE = 100; // 한 쪽 건수(화면의 ‘100건씩’) // 「행정절차법」 제43조 자치법규
+const HOST = 'https://www.elis.go.kr';
+
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+const strip = (s) => elisText(s).replace(/\s+/g, ' ').trim();
+
+/** 자치단체 이름 → { sido: '대전', sigungu: '중구' | '' } (ELIS는 “대전광역시 중구”, 본청은 “대전광역시”) */
+export function placeOf(org) {
+  const t = String(org ?? '').trim();
+  for (const [k, r] of Object.entries(REGIONS)) {
+    if (t.startsWith(r.name)) return { sido: k, sigungu: t.slice(r.name.length).trim() };
+  }
+  // 옛 이름(강원도·전라북도·광주광역시·전라남도)으로 적힌 것
+  const old = { 강원도: '강원', 전라북도: '전북', 광주광역시: '전남광주', 전라남도: '전남광주' };
+  for (const [n, k] of Object.entries(old)) if (t.startsWith(n)) return { sido: k, sigungu: t.slice(n.length).trim() };
+  return { sido: '', sigungu: '' };
+}
+
+/** 제목 → 종류 (조례·규칙·훈령·예규·기타) */
+export function kindOf(title) {
+  const t = String(title ?? '');
+  if (/조례\s*(?:\S*안)/.test(t) || /조례안/.test(t)) return '조례';
+  if (/규칙\s*(?:\S*안)/.test(t) || /규칙안/.test(t)) return '규칙';
+  if (/훈령/.test(t)) return '훈령';
+  if (/예규/.test(t)) return '예규';
+  if (/조례/.test(t)) return '조례';
+  if (/규칙/.test(t)) return '규칙';
+  return '기타';
+}
+
+/** 목록 화면 HTML → 줄 */
+export function parseNoticeList(html) {
+  const rows = [];
+  for (const m of String(html).matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)) {
+    const id = m[1].match(/fnSrchDtls\('(\d+)','(\d*)','(\d*)'\)/);
+    if (!id) continue;
+    const td = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((x) => strip(x[1]));
+    if (td.length < 3) continue;
+    const [org, title, noticeNo, noticedAt] = td;
+    rows.push({ id: `${id[1]}-${id[2]}-${id[3]}`, pbancSn: id[1], ctpv: id[2], sgg: id[3], org, title, noticeNo, noticedAt: (noticedAt ?? '').slice(0, 10) });
+  }
+  const total = +(String(html).match(/총\s*(?:<[^>]*>\s*)*([\d,]+)/)?.[1] ?? '0').replace(/,/g, '');
+  return { rows, total };
+}
+
+/**
+ * 본문 글 → 의견 마감일(YYYY-MM-DD) — “2026. 12. 28.까지”, “2026년 12월 28일(월)까지”. 의견 문장 근처의 첫 날짜만.
+ * 공고일보다 앞선 날짜는 버린다(다른 날짜를 잘못 집지 않게)
+ */
+export function deadlineIn(text, noticedAt = '') {
+  const t = String(text ?? '').replace(/\s+/g, ' ');
+  const re = /(\d{4})\s*(?:\.|년)\s*(\d{1,2})\s*(?:\.|월)\s*(\d{1,2})\s*(?:\.|일)?\s*(?:\([^)]{1,4}\)\s*)?(?:\d{1,2}\s*:\s*\d{2}\s*)?까지/g;
+  for (const m of t.matchAll(re)) {
+    const d = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    if (!noticedAt || d >= noticedAt) return d;
+  }
+  return null;
+}
+
+/** 원문 주소 */
+export const noticeUrl = (x) => `${HOST}/lgsltntc/lgsltNtcDtl?pbancSn=${encodeURIComponent(x.pbancSn)}&srchCtpvCd=${encodeURIComponent(x.ctpv)}&srchSggCd=${encodeURIComponent(x.sgg)}`;
+
+export function loadNotices(file = FILE) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return { updated: null, items: [] }; }
+}
+function saveNotices(data, file = FILE) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data));
+  fs.renameSync(tmp, file);
+}
+
+/** 한 줄에 마감일·장소·종류를 붙인다 (마감일을 본문에서 못 찾으면 공고일 + 20일, estimated) */
+function enrich(x) {
+  const p = placeOf(x.org);
+  const deadline = x.deadline ?? (x.noticedAt ? addDays(x.noticedAt, MIN_DAYS) : null);
+  return { ...x, ...p, kind: kindOf(x.title), deadline, estimated: !x.deadline };
+}
+
+/**
+ * 받아 오기 — 지난 days일 목록 전체(전국), 새로 본 예고는 본문을 열어 마감일을 찾는다(한 번에 detailMax건까지, 나머지는 다음 번에)
+ * @param opts { days, detailMax, request(테스트용 흉내), now, log }
+ */
+export async function refreshNotices({ days = 45, detailMax = 200, request = elisRequest, now = new Date(), log = () => {}, file = FILE } = {}) {
+  if (!elisEnabled() && request === elisRequest) throw new Error('ELIS를 쓰지 않도록 설정되어 있습니다(ELIS=0)');
+  const old = loadNotices(file);
+  const byId = new Map(old.items.map((x) => [x.id, x]));
+  const to = iso(now), from = addDays(to, -days);
+  const form = (page) => ({ ctpvCd: '', sggCd: '', srchCtpvCd: '', srchSggCd: '', srchKwd: '', curPage: String(page), pageSize: String(PAGE), prmlgtYmdSt: from, prmlgtYmdEnd: to });
+  let page = 1, pages = 1, got = 0, total = 0;
+  do {
+    // 빈 쪽이 오면(세션이 잠깐 끊긴 때 등) 한 번 더 받아 본다
+    let got1 = parseNoticeList(await request('POST', '/lgsltntc/lgsltNtcList', form(page)));
+    if (!got1.rows.length && page <= pages) got1 = parseNoticeList(await request('POST', '/lgsltntc/lgsltNtcList', form(page)));
+    if (page === 1) { total = got1.total; pages = Math.min(100, Math.max(1, Math.ceil(total / PAGE))); }
+    for (const r of got1.rows) { byId.set(r.id, { ...(byId.get(r.id) ?? {}), ...r }); got++; }
+    if (!got1.rows.length) { log(`입법예고 목록 ${page}쪽이 비어 그만 받습니다`); break; }
+    page++;
+  } while (page <= pages);
+  if (got < total) log(`입법예고 목록 ${total}건 가운데 ${got}건만 받았습니다`);
+  log(`입법예고 목록 ${got}건 (${from} ~ ${to})`);
+  // 본문 — 아직 열어 보지 않은, 의견을 받고 있을 만한(공고 30일 안) 것만
+  const fresh = [...byId.values()].filter((x) => !x.checked && x.noticedAt >= addDays(to, -30)).sort((a, b) => b.noticedAt.localeCompare(a.noticedAt)).slice(0, detailMax);
+  for (const x of fresh) {
+    try {
+      const html = await request('POST', '/lgsltntc/lgsltNtcDtl', { pbancSn: x.pbancSn, srchCtpvCd: x.ctpv, srchSggCd: x.sgg, curPage: '1' });
+      const text = elisText(html);
+      const dept = text.match(/부서\s*\n(?:부서\s*\n)?([^\n]{2,40})/)?.[1]?.replace(/^부서\s*/, '').trim() || null;
+      Object.assign(x, { checked: true, deadline: deadlineIn(text, x.noticedAt) ?? null, dept });
+    } catch (e) { log(`본문을 읽지 못함 ${x.title}: ${e.message}`); }
+  }
+  const keep = addDays(to, -KEEP_DAYS);
+  const items = [...byId.values()].filter((x) => x.noticedAt >= keep).sort((a, b) => b.noticedAt.localeCompare(a.noticedAt) || b.pbancSn - a.pbancSn);
+  const data = { updated: new Date(now).toISOString(), items };
+  saveNotices(data, file);
+  return { count: items.length, fetched: got, detailed: fresh.length };
+}
+
+/**
+ * 거르기 — { sido, sigungu, q(낱말, 띄어 쓰면 모두 들어간 것), status: 'open'|'closed'|'', kind }
+ *   sigungu '본청'이면 시·도 본청만. 마감이 가까운 순(의견 받는 중), 지난 것은 최근 순
+ */
+export function queryNotices(data, { sido = '', sigungu = '', q = '', status = 'open', kind = '', today = iso(new Date()), limit = 300 } = {}) {
+  const words = String(q).trim().split(/\s+/).filter(Boolean).map((w) => w.toLowerCase());
+  const list = data.items.map(enrich).filter((x) => (!sido || x.sido === sido)
+    && (!sigungu || (sigungu === '본청' ? !x.sigungu : x.sigungu === sigungu))
+    && (!kind || x.kind === kind)
+    && words.every((w) => `${x.title} ${x.org}`.toLowerCase().includes(w))
+    && (status === 'open' ? x.deadline >= today : status === 'closed' ? x.deadline < today : true));
+  list.sort(status === 'open' ? (a, b) => a.deadline.localeCompare(b.deadline) || b.noticedAt.localeCompare(a.noticedAt) : (a, b) => b.noticedAt.localeCompare(a.noticedAt));
+  return list.slice(0, limit).map((x) => ({ ...x, url: noticeUrl(x), dday: Math.round((new Date(x.deadline + 'T00:00:00') - new Date(today + 'T00:00:00')) / 864e5) }));
+}
+
+/** 시·도별 시·군·구 이름(자료에 있는 것만) — 화면의 고르기 칸 */
+export function noticePlaces(data) {
+  const m = {};
+  for (const x of data.items) { const p = placeOf(x.org); if (!p.sido) continue; (m[p.sido] ??= new Set()); if (p.sigungu) m[p.sido].add(p.sigungu); }
+  return Object.fromEntries(Object.keys(REGIONS).filter((k) => m[k]).map((k) => [k, [...m[k]].sort((a, b) => a.localeCompare(b, 'ko'))]));
+}
+
+const xml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** 구독 주소(RSS 2.0) */
+export function noticesRss(list, { title, link }) {
+  const items = list.slice(0, 100).map((x) => `<item><title>${xml(x.title)}</title><link>${xml(x.url)}</link><guid isPermaLink="false">elis-${xml(x.id)}</guid><pubDate>${new Date(x.noticedAt + 'T09:00:00+09:00').toUTCString()}</pubDate><description>${xml(`${x.org} · 공고 ${x.noticedAt} · 의견 마감 ${x.deadline}${x.estimated ? '(추정)' : ''}`)}</description></item>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${xml(title)}</title><link>${xml(link)}</link><description>자치법규 입법예고 (자료: 자치법규정보시스템 ELIS, 법제비서)</description><language>ko</language>${items}</channel></rss>`;
+}
+
+/** 달력(ics) — 의견 마감일을 하루 일정으로 */
+export function noticesIcs(list, { title }) {
+  const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => '\\' + c).replace(/\r?\n/g, '\\n');
+  const d = (s) => s.replace(/-/g, '');
+  const ev = list.slice(0, 200).map((x) => ['BEGIN:VEVENT', `UID:elis-${x.id}@beopje-biseo`, `DTSTAMP:${d(x.noticedAt)}T000000Z`, `DTSTART;VALUE=DATE:${d(x.deadline)}`, `DTEND;VALUE=DATE:${d(addDays(x.deadline, 1))}`,
+    `SUMMARY:${esc(`의견 마감${x.estimated ? '(추정)' : ''}: ${x.title}`)}`, `DESCRIPTION:${esc(`${x.org} · 공고 ${x.noticedAt}\n${x.url}`)}`, `URL:${x.url}`, 'END:VEVENT'].join('\r\n'));
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//beopje-biseo//notices//KO', `X-WR-CALNAME:${esc(title)}`, ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n';
+}

@@ -279,7 +279,7 @@ function reportScript() {
  * @param local 광역 본청이면 localCoverage(r) — 위임 공백마다 산하 시·군·구가 조례로 정했는지
  * @param fresh 7일 전 무렵 검진과 견준 것(src/checkup/history.js freshMarks) — { prevDay, span(며칠), ids: Map(placeKey → 이름표), gaps: Set('법령|조'), rules(규칙 개선으로 찾은 곳 수) }. 새로 생긴 항목에 ‘새로’ 표시와 ‘새로 생긴 것만’ 거르기를 단다. 없으면 표시 없이
  */
-export function renderCheckupReport(r, { local = new Map(), fresh = null } = {}) {
+export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHref = null } = {}) {
   const items = checkupItems(r, { fresh, local });
   const counts = bucketCounts(items);
   const buckets = bucketGroups(items);
@@ -355,6 +355,7 @@ ${items.length ? `<div class="tools3" role="search">
 ${freshN ? '<label><input type="checkbox" id="newOnly"> 새로 생긴 것만</label>' : ''}
 ${depts.length > 1 ? `<label>부서 <select id="dept" aria-label="담당 부서"><option value="">전체</option>${depts.map((v) => `<option>${h(v)}</option>`).join('')}${anyNoDept ? '<option value="__none__">부서 정보 없음</option>' : ''}</select></label>` : ''}
 <span class="count" id="shown" aria-live="polite"></span><span class="sp"></span>
+${deptHref ? `<a class="linkbtn" href="${h(deptHref)}" download title="고칠 곳·확인할 곳을 소관 부서별로 나눈 엑셀 — 부서에 나눠 보내고 처리 결과를 받을 때">부서별 배정표(엑셀)</a>` : ''}
 <button class="linkbtn" id="openAll" type="button">모두 펼치기</button><button class="linkbtn" id="closeAll" type="button">모두 접기</button>
 </div>` : ''}
 <p class="scope">자치법규 <b>${r.ordinances.toLocaleString()}</b>건, 법령 인용 <b>${r.citations.toLocaleString()}</b>곳을 ${r.dataSnapshot ? `법제처 저장본(${h(dot(r.dataSnapshot))})의 법령` : '법제처 현행 법령'}과 맞대 봤습니다. 정해 둔 기준으로 찾은 결과라 다시 돌려도 같습니다.</p>

@@ -1,0 +1,63 @@
+// 입법예고 모아보기(2026. 12. 9.) — ELIS 목록 읽기, 마감일 찾기·추정, 거르기, 구독 주소·달력. 실제 ELIS는 부르지 않는다
+process.env.LAW_OFFLINE = '1';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const { parseNoticeList, deadlineIn, placeOf, kindOf, refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs, noticeUrl } = await import('../src/law/notices.js');
+
+const row = (sn, c, s, org, title, no, day) => `<tr><td>${org}</td><td><a href="#" onclick="fnSrchDtls('${sn}','${c}','${s}')">${title}</a></td><td>${no}</td><td>${day}</td></tr>`;
+const LIST = `<p>총 <strong>3</strong>건</p><table>${[
+  row('839', '30', '170', '대전광역시 서구', '「대전광역시 서구 후생복지에 관한 조례」 일부개정조례안 입법예고', '서구 공고 제2026-2202호', '2026-12-08'),
+  row('1588', '30', '000', '대전광역시', '대전광역시 지방공무원 인사 규칙 일부개정규칙안 입법예고', '대전광역시 입법예고 제2026-76호', '2026-12-04'),
+  row('901', '30', '140', '대전광역시 중구', '대전광역시 중구 주차장 설치 및 관리 조례 일부개정조례안 입법예고', '중구 공고 제2026-1000호', '2026-11-01'),
+].join('')}</table>`;
+
+test('목록 읽기·장소·종류', () => {
+  const { rows, total } = parseNoticeList(LIST);
+  assert.equal(total, 3);
+  assert.equal(rows.length, 3);
+  assert.deepEqual([rows[0].id, rows[0].org, rows[0].noticedAt], ['839-30-170', '대전광역시 서구', '2026-12-08']);
+  assert.deepEqual(placeOf('대전광역시 중구'), { sido: '대전', sigungu: '중구' });
+  assert.deepEqual(placeOf('대전광역시'), { sido: '대전', sigungu: '' });
+  assert.equal(placeOf('전라남도 순천시').sido, '전남광주');
+  assert.equal(kindOf(rows[0].title), '조례');
+  assert.equal(kindOf(rows[1].title), '규칙');
+  assert.equal(kindOf('○○ 복무 규정 일부개정훈령안 입법예고'), '훈령');
+  assert.match(noticeUrl(rows[0]), /lgsltNtcDtl\?pbancSn=839&srchCtpvCd=30&srchSggCd=170$/);
+});
+
+test('마감일: 본문의 “까지”, 공고일보다 앞선 날짜는 버림', () => {
+  assert.equal(deadlineIn('의견이 있는 분은 2026. 12. 28.까지 제출', '2026-12-08'), '2026-12-28');
+  assert.equal(deadlineIn('2026년 12월 30일(수)까지 의견서를 제출', '2026-12-08'), '2026-12-30');
+  assert.equal(deadlineIn('2025. 1. 1.까지 시행한 … 2026. 12. 28.까지', '2026-12-08'), '2026-12-28');
+  assert.equal(deadlineIn('다음과 같이 공고합니다.', '2026-12-08'), null);
+});
+
+test('받아 오기(흉내) → 거르기·마감 추정·구독 주소·달력', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'notices-')), 'n.json');
+  const asked = [];
+  const request = async (method, p, form) => {
+    asked.push(p);
+    if (p.endsWith('lgsltNtcList')) return form.curPage === '1' ? LIST : '<table></table>';
+    return form.pbancSn === '839' ? '<div>부서</div><div>운영지원과</div><p>2026. 12. 28.까지 의견 제출</p>' : '<p>다음과 같이 공고합니다.</p>';
+  };
+  const r = await refreshNotices({ request, file, now: new Date('2026-12-09T10:00:00+09:00') });
+  assert.equal(r.count, 3);
+  const data = loadNotices(file);
+  const open = queryNotices(data, { sido: '대전', today: '2026-12-09' });
+  // 서구(본문 마감 12. 28.)와 본청(공고 12. 4. + 20일 = 12. 24. 추정) — 마감이 가까운 순. 11. 1. 중구는 마감 지남
+  assert.deepEqual(open.map((x) => [x.org, x.deadline, x.estimated]), [['대전광역시', '2026-12-24', true], ['대전광역시 서구', '2026-12-28', false]]);
+  assert.equal(open[0].dday, 15);
+  assert.deepEqual(queryNotices(data, { sido: '대전', sigungu: '본청', today: '2026-12-09' }).map((x) => x.org), ['대전광역시']);
+  assert.deepEqual(queryNotices(data, { q: '주차장', status: 'closed', today: '2026-12-09' }).map((x) => x.sigungu), ['중구']);
+  assert.deepEqual(queryNotices(data, { kind: '규칙', status: '', today: '2026-12-09' }).length, 1);
+  assert.deepEqual(noticePlaces(data), { 대전: ['서구', '중구'] });
+  const rss = noticesRss(open, { title: '입법예고 대전', link: 'http://x/notices.html' });
+  assert.match(rss, /<rss version="2.0">[\s\S]*<item><title>대전광역시 지방공무원 인사 규칙/);
+  assert.match(rss, /의견 마감 2026-12-24\(추정\)/);
+  const ics = noticesIcs(open, { title: '입법예고 대전' });
+  assert.match(ics, /BEGIN:VCALENDAR[\s\S]*DTSTART;VALUE=DATE:20261224[\s\S]*END:VCALENDAR/);
+});

@@ -53,6 +53,9 @@ window.fetch = (url, opts = {}) => {
   return nativeFetch(url, opts);
 };
 
+/* 새 창으로 여는 화면(입법예고 모아보기 등) — data-href */
+for (const b of document.querySelectorAll('button[data-href]')) b.addEventListener('click', () => window.open(b.dataset.href, '_blank', 'noopener'));
+
 /* ── 상태 ─────────────────────────────────────────── */
 let status = null;
 /** 내 키로 AI를 쓰는 상태인가 (저장된 AI 답만 쓰는 서버에서는 내 키를 쓰지 않는다) */

@@ -41,10 +41,15 @@ function dosTime(d = new Date()) {
 }
 
 export function writeHwpx(pkg, file) {
+  fs.writeFileSync(file, zipBuffer(pkg.entries));
+}
+
+/** [{ name, data }] → zip 파일 내용(mimetype은 맨 앞에 압축 없이) — 한글 파일과 엑셀 파일(src/xlsx-write.js)이 함께 쓴다 */
+export function zipBuffer(entries) {
   const locals = [], centrals = [];
   let offset = 0;
   const { time, date } = dosTime();
-  const ordered = [...pkg.entries].sort((a, b) => (a.name === 'mimetype' ? -1 : b.name === 'mimetype' ? 1 : 0));
+  const ordered = [...entries].sort((a, b) => (a.name === 'mimetype' ? -1 : b.name === 'mimetype' ? 1 : 0));
   for (const e of ordered) {
     const name = Buffer.from(e.name, 'utf8');
     const store = e.name === 'mimetype' || /\.(png|jpe?g|gif|bmp)$/i.test(e.name);
@@ -68,5 +73,5 @@ export function writeHwpx(pkg, file) {
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(ordered.length, 8); end.writeUInt16LE(ordered.length, 10);
   end.writeUInt32LE(cenSize, 12); end.writeUInt32LE(offset, 16);
-  fs.writeFileSync(file, Buffer.concat([...locals, ...centrals, end]));
+  return Buffer.concat([...locals, ...centrals, end]);
 }

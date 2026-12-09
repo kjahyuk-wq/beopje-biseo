@@ -53,6 +53,8 @@ import { runCheckup, placeKey } from './checkup/index.js';
 import { selfRefCount } from './checkup/selfref.js';
 import { termCount } from './checkup/terms.js';
 import { renderCheckupReport, renderFixReport } from './report/checkup-html.js';
+import { deptSheetXlsx } from './checkup/dept-sheet.js';
+import { refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs } from './law/notices.js';
 import { runFix } from './checkup/fix.js';
 import { runBulk } from './checkup/bulk.js';
 import { buildStats, batchResult, localCoverage, snapshotSigungu } from './checkup/stats.js';
@@ -84,7 +86,7 @@ const jobs = new Map();
 // 파일 이름에 쓰는 글자만 (기관 이름 등이 경로를 벗어나지 않게)
 const fileSafe = (s) => String(s).replace(/[\\/:*?"<>|.]+/g, '').trim().replace(/\s+/g, '_') || '결과';
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.hwpx': 'application/hwp+zip', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.pdf': 'application/pdf' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.hwpx': 'application/hwp+zip', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 
 function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...extra });
@@ -247,7 +249,10 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const html = path.join(outDir, `${fileSafe(r.home.org)}_조례건강검진_${r.date}.html`);
     // 바뀐 것 알림 — 지난 검진 기록과 견줘 새로 생긴 곳에 ‘새로’ 표시를 달고, 이번 결과를 기록에 남긴다(out/stats/history)
     backfillHistory(r.home.org, { jobsDir: JOBS });
-    fs.writeFileSync(html, renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r) }));
+    // 부서별 배정표(엑셀)도 같은 폴더에 — 보고서의 ‘부서별 배정표’ 단추가 이 파일을 가리킨다
+    const deptName = `${fileSafe(r.home.org)}_부서별배정표_${r.date}.xlsx`;
+    try { fs.writeFileSync(path.join(outDir, deptName), deptSheetXlsx(r, { fresh: freshMarks(r), local: localCoverage(r) })); } catch (e) { log(`부서별 배정표를 만들지 못했습니다 — ${e.message}`); }
+    fs.writeFileSync(html, renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: encodeURIComponent(deptName) }));
     fs.writeFileSync(path.join(outDir, 'checkup.json'), JSON.stringify(r));
     saveHistory(r, { via: 'job', jobId: job.id });
     // 의견·해제 — 해제해 둔 항목의 근거 법령이 그 뒤 바뀌었으면 해제를 풀어 다시 올린다(이력에 ‘자동 되살림’)
@@ -764,13 +769,32 @@ async function handle(req, res) {
       return send(res, 404, { error: '없는 의견 기능' });
     }
     // 전국 현황: 지금까지 검진한 지자체 결과를 모은 숫자 (저장된 결과만 셈, 법제처 조회 없음)
+    // 입법예고 모아보기 — 모아 둔 목록(out/notices)을 거른다. 구독 주소(RSS)·달력(ics)도 같은 조건 (src/law/notices.js)
+    if (req.method === 'GET' && (p === '/api/notices' || p === '/notices.rss' || p === '/notices.ics')) {
+      const g = (k, n = 40) => String(u.searchParams.get(k) ?? '').slice(0, n).trim();
+      const data = loadNotices();
+      const f = { sido: g('sido', 10), sigungu: g('sigungu', 20), q: g('q', 60), status: u.searchParams.has('status') ? g('status', 10) : 'open', kind: g('kind', 4) };
+      const list = queryNotices(data, { ...f, limit: 301 });
+      const label = `입법예고 ${[f.sido || '전국', f.sigungu, f.q && `‘${f.q}’`].filter(Boolean).join(' ')}`;
+      if (p === '/notices.rss') return send(res, 200, noticesRss(list, { title: label, link: `http://${req.headers.host}/notices.html` }), 'application/rss+xml; charset=utf-8');
+      if (p === '/notices.ics') return send(res, 200, noticesIcs(list, { title: label }), 'text/calendar; charset=utf-8', { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(label.replace(/[‘’]/g, '') + '.ics')}` });
+      return send(res, 200, { updated: data.updated, places: noticePlaces(data), list: list.slice(0, 300), more: list.length > 300 });
+    }
     if (req.method === 'GET' && p === '/api/stats') return send(res, 200, buildStats(undefined, { org: getHome().org }));
     // 한꺼번에 검진한 지자체(화면 보고서가 없는 것)의 보고서는 저장된 결과로 그때 만든다
     const sm = p.match(/^\/stats\/report\/(.+)$/);
     if (req.method === 'GET' && sm) {
       const r = batchResult(sm[1]);
       if (!r) return send(res, 404, { error: '그 지자체의 검진 결과가 없습니다' });
-      return send(res, 200, withOpinions(renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r) }), r), TYPES['.html'], REPORT_SANDBOX);
+      return send(res, 200, withOpinions(renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: `/stats/dept/${encodeURIComponent(r.home.org)}` }), r), TYPES['.html'], REPORT_SANDBOX);
+    }
+    // 부서별 배정표(엑셀) — 저장된 검진 결과로 그때 만든다(src/checkup/dept-sheet.js)
+    const dpm = p.match(/^\/stats\/dept\/(.+)$/);
+    if (req.method === 'GET' && dpm) {
+      const r = batchResult(dpm[1]);
+      if (!r) return send(res, 404, { error: '그 지자체의 검진 결과가 없습니다' });
+      const name = `${fileSafe(r.home.org)}_부서별배정표_${r.date}.xlsx`;
+      return send(res, 200, deptSheetXlsx(r, { local: localCoverage(r), fresh: freshMarks(r) }), TYPES['.xlsx'], { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
     }
     // 바뀐 것 알림: 우리 기관의 가장 최근 검진을 7일 전 무렵 검진과 견준 것 (저장된 기록만 견줌, 법제처 조회 없음)
     if (req.method === 'GET' && p === '/api/changes') return send(res, 200, changesFor(getHome().org));
@@ -804,6 +828,24 @@ function openBrowser() {
 server.keepAliveTimeout = 65_000;
 server.headersTimeout = 66_000;
 loadJobs();
+// 입법예고 모아보기 — 켤 때 자료가 하루 넘게 묵었으면 받고, 그 뒤로는 한 시간마다 보아 한국 시각 새벽 5시가 지났는데 오늘 받지 않았으면 받는다
+// 시험(LAW_OFFLINE)·ELIS=0·NOTICES_AUTO=0이면 받지 않는다
+let noticesBusy = false;
+async function noticesTick() {
+  if (noticesBusy || process.env.LAW_OFFLINE || process.env.ELIS === '0' || process.env.NOTICES_AUTO === '0') return;
+  const kst = new Date(Date.now() + 9 * 3600e3);
+  const today = kst.toISOString().slice(0, 10);
+  const last = loadNotices().updated;
+  const lastKst = last ? new Date(new Date(last).getTime() + 9 * 3600e3).toISOString().slice(0, 10) : null;
+  const stale = !last || Date.now() - new Date(last).getTime() > 24 * 3600e3;
+  if (!stale && (lastKst === today || kst.getUTCHours() < 5)) return;
+  noticesBusy = true;
+  try { const r = await refreshNotices({ days: last ? 45 : 60 }); console.log(`입법예고 ${r.count}건 모음(목록 ${r.fetched}, 본문 ${r.detailed})`); }
+  catch (e) { console.log(`입법예고를 모으지 못했습니다 — ${e.message}`); }
+  finally { noticesBusy = false; }
+}
+setTimeout(noticesTick, 30_000).unref();
+setInterval(noticesTick, 3600_000).unref();
 server.on('error', (e) => {
   if (e.code !== 'EADDRINUSE') throw e;
   // 이미 켜져 있으면(두 번 실행) 새로 켜지 않고 화면만 연다 — 단, 그 포트를 쓰는 것이 이 프로그램인지 먼저 확인

@@ -1,0 +1,71 @@
+/* 입법예고 모아보기 화면 — 서버의 /api/notices로 거르고, 같은 조건의 구독 주소(/notices.rss)·달력(/notices.ics)을 만든다 (src/law/notices.js) */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const dot = (s) => (s ? s.split('-').map((v, i) => (i ? +v : v)).join('. ') + '.' : '');
+  // 고른 조건은 주소 뒤(?sido=…)에도 남긴다 — 주소를 그대로 나눠 줄 수 있게
+  const start = new URLSearchParams(location.search);
+  const st = { sido: start.get('sido') ?? '', sigungu: start.get('sigungu') ?? '', q: start.get('q') ?? '', status: start.get('status') ?? 'open', kind: start.get('kind') ?? '' };
+  let places = {};
+
+  const params = () => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(st)) if (v && !(k === 'status' && v === 'open')) p.set(k, v); return p; };
+  function fillSigungu() {
+    const sel = $('sigungu');
+    const names = places[st.sido] ?? [];
+    sel.innerHTML = '<option value="">전체</option>' + (st.sido ? '<option value="본청">본청만</option>' : '') + names.map((n) => `<option>${h(n)}</option>`).join('');
+    sel.disabled = !st.sido;
+    if (![...sel.options].some((o) => o.value === st.sigungu)) st.sigungu = '';
+    sel.value = st.sigungu;
+  }
+  function chips() {
+    for (const b of document.querySelectorAll('.chips button')) b.setAttribute('aria-pressed', String(b.dataset.status ? st.status === b.dataset.status : st.kind === b.dataset.kind));
+  }
+  async function load() {
+    const p = params();
+    history.replaceState(null, '', p.toString() ? `?${p}` : location.pathname);
+    $('ics').href = `/notices.ics${p.toString() ? `?${p}` : ''}`;
+    let data;
+    try { data = await (await fetch(`/api/notices?${p}`)).json(); } catch { data = { error: '불러오지 못했습니다' }; }
+    if (data.error) { $('count').textContent = data.error; $('list').innerHTML = ''; return; }
+    if (!Object.keys(places).length && data.places) {
+      places = data.places;
+      $('sido').innerHTML = '<option value="">전국</option>' + Object.keys(places).map((k) => `<option>${h(k)}</option>`).join('');
+      $('sido').value = st.sido;
+      fillSigungu();
+    }
+    $('updated').textContent = data.updated
+      ? `전국 지자체의 조례·규칙 입법예고를 매일 새벽 모읍니다. 마지막으로 모은 때: ${new Date(data.updated).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })} · 자료: 자치법규정보시스템(ELIS)`
+      : '아직 입법예고를 모으지 않았습니다. 서버가 처음 켜지면 몇 분 안에 모읍니다.';
+    const list = data.list ?? [];
+    $('count').textContent = `${list.length.toLocaleString()}건${data.more ? ' (앞의 300건만 보입니다 — 조건을 좁혀 보세요)' : ''}`;
+    $('empty').hidden = list.length > 0;
+    $('list').innerHTML = list.map((x) => {
+      const cls = st.status === 'closed' ? '' : x.dday <= 3 ? ' r' : x.dday <= 9 ? ' o' : '';
+      const dd = st.status === 'closed' ? '마감' : x.dday === 0 ? '오늘' : `D-${x.dday}`;
+      return `<li><span class="dd${cls}">${dd}</span><div><div class="t"><a href="${h(x.url)}" target="_blank" rel="noopener">${h(x.title)}</a></div>`
+        + `<div class="m">${h(x.org)} · 공고 ${h(dot(x.noticedAt))} · 의견 마감 ${h(dot(x.deadline))}${x.estimated ? ' <span class="est">추정</span>' : ''}${x.dept ? ` · ${h(x.dept)}` : ''}</div></div></li>`;
+    }).join('');
+  }
+
+  $('sido').addEventListener('change', (e) => { st.sido = e.target.value; st.sigungu = ''; fillSigungu(); load(); });
+  $('sigungu').addEventListener('change', (e) => { st.sigungu = e.target.value; load(); });
+  let timer;
+  $('q').value = st.q;
+  $('q').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => { st.q = e.target.value.trim(); load(); }, 300); });
+  for (const b of document.querySelectorAll('.chips button')) {
+    b.addEventListener('click', () => {
+      if (b.dataset.status) st.status = st.status === b.dataset.status ? '' : b.dataset.status;
+      else st.kind = st.kind === b.dataset.kind ? '' : b.dataset.kind;
+      chips(); load();
+    });
+  }
+  $('rss').addEventListener('click', async () => {
+    const p = params();
+    const url = `${location.origin}/notices.rss${p.toString() ? `?${p}` : ''}`;
+    try { await navigator.clipboard.writeText(url); $('rss').textContent = '복사했습니다'; }
+    catch { window.prompt('이 주소를 복사해 구독 앱에 붙여 넣으세요', url); }
+    setTimeout(() => { $('rss').textContent = '구독 주소 복사(RSS)'; }, 2000);
+  });
+  chips();
+  load();
+})();

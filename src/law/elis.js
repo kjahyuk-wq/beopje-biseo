@@ -256,3 +256,6 @@ export async function getDirectiveByMst(mst, home) {
   if (!item) throw new Error(`${home.org} 훈령·예규에서 ${alrNo}번을 찾지 못했습니다.`);
   return getDirective(item);
 }
+
+/** 입법예고 모아보기(src/law/notices.js)가 같은 세션·요청 줄을 쓴다 — 0.6초 간격과 세션 다시 열기를 함께 지키려고 */
+export { request as elisRequest, htmlText as elisText };
