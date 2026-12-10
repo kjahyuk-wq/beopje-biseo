@@ -45,10 +45,11 @@
     $('count').textContent = `${list.length.toLocaleString()}건${data.more ? ' (앞의 300건만 보입니다 — 조건을 좁혀 보세요)' : ''}`;
     $('empty').hidden = list.length > 0;
     $('list').innerHTML = list.map((x) => {
-      const cls = x.dday < 0 ? '' : x.dday <= 3 ? ' r' : x.dday <= 9 ? ' o' : '';
-      const dd = x.dday < 0 ? '마감' : x.dday === 0 ? '오늘' : `D-${x.dday}`;
+      const none = x.dday == null; // 공고일이 비어 마감일을 셀 수 없는 줄
+      const cls = none || x.dday < 0 ? '' : x.dday <= 3 ? ' r' : x.dday <= 9 ? ' o' : '';
+      const dd = none ? '미상' : x.dday < 0 ? '마감' : x.dday === 0 ? '오늘' : `D-${x.dday}`;
       return `<li><span class="dd${cls}">${dd}</span><div><div class="t"><a href="${h(x.url)}" target="_blank" rel="noopener">${h(x.title)}</a></div>`
-        + `<div class="m">${h(x.org)} · 공고 ${h(dot(x.noticedAt))} · 의견 마감 ${h(dot(x.deadline))}${x.estimated ? ' <span class="est">추정</span>' : ''}${x.dept ? ` · ${h(x.dept)}` : ''}</div></div></li>`;
+        + `<div class="m">${h(x.org)} · 공고 ${x.noticedAt ? h(dot(x.noticedAt)) : '미상'} · 의견 마감 ${none ? '원문 확인' : h(dot(x.deadline))}${x.estimated && !none ? ' <span class="est">추정</span>' : ''}${x.dept ? ` · ${h(x.dept)}` : ''}</div></div></li>`;
     }).join('');
   }
 

@@ -161,8 +161,8 @@ function renderB() {
 $('#bLock').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('#bLockMsg').textContent = '';
-  const r = await api('/api/admin/login', { key: $('#bKey').value, who: $('#bWho').value });
-  $('#bKey').value = '';
+  const r = await api('/api/admin/login', { key: $('#bKey').value, who: $('#bWho').value, otp: $('#bOtp').value });
+  $('#bKey').value = ''; $('#bOtp').value = '';
   if (!r.ok) { $('#bLockMsg').textContent = r.error || '열지 못했습니다.'; return; }
   setToken(r.token);
   try { sessionStorage.setItem('adminWho', r.who); } catch { /* 이번 화면에서만 */ }
@@ -210,6 +210,8 @@ async function byHash() {
   if (m) { showTab('a'); await pick(m[1], true); } else if (location.hash === '#log') showTab('c'); else if (location.hash === '#review') showTab('b');
 }
 addEventListener('hashchange', byHash);
+// 서버가 2단계 인증을 켰으면 인증 앱 숫자 칸을 보인다
+fetch('/api/admin').then((r) => r.json()).then((a) => { $('#bOtp').hidden = !a?.otp; }).catch(() => {});
 await load();
 await byHash();
 renderC();

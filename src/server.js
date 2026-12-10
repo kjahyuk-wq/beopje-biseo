@@ -34,6 +34,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import { ROOT, loadEnv } from './config.js';
+import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess } from './security.js';
 import { llmFromEnv, llmFrom } from './llm/index.js';
 import { searchOrgDirectives } from './law/elis.js';
 import { dotDate, lawOc, snapshotInfo, lawFallback, trackFallback, searchOwnOrdinances, listSigungu, getOrdinance, getAnnex, REGIONS, trackDataRange, warmSnapshot } from './law/api.js';
@@ -60,7 +61,7 @@ import { runBulk } from './checkup/bulk.js';
 import { buildStats, batchResult, localCoverage, snapshotSigungu } from './checkup/stats.js';
 import { saveHistory, backfillHistory, freshMarks, weeklyChanges } from './checkup/history.js';
 import { ALL_REGIONS, defaultRegions } from './enact/reference.js';
-import { orgSettings, orgSetting, singleOrg, saveSettings, saveOrg, setOrgKey, keyedOrgs, canEditOrg, adminEnabled, login, logout, adminOf, checkBasics, checkProcedure, checkLlm, checkHours, llmPublic, usage, DEFAULT_HOURS } from './admin.js';
+import { orgSettings, orgSetting, singleOrg, saveSettings, saveOrg, setOrgKey, keyedOrgs, canEditOrg, adminEnabled, login, logout, adminOf, adminPeek, checkBasics, checkProcedure, checkLlm, checkHours, llmPublic, usage, DEFAULT_HOURS } from './admin.js';
 import { runWithContext, currentContext, runWithAi, currentAi, runAsExample } from './context.js';
 import { aiOffBy, byokBases, readPersonalAi, personalProvider, testAi, redactor, plainAiError, DEFAULT_MODEL } from './llm/personal.js';
 import { runCheckupInWorker } from './checkup/worker.js';
@@ -523,7 +524,13 @@ function contextOf(req) {
   return home || author || !local ? { home, author } : null;
 }
 
+// 접속 기록(1년 넘게 보관) — 언제·어디서·무엇을·결과·관리자 이름 (src/security.js)
+const ACCESS_DIR = path.join(ROOT, 'out', 'access-log');
 const server = http.createServer((req, res) => {
+  if (accessLogOn() && shouldLog(req.url)) {
+    const at = new Date();
+    res.on('finish', () => writeAccess(ACCESS_DIR, { at, ip: req.socket.remoteAddress, method: req.method, url: req.url, status: res.statusCode, admin: adminPeek(req) }));
+  }
   const ctx = contextOf(req);
   return ctx ? runWithContext(ctx, () => handle(req, res)) : handle(req, res);
 });
@@ -545,7 +552,7 @@ async function handle(req, res) {
         const proc = loadOrgProcedure(home.org);
         const last = (s.audit ?? []).find((x) => x.org === home.org);
         return send(res, 200, {
-          enabled: adminEnabled(), org: home.org, single: singleOrg(), hasOrgKey: !!s.keys?.[home.org],
+          enabled: adminEnabled(), otp: otpEnabled(), org: home.org, single: singleOrg(), hasOrgKey: !!s.keys?.[home.org],
           legalReviewer: o.legalReviewer ?? null, noticeHead: o.noticeHead ?? null, officeAddress: o.officeAddress ?? null,
           procedure: proc?.stages?.length ? { org: home.org, source: proc.source, stages: proc.stages.length, rows: proc.schedule?.rows?.length ?? 0, edited: !!o.procedure } : null,
           llm: llmPublic(s.llm), aiOff: aiOffBy(), updated: last ? { at: last.at, who: last.who, what: last.what } : null,
@@ -553,7 +560,7 @@ async function handle(req, res) {
       }
       if (req.method === 'POST' && p === '/api/admin/login') {
         const b = await readBody(req, 4 * 1024);
-        const r = login(String(b?.key ?? ''), b?.who, req.socket.remoteAddress, home.org);
+        const r = login(String(b?.key ?? ''), b?.who, req.socket.remoteAddress, home.org, String(b?.otp ?? ''));
         return send(res, r.error ? 401 : 200, r);
       }
       const ses = adminOf(req);
@@ -844,6 +851,10 @@ async function noticesTick() {
   catch (e) { console.log(`입법예고를 모으지 못했습니다 — ${e.message}`); }
   finally { noticesBusy = false; }
 }
+// 보관 기간(기본 13개월)이 지난 접속 기록은 켤 때와 하루에 한 번 지운다
+const pruneTick = () => { if (accessLogOn()) for (const n of pruneAccess(ACCESS_DIR)) console.log(`보관 기간이 지난 접속 기록을 지웠습니다 — ${n}`); };
+setTimeout(pruneTick, 60_000).unref();
+setInterval(pruneTick, 24 * 3600_000).unref();
 setTimeout(noticesTick, 30_000).unref();
 setInterval(noticesTick, 3600_000).unref();
 server.on('error', (e) => {

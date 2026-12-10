@@ -103,3 +103,73 @@ test('입법예고 거르기 — same(같은 이름)과 status 전체', () => {
   ] };
   assert.deepEqual(queryNotices(data, { same: '주차장 설치 및 관리 조례', status: 'all', today: '2026-12-10' }).map((x) => x.id), ['1']);
 });
+
+// 2026. 12. 11. 교차 검수(코덱스·클로드)에서 나온 것 — 재현한 예를 그대로 시험으로
+test('마감일: 의견 문장 근처 날짜 먼저, 기간(~) 꼴, 없는 날·너무 먼 날 버림', () => {
+  // 다른 날짜(효력)가 앞에 있어도 의견 제출 날짜를 고른다
+  assert.equal(deadlineIn('이 조례의 효력은 2026. 12. 20.까지로 한다. 의견은 2026. 12. 28.까지 제출', '2026-12-08'), '2026-12-28');
+  assert.equal(deadlineIn('효력은 2027. 12. 31.까지 … 의견은 2026. 12. 28.까지', '2026-12-08'), '2026-12-28');
+  // 기간 꼴 — 끝에 해가 없으면 시작 해, 해를 넘기면 다음 해
+  assert.equal(deadlineIn('의견제출기간: 2026. 12. 1. ~ 12. 18.', '2026-12-01'), '2026-12-18');
+  assert.equal(deadlineIn('예고기간 : 2026. 12. 15. ~ 2027. 1. 5.', '2026-12-15'), '2027-01-05');
+  assert.equal(deadlineIn('예고기간 : 2026. 12. 15.(화) ～ 1. 4.(월)', '2026-12-15'), '2027-01-04');
+  // 없는 날은 버린다
+  assert.equal(deadlineIn('의견은 2027. 2. 30.까지', '2027-02-01'), null);
+  // 근처에 의견 말이 없어도 날짜가 하나면 그 날(놓치지 않게)
+  assert.equal(deadlineIn('2026. 12. 28.까지 보내 주십시오', '2026-12-08'), '2026-12-28');
+});
+
+test('종류: 조례 시행규칙(안)은 규칙', () => {
+  assert.equal(kindOf('대전광역시 주차장 설치 및 관리 조례 시행규칙안 입법예고'), '규칙');
+  assert.equal(kindOf('대전광역시 주차장 설치 및 관리 조례 시행규칙(안) 입법예고'), '규칙');
+  assert.equal(kindOf('대전광역시 주차장 설치 및 관리 조례 일부개정조례안 입법예고'), '조례');
+});
+
+test('같은 이름 링크 — 이름이 ‘중구 …’로 시작해도 건수와 링크가 같은 결과', () => {
+  const data = { items: [{ id: '7', org: '부산광역시 중구', title: '부산광역시 중구 주차장 설치 및 관리 조례 일부개정조례안 입법예고', noticedAt: '2026-12-01' }] };
+  const m = noticeMatcher(data, { exceptOrg: '대전광역시 중구' })('중구 주차장 설치 및 관리 조례', '대전광역시 중구');
+  assert.equal(m.n, 1);
+  assert.equal(m.same, '주차장 설치 및 관리 조례');
+  assert.deepEqual(queryNotices(data, { same: m.same, status: 'all', today: '2026-12-10' }).map((x) => x.id), ['7']);
+});
+
+test('공고일 빈 줄 — 남은 날은 비우고, 달력은 그 줄을 빼고 만든다. 긴 줄은 75바이트로 접는다', () => {
+  const data = { items: [
+    { id: '1', pbancSn: '1', ctpv: '30', sgg: '000', org: '대전광역시', title: '공고일 없는 예고', noticedAt: '' },
+    { id: '2', pbancSn: '2', ctpv: '30', sgg: '000', org: '대전광역시', title: '대전광역시 '.repeat(10) + '아주 긴 제목의 조례 일부개정조례안 입법예고', noticedAt: '2026-12-01', deadline: '2026-12-21' },
+  ] };
+  const list = queryNotices(data, { status: 'all', today: '2026-12-10' });
+  assert.equal(list.find((x) => x.id === '1').dday, null);
+  const ics = noticesIcs(list, { title: '입법예고' });
+  assert.ok(!/공고일 없는 예고/.test(ics));
+  for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75, line);
+  assert.match(ics.replace(/\r\n /g, ''), /SUMMARY:의견 마감: 대전광역시 대전광역시/);
+  assert.match(noticesRss(list, { title: 't', link: 'http://x' }), /의견 마감 미상/);
+});
+
+test('받아 오기 — 목록을 하나도 못 받으면 저장하지 않음, 붙임 실패는 다음에 다시 읽음', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'notices-')), 'n.json');
+  await assert.rejects(refreshNotices({ request: async () => '<table></table>', download: async () => Buffer.alloc(0), file }), /받지 못했습니다/);
+  assert.equal(loadNotices(file).updated, null);
+  const one = `<p>총 1건</p><table>${row('5', '30', '000', '대전광역시', '대전광역시 ○○ 조례 일부개정조례안 입법예고', '제1호', '2026-12-08')}</table>`;
+  let fail = true, downloads = 0;
+  const request = async (m, p) => (p.endsWith('lgsltNtcList') ? one : `<a onclick="fnFileDown('예고문.hwpx','a.hwpx');">붙임</a>`);
+  const section = '<hs:sec><hp:p><hp:run><hp:t>의견은 2026. 12. 28.까지 제출</hp:t></hp:run></hp:p></hs:sec>';
+  const download = async () => { downloads++; if (fail) throw new Error('끊김'); return zipBuffer([{ name: 'mimetype', data: Buffer.from('application/hwp+zip') }, { name: 'Contents/section0.xml', data: Buffer.from(section) }]); };
+  const now = new Date('2026-12-09T10:00:00+09:00');
+  await refreshNotices({ request, download, file, now });
+  assert.equal(loadNotices(file).items[0].deadline, null);
+  assert.equal(loadNotices(file).items[0].attachFail, 1);
+  fail = false;
+  await refreshNotices({ request, download, file, now });
+  const x = loadNotices(file).items[0];
+  assert.deepEqual([x.deadline, x.deadlineFrom, x.attachFail, downloads], ['2026-12-28', 'attach', undefined, 2]);
+});
+
+test('날짜는 한국 시각 — UTC 새벽(한국 오전)에도 오늘이 하루 밀리지 않음', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'notices-')), 'n.json');
+  const forms = [];
+  const one = `<p>총 1건</p><table>${row('5', '30', '000', '대전광역시', '대전광역시 ○○ 조례 일부개정조례안 입법예고', '제1호', '2026-12-08')}</table>`;
+  await refreshNotices({ request: async (m, p, f) => { if (p.endsWith('lgsltNtcList')) { forms.push(f); return one; } return '<p>없음</p>'; }, file, now: new Date('2026-12-09T23:30:00Z') });
+  assert.equal(forms[0].prmlgtYmdEnd, '2026-12-10'); // UTC 12. 9. 23:30 = 한국 12. 10. 08:30
+});

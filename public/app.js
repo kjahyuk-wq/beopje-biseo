@@ -1805,6 +1805,7 @@ async function loadAdmin() {
     <dt>AI 모델</dt><dd>${a.aiOff ? `<b>서버 AI 꺼짐</b> — 자기 키를 연결한 사람만 AI 기능을 씀${a.aiOff === 'env' ? ' (.env AI_MODE=off)' : ''}` : a.llm ? esc(`${a.llm.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${a.llm.model || '기본 모델'}`) : '서버 .env 설정'}</dd>
     ${a.updated ? `<dt>이 기관 마지막 수정</dt><dd>${esc(adWhen(a.updated.at))} · ${esc(a.updated.who)} · ${esc(a.updated.what)}</dd>` : ''}`;
   $('#adminOff').hidden = a.enabled;
+  $('#adOtp').hidden = !a.otp;
   const open = a.enabled && !!(adToken() ?? adMem);
   $('#adminLogin').hidden = !a.enabled || open;
   // 고치던 내용이 있으면 다른 화면에 갔다 와도 폼을 다시 그리지 않는다 (요약만 새로)
@@ -1814,8 +1815,8 @@ async function loadAdmin() {
 $('#adminLogin').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('#adLoginMsg').textContent = '';
-  const r = await adApi('/api/admin/login', { key: $('#adKey').value, who: $('#adWho').value });
-  $('#adKey').value = '';
+  const r = await adApi('/api/admin/login', { key: $('#adKey').value, who: $('#adWho').value, otp: $('#adOtp').value });
+  $('#adKey').value = ''; $('#adOtp').value = '';
   if (!r.ok) { $('#adLoginMsg').textContent = r.error; return; }
   adSetToken(r.token); adMem = r.token;
   loadAdmin();

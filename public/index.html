@@ -436,6 +436,7 @@
       <form id="adminLogin" class="admin-login" autocomplete="off">
         <input id="adWho" type="text" placeholder="고치는 사람 이름 (수정 기록에 남음)" aria-label="고치는 사람 이름">
         <input id="adKey" type="password" placeholder="관리자 암호" aria-label="관리자 암호" autocomplete="current-password">
+        <input id="adOtp" type="text" inputmode="numeric" maxlength="6" placeholder="인증 앱 6자리" aria-label="휴대폰 인증 앱의 6자리 숫자" autocomplete="one-time-code" hidden>
         <button class="primary" type="submit">고치기</button>
         <span id="adLoginMsg" class="err" role="alert"></span>
         <small class="muted ad-login-hint">우리 기관 관리자 암호 또는 운영자 암호</small>

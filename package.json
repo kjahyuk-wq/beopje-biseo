@@ -44,6 +44,7 @@
     "mcp": "node src/mcp/server.js",
     "setup": "node scripts/setup.js",
     "release": "node scripts/make-release.js",
+    "admin-otp": "node scripts/admin-otp.js",
     "mcp:http": "node src/mcp/http.js"
   },
   "engines": {

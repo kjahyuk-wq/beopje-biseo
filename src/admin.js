@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { ipAllowed, otpEnabled, totpOk } from './security.js';
 import { ROOT, loadEnv, kstDate } from './config.js';
 
 const SETTINGS_FILE = process.env.ORG_SETTINGS_FILE ? path.resolve(process.env.ORG_SETTINGS_FILE) : path.join(ROOT, 'org-settings.json');
@@ -129,7 +130,7 @@ export function setOrgKey(org, password, { who }) {
  *   그 기관 암호 → 그 기관 항목만 (org: 화면에서 고른 우리 기관)
  * 같은 곳(IP)에서 5번 틀리면 그곳만 잠금 — 1분, 다시 5번이면 5분, 그다음부터 30분 (LOCK_STEPS)
  */
-export function login(key, who, ip = '?', org = null) {
+export function login(key, who, ip = '?', org = null, otp = '') {
   // 오래된 기록은 버린다 — 만료된 세션, 10분 넘게 조용한 틀린 횟수(“오늘 4번, 다음 주 1번”으로 잠기지 않게)
   const now = Date.now();
   for (const [t, s] of sessions) if (s.exp < now) sessions.delete(t);
@@ -137,6 +138,7 @@ export function login(key, who, ip = '?', org = null) {
   for (const [k, v] of failsBy) if (now - (v.last ?? 0) > (v.strikes ? STRIKES_FORGET : 10 * 60_000) && now >= v.until) failsBy.delete(k);
   const f = failsBy.get(ip) ?? { n: 0, until: 0, strikes: 0 };
   if (!adminEnabled()) return { error: '관리자 암호가 정해지지 않았습니다. 서버의 .env에 ADMIN_KEY=암호 를 넣고 다시 켜세요.' };
+  if (!ipAllowed(ip)) return { error: '이 컴퓨터에서는 관리자 기능을 열 수 없습니다 — 지정한 관리용 PC에서 여세요 (.env ADMIN_ALLOW_IPS).' };
   if (Date.now() < f.until) return { error: `여러 번 틀려 잠시 잠겼습니다. ${Math.ceil((f.until - Date.now()) / 1000)}초 뒤에 다시 하세요.` };
   const name = String(who ?? '').trim().slice(0, 40);
   if (!name) return { error: '고치는 사람 이름을 적어 주세요 (수정 기록에 남습니다).' };
@@ -146,11 +148,13 @@ export function login(key, who, ip = '?', org = null) {
     const k = org && orgSettings().keys?.[org];
     if (k && crypto.timingSafeEqual(scrypt(key, k.salt), Buffer.from(k.hash, 'hex'))) role = 'org';
   }
+  // 2단계 인증 — 암호가 맞아도 휴대폰 인증 앱의 6자리 숫자가 틀리면 실패로 센다
+  if (role && otpEnabled() && !totpOk(process.env.ADMIN_OTP_SECRET, otp)) role = null;
   if (!role) {
     f.last = Date.now();
     if (++f.n >= 5) { f.until = Date.now() + LOCK_STEPS[Math.min(f.strikes ?? 0, LOCK_STEPS.length - 1)]; f.strikes = (f.strikes ?? 0) + 1; f.n = 0; }
     failsBy.set(ip, f);
-    return { error: '관리자 암호가 맞지 않습니다.' };
+    return { error: otpEnabled() ? '관리자 암호 또는 인증 앱 숫자가 맞지 않습니다.' : '관리자 암호가 맞지 않습니다.' };
   }
   failsBy.delete(ip);
   const token = crypto.randomBytes(24).toString('hex');
@@ -162,8 +166,14 @@ export function logout(token) { sessions.delete(token); }
 export function adminOf(req) {
   const s = sessions.get(String(req.headers['x-admin-token'] ?? ''));
   if (!s || s.exp < Date.now()) return null;
+  if (!ipAllowed(req.socket?.remoteAddress)) return null; // 열쇠를 다른 PC로 옮겨 써도 막는다
   s.exp = Date.now() + SESSION_MS;
   return s;
+}
+/** 접속 기록용 — 세션을 늘리지 않고 관리자 이름만 본다 */
+export function adminPeek(req) {
+  const s = sessions.get(String(req.headers['x-admin-token'] ?? ''));
+  return s && s.exp >= Date.now() ? s.who : null;
 }
 /** 이 사람이 그 기관을 고칠 수 있는지 (운영자는 모든 기관) */
 export const canEditOrg = (s, org) => !!s && (s.role === 'operator' || s.org === org);
