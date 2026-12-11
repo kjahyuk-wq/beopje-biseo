@@ -45,7 +45,7 @@ async function bulkRows(checkup) {
       const c = cautionOf(u, other);
       // 제명 변경·약칭은 법제처 자료로 확인한 것, 오기·자치법규명 정정은 닮은 이름으로 고친 것이라 늘 확인
       // 옛 중앙부처 이름은 정부조직법 연혁으로 확인한 것 — 사무 일부가 다른 기관으로 간 이름만 확인 표시
-      const sure = ['renamed', 'abbrev', 'bracket', 'localRenamed', 'ministry'].includes(u.kind);
+      const sure = ['renamed', 'abbrev', 'bracket', 'localRenamed', 'ministry', 'joHo'].includes(u.kind);
       const note = sure ? (c ? `${KIND_LABEL[u.kind]} · 확인 필요(${c.tag})` : KIND_LABEL[u.kind]) : `${KIND_LABEL[u.kind]} · 확인 필요`;
       const caution = c?.text ?? (sure ? null : `「${u.to}」${iGa(u.to)} 맞는지 확인하세요 — 이름이 아주 닮은 현행 명칭으로 고친 것입니다`);
       // “현행” 칸은 조례에 실제로 적힌 글자 — 곳마다 다르게 적혔으면 행을 나눈다
@@ -74,19 +74,22 @@ export function bulkDoc(rows, kind, home) {
   const bracket = rows.filter((r) => r.fixKind === 'bracket');
   // 자치법규 제명 변경(그 자치법규 부칙으로 확인된 것)은 오기가 아니다 — 별표 비고와 같게 따로 센다
   const localRenamed = rows.filter((r) => r.fixKind === 'localRenamed');
-  const typo = rows.filter((r) => !['renamed', 'abbrev', 'bracket', 'localRenamed', 'ministry'].includes(r.fixKind));
+  const joHo = rows.filter((r) => r.fixKind === 'joHo');
+  const typo = rows.filter((r) => !['renamed', 'abbrev', 'bracket', 'localRenamed', 'ministry', 'joHo'].includes(r.fixKind));
   const purposes = [
     ...(renamed.length && localRenamed.length ? ['상위 법령 및 자치법규의 제명 변경을 반영하'] : renamed.length ? ['상위 법령 등의 제명 변경을 반영하'] : localRenamed.length ? ['인용하는 자치법규의 제명 변경을 반영하'] : []),
     ...(abbrev.length ? ['약칭으로 인용한 법령을 정식 제명으로 고치'] : []),
     ...(typo.length ? ['인용 명칭의 오기를 바로잡'] : []),
     ...(bracket.length ? ['낫표가 빠진 인용을 바로잡'] : []),
+    ...(joHo.length ? ['인용 조문의 표기를 바로잡'] : []),
     ...(ministry.length ? ['정부조직 개편에 따른 중앙행정기관의 명칭 변경을 반영하'] : []),
   ];
   const purpose = purposes.map((p, i) => (i < purposes.length - 1 ? p + '고' : p + '기')).join(' ');
   // 정비하는 명칭의 종류도 실제로 든 것만 — 자치법규 행이 없으면 “법령의 명칭”
   const hasLocal = rows.some((r) => ['local', 'localRenamed'].includes(r.fixKind));
   const hasAdmin = rows.some((r) => r.fixKind === 'admin');
-  const named = [...(onlyMinistry ? [] : ['법령']), ...(hasAdmin ? ['행정규칙'] : []), ...(hasLocal ? ['자치법규'] : []), ...(ministry.length ? ['중앙행정기관'] : [])];
+  const hasLaw = rows.some((r) => !['local', 'localRenamed', 'ministry'].includes(r.fixKind)); // 자치법규·부처 이름만 고치면 ‘법령’을 쓰지 않는다
+  const named = [...(hasLaw ? ['법령'] : []), ...(hasAdmin ? ['행정규칙'] : []), ...(hasLocal ? ['자치법규'] : []), ...(ministry.length ? ['중앙행정기관'] : [])];
   const names = named.length > 1 ? `${named.slice(0, -1).join('ㆍ')} 및 ${named.at(-1)}의 명칭` : `${named[0]}의 명칭`;
   // 옛 중앙부처 이름은 조문에 그냥 적은 글자라 “인용하는”이 아니라 “규정된”
   const usedAs = onlyMinistry ? '규정된' : '인용하는';
@@ -97,7 +100,7 @@ export function bulkDoc(rows, kind, home) {
   const addenda = [`제1조(시행일) 이 ${kind}${eun} 공포한 날부터 시행한다.`, `제2조(유효기간) 이 ${kind}${eun} 공포 후 1개월까지 효력을 가진다.`];
   const table = [['연번', '자치법규명', '조ㆍ항ㆍ호', '현  행', '개  정', '비 고']];
   // 낫표 누락은 적힌 글자 그대로(「…법률 제38조 → 「…법률」 제38조)
-  const cite = (r, n) => (r.fixKind === 'bracket' ? n : r.fixKind === 'ministry' ? `“${n}”` : `「${n}」`);
+  const cite = (r, n) => (r.fixKind === 'bracket' ? n : r.fixKind === 'ministry' || r.fixKind === 'joHo' ? `“${n}”` : `「${n}」`);
   rows.forEach((r, i) => table.push([String(i + 1), r.ordinance.name, r.units.join(', '), cite(r, r.from), cite(r, r.to), r.note]));
   const annex = {
     label: '별표', title: `${subject} 반영을 위한 ${org} ${kind} 정비대상(제2조 관련)`, rows: table,

@@ -22,10 +22,11 @@ import { loadMinistries, ministryEdits } from './ministries.js';
 import { orNamesRo } from './split-pick.js';
 
 const TYPO_MIN = 0.8, TYPO_GAP = 0.15;
+const DOTS = /[ㆍ·‧∙•․・･]/;
 // 조례에 적힌 모양 그대로 찾는다: 띄어쓰기 유무, 가운뎃점(ㆍ·) 차이를 허용.
 // 뒤에 붙은 조사도 함께 읽어 새 이름의 받침에 맞춘다 (“「…법」으로” → “「…법률」로”)
 // 조사는 긴 것부터 맞춘다(“이라”를 “이”로 읽지 않게) — 받침 있는 꼴·없는 꼴의 짝은 JOSA_PAIRS
-const flexible = (name) => new RegExp(`「${[...name.replace(/\s+/g, '')].map((c) => (/[ㆍ·‧∙•]/.test(c) ? '[ㆍ·‧∙•]' : esc(c))).join('\\s*')}」(?:(으로|로|이든지|든지|이나|이며|이라|이란|은|는|을|를|과|와|나|며|라|란|이|가)(?=[^가-힣]|서|써|의|부터|$))?`, 'g');
+const flexible = (name) => new RegExp(`「${[...name.replace(/\s+/g, '')].map((c) => (DOTS.test(c) ? '[ㆍ·‧∙•․・･]' : esc(c))).join('\\s*')}」(?:(으로|로|이든지|든지|이나|이며|이라|이란|은|는|을|를|과|와|나|며|라|란|이|가)(?=[^가-힣]|서|써|의|부터|는|도|만|고|$))?`, 'g');
 const JOSA_PAIRS = [['이', '가'], ['은', '는'], ['을', '를'], ['과', '와'], ['이나', '나'], ['이며', '며'], ['이라', '라'], ['이란', '란'], ['이든지', '든지']];
 function josaFor(j, word) {
   const f = finalConsonant(word);
@@ -45,7 +46,7 @@ export function fixFor(issue) {
   // 바꿀 이름이 같으면(띄어쓰기·가운뎃점만 다름) 고칠 것이 없다 — “「X」”를 “「X」”로 하는 개정문을 만들지 않게
   return f && (f.kind === 'bracket' || !sameName(f.from, f.to)) ? f : null;
 }
-const sameName = (a, b) => a.replace(/[\s「」ㆍ·‧∙•]/g, '') === b.replace(/[\s「」ㆍ·‧∙•]/g, '');
+const sameName = (a, b) => a.replace(/[\s「」ㆍ·‧∙•․・･]/g, '') === b.replace(/[\s「」ㆍ·‧∙•․・･]/g, '');
 function fixOf(issue) {
   if (issue.type === 'renamed' && issue.current) {
     // 별표만 인용했어도 전부개정 뒤엔 별표 번호가 바뀌었을 수 있다
@@ -85,9 +86,10 @@ const compactName = (n) => String(n ?? '').replace(/\s+/g, '');
  */
 export function droppedWordUsed(from, to, context) {
   const words = (n) => String(n ?? '').split(/[\sㆍ·,및]+/).map((w) => w.replace(/(?:에|의|에관한|을|를)$/, '')).filter((w) => w.length >= 2);
-  const kept = compactName(to);
+  const nodot = (n) => compactName(n).replace(/[ㆍ·‧∙•․・･]/g, '');
+  const kept = nodot(to);
   // 새 이름이 옛 이름에서 글자를 빼기만 한 꼴일 때만(내용을 떼어 냄) — 「공용차량 관리 규정」→「공무용 차량 관리 규정」 같은 이름 바꿈은 아니다
-  const old = compactName(from);
+  const old = nodot(from);
   let i = 0;
   for (const c of old) if (c === kept[i]) i++;
   if (i < kept.length) return false;
@@ -103,7 +105,7 @@ export function lawKind(n) {
 }
 // 후보 앞머리에 원래 이름에 없던 부처·기관(경찰·국방·법무 …)이 붙었으면 다른 기관의 규칙
 const OFFICE = /^(?:경찰|해양경찰|국방|육군|해군|공군|법무|검찰|교정|소방|국가정보원|관세|국세|조달|통계|병무|산림|기상|특허|문화재|국가유산)/;
-const newOffice = (from, to) => OFFICE.test(compactName(to)) && compactName(to).match(OFFICE)[0] !== compactName(from).match(OFFICE)?.[0];
+const newOffice = (from, to) => (compactName(to).match(OFFICE)?.[0] ?? '') !== (compactName(from).match(OFFICE)?.[0] ?? '');
 
 /**
  * 검진 이슈 → 자치법규마다 고칠 것 { groups: [{ ordinance, fixes: [{ ...fix, issues }] }], manual: [사람이 볼 이슈] }
@@ -120,20 +122,33 @@ export function planFixes(issues) {
   // (「부동산 가격공시 및 감정평가에 관한 법률」의 감정평가 절차 → 「감정평가 및 감정평가사에 관한 법률」, 서울 SH08)
   for (const x of issues) if (x.type === 'renamed' && x.split?.pick && x.split.pick !== x.current) blocked.add(`${x.ordinance.mst}|${x.law}`);
   // 내용을 떼어 낸 “사실상 분법”: 옛 이름에만 있던 낱말(“농어업”, “신에너지”)을 조례 문장이 쓰면 이름만 바꾸면 뜻이 좁아진다 (24차 C8)
-  for (const x of issues) if (x.type === 'renamed' && x.current && droppedWordUsed(x.law, x.current, x.context)) blocked.add(`${x.ordinance.mst}|${x.law}`);
+  //   약칭으로만 쓴 조(aliasUses)의 문장도 함께 본다
+  for (const x of issues) if (x.type === 'renamed' && x.current && droppedWordUsed(x.law, x.current, [x.context, ...(x.aliasUses ?? []).map((a) => a.context)].join(' '))) blocked.add(`${x.ordinance.mst}|${x.law}`);
+  // 막힌 법령을 약칭(「…법」)으로 인용한 곳도 같이 막는다 — 약칭만 새 이름으로 바꾸면 같은 문제가 남는다
+  const blockedTo = new Set(issues.filter((x) => x.type === 'renamed' && blocked.has(`${x.ordinance.mst}|${x.law}`)).map((x) => `${x.ordinance.mst}|${x.current}`));
   const byOrd = new Map();
   const manual = [];
   for (const x of issues) {
     // 고칠 것이 없는 참고(법제처에 없는 지침, 시행 예정인 조·항·호)는 “사람이 고칠 인용”에도 넣지 않는다
     if (x.type === 'guide' || x.type === 'upcomingPart') continue;
-    const f = blocked.has(`${x.ordinance.mst}|${x.law}`) ? null : fixFor(x);
+    // 별표에서 읽은 인용은 조문 고치기로 바뀌지 않는다 — 사람 몫
+    if (x.fromAnnex) { manual.push(x); continue; }
+    // 낫표 누락은 이름을 바꾸지 않고 닫는 낫표만 넣으므로 막힌 법령이어도 고친다
+    const raw = fixFor(x);
+    const f = raw && raw.kind !== 'bracket' && (blocked.has(`${x.ordinance.mst}|${x.law}`) || (raw.kind === 'abbrev' && blockedTo.has(`${x.ordinance.mst}|${raw.to}`))) ? null : raw;
     if (!f) { manual.push(x); continue; }
     if (!byOrd.has(x.ordinance.mst)) byOrd.set(x.ordinance.mst, { ordinance: x.ordinance, fixes: [] });
     const g = byOrd.get(x.ordinance.mst);
-    const same = g.fixes.find((y) => y.from === f.from);
-    if (same) { same.locs = [...new Set([...(same.locs ?? []), ...(f.locs ?? [])])]; same.labels = same.labels && f.labels ? [...new Set([...same.labels, ...f.labels])] : undefined; same.issues.push(x); } else g.fixes.push({ ...f, issues: [x] });
+    const same = g.fixes.find((y) => y.from === f.from && y.to === f.to && y.kind === f.kind);
+    if (same) { same.locs = [...new Set([...(same.locs ?? []), ...(f.locs ?? [])])]; same.labels = same.labels && f.labels ? [...new Set([...same.labels, ...f.labels])] : undefined; /* 조를 모르는 것과 합치면 조 제한을 푼다(24차 C7) */ same.issues.push(x); } else g.fixes.push({ ...f, issues: [x] });
   }
-  return { groups: [...byOrd.values()], manual };
+  // 같은 “제2조의4호”를 법마다 다르게 고쳐야 하면(가법은 제2조제4호, 나법은 제2조의4) 글자만으로는 가를 수 없다 — 사람 몫
+  for (const g of byOrd.values()) {
+    const clash = g.fixes.filter((y) => y.kind === 'joHo' && g.fixes.some((z) => z !== y && z.kind === 'joHo' && z.from === y.from && z.to !== y.to));
+    for (const y of clash) manual.push(...y.issues);
+    g.fixes = g.fixes.filter((y) => !clash.includes(y));
+  }
+  return { groups: [...byOrd.values()].filter((g) => g.fixes.length), manual };
 }
 
 /**
@@ -175,6 +190,12 @@ export function planCheckupFixes(checkup) {
 
 export const KIND_LABEL = { ministry: '중앙행정기관 명칭 변경', joHo: '조·호 표기 정정', renamed: '제명 변경', abbrev: '약칭을 정식 제명으로', bracket: '낫표 누락 정정', typo: '법령명 오기 정정', admin: '고시·지침명 정정', local: '자치법규명 정정', localRenamed: '자치법규 제명 변경' };
 
+/** 과거 판을 일부러 인용한 자리 — 앞에 “종전의·구·개정되기 전의”, 뒤에 “(법률 제○호)” */
+export function pastEdition(text, m) {
+  const before = text.slice(Math.max(0, m.index - 20), m.index), after = text.slice(m.index + m[0].length, m.index + m[0].length + 30);
+  return /(?:종전의?|구|舊|개정되기\s*전의?|폐지되기\s*전의?)\s*$/.test(before) || /^\s*\(\s*(?:법률|대통령령|총리령|[가-힣]+부령)\s*제\s*\d+호/.test(after);
+}
+
 /** 자치법규 구조 + 고칠 것 → 수정 지시 (그 이름이 든 항·호마다 replace) */
 /**
  * 따온 글귀의 출처 — “영 제18조제1항 단서 중 “…”” 앞의 참조를 조례가 정한 약칭(“영”)까지 풀어
@@ -198,10 +219,11 @@ export function quotedSource(before, st) {
 }
 
 /** 근거 조항으로 확인한 문장이 든 항·호인지 — 같은 조이고, 그 문장(조 머리·항 번호를 뗀 글)이 이 단위의 글에 들어 있을 때 */
-const sentenceCore = (s) => compact(s).replace(/^제\d+조(?:의\d+)?(?:\([^)]*\))?/, '').replace(/^(?:[①-⑳㉑-㉟㊱-㊿]|\d+(?:의\d+)?\.|[가-하]\.)/, '');
+const noTag = (s) => String(s ?? '').replace(/<(?:개정|신설|본조신설|전문개정|제목개정|종전)[^>]*>/g, '');
+const sentenceCore = (s) => compact(noTag(s)).replace(/^제\d+조(?:의\d+)?(?:\([^)]*\))?/, '').replace(/^(?:[①-⑳㉑-㉟㊱-㊿]|\d+(?:의\d+)?\.|[가-하]\.)/, '');
 function inScope(u, scopes) {
   if (!scopes?.length) return false;
-  const label = `제${u.loc.jo}조${u.loc.joSub ? `의${u.loc.joSub}` : ''}`, text = compact(u.text);
+  const label = `제${u.loc.jo}조${u.loc.joSub ? `의${u.loc.joSub}` : ''}`, text = compact(noTag(u.text));
   return scopes.some((s) => s.label === label && s.sentences.some((t) => { const core = sentenceCore(t); return core.length >= 8 && text.includes(core); }));
 }
 
@@ -213,6 +235,8 @@ export function editsFor(st, fixes) {
     if (f.kind === 'bracket' || f.kind === 'joHo') {
       const inArticle = (u) => f.kind !== 'joHo' || !f.labels || f.labels.includes(`제${u.loc.jo}조${u.loc.joSub ? `의${u.loc.joSub}` : ''}`);
       const units = st.units.filter((u) => u.text.includes(f.from) && inArticle(u)).map((u) => u.key);
+      const longer = f.kind === 'joHo' && st.units.some((u) => units.includes(u.key) && new RegExp(`${esc(f.from)}(?:\\d|의\\s*\\d|선)`).test(u.text));
+      if (longer) continue;
       for (const k of units) edits.push({ type: 'replace', target: k, find: f.from, replace: f.to });
       if (units.length) used.push({ ...f, units });
       continue;
@@ -232,11 +256,12 @@ export function editsFor(st, fixes) {
       for (const [k, units] of byPair) { const [from, to] = k.split('\u0000'); used.push({ ...f, from, to, name: f.from, units: [...new Set(units)] }); }
       continue;
     }
-    const units = [], found = [];
+    const units = [], found = [], kept = [];
     let quoted = null;
     for (const u of st.units) {
       const seen = new Set(), here = [];
       for (const m of u.text.matchAll(flexible(f.from))) {
+        if (f.kind === 'renamed' && pastEdition(u.text, m)) { kept.push(u.key); continue; }
         // “영 제18조제1항 단서 중 “「…」 제4조 및 별표 1”은 …로 본다”처럼 다른 법령의 글귀를 따옴표로 따온 자리 — 이름만 바꾸면 따온 글귀와 어긋날 수 있다(36차 2-2)
         if (/중\s*[“"][^”"]*$/.test(u.text.slice(0, m.index))) quoted = quotedSource(u.text.slice(0, m.index), st) ?? quoted ?? true;
         // 조례에 실제로 적힌 이름(띄어쓰기·가운뎃점이 이슈의 이름과 다를 수 있다) — 별표 “현행” 칸·주요내용에 그대로
@@ -253,7 +278,7 @@ export function editsFor(st, fixes) {
       // 조사까지 든 긴 것부터: 짧은 “「옛 이름」”을 먼저 바꾸면 “「옛 이름」로”까지 바뀌어 조사를 맞출 곳이 사라진다
       edits.push(...here.sort((a, b) => b.find.length - a.find.length));
     }
-    if (units.length) used.push({ ...f, units: [...new Set(units)], found, ...(quoted ? { quoted } : {}) });
+    if (units.length) used.push({ ...f, units: [...new Set(units)], found, ...(quoted ? { quoted } : {}), ...(kept.length ? { kept: [...new Set(kept)] } : {}) });
   }
   return { edits, used };
 }
@@ -302,6 +327,7 @@ export function cautionOf(u, otherIssues) {
   if (u.locs?.length && nameSimilarity(u.from, u.to) < 0.7) return { tag: '인용 조문', text: `「${u.from}」${iGa(u.from)} 「${u.to}」${euroRo(u.to)} 크게 바뀌었습니다 — 조례 내용이 인용한 조의 현행 내용과 맞는지 확인하세요 (현행: ${(u.locTitles?.length ? u.locTitles : u.locs).join(', ')})` };
   // 연혁 판정(api.js)은 이름이 두 번 이상 바뀌어 사이 판을 다 못 본 경우도 전부개정으로 본다 — 문장은 둘 다 맞게
   if (u.issues?.some((x) => x.wholeRevision)) return { tag: '전부개정', text: `「${u.from}」${iGa(u.from)} 「${u.to}」${euroRo(u.to)} 바뀌는 사이 전부개정되었거나 제명이 여러 번 바뀌었습니다 — 이 문장에 함께 쓴 옛 법의 제도·계획·기관 이름이 「${u.to}」에 그대로 있는지 확인하세요` };
+  if (u.kept?.length) return { tag: '과거 판 인용', text: `${u.kept.join(', ')}의 「${u.from}」${eunNeun(u.from)} 개정 전 판을 가리키는 인용(“종전의”, “법률 제○호”)으로 보여 그대로 두었습니다 — 맞는지 확인하세요` };
   return null;
 }
 export function cautions(used, otherIssues) {
