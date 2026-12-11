@@ -151,11 +151,11 @@ test('웹 화면 AI: 서식 신설 요청이면 스키마에 form_insert와 번�
   const st = structureOrdinance(ordinanceFromText(RAW, NAME, resolveHome('대전광역시'), '훈령'));
   const seen = [];
   const answer = (edits) => ({ no_change_needed: false, summary: '강사 등록 신청서 신설', reason: '강사 등록 절차 마련', main_points: [], addenda: ['이 훈령은 발령한 날부터 시행한다.'], edits });
-  const cite = { type: 'replace', target: '제4조제2항', find: '적합성을 심사하여야 한다', replace: '별지 제3호서식의 신청서를 받아 적합성을 심사하여야 한다', title: '', text: '', why: '' };
+  const cite = { type: 'replace', target: '제4조제2항', find: '적합성을 심사하여야 한다', replace: '별지 제3호서식의 신청서를 받아 적합성을 심사하여야 한다', title: '', text: '', where: '', why: '' };
   const fake = (first, second) => ({ name: 'fake', model: 'fake-1', async generateJson({ user, schema }) { seen.push({ user, schema }); return { data: seen.length === 1 ? first : second, usage: {}, model: 'fake-1', provider: 'fake' }; } });
   // 첫 답은 번호를 밀어내 거부되고, 다시 쓴 답(제3호)을 받는다
-  const llm = fake(answer([{ ...cite, replace: '별지 제2호서식의 신청서를 받아 적합성을 심사하여야 한다' }, { type: 'form_insert', target: '별지 제2호서식', find: '', replace: '', title: FTITLE, text: FTEXT, why: '' }]),
-    answer([cite, { type: 'form_insert', target: '별지 제3호서식', find: '', replace: '', title: FTITLE, text: FTEXT, why: '' }]));
+  const llm = fake(answer([{ ...cite, replace: '별지 제2호서식의 신청서를 받아 적합성을 심사하여야 한다' }, { type: 'form_insert', target: '별지 제2호서식', find: '', replace: '', title: FTITLE, text: FTEXT, where: '', why: '' }]),
+    answer([cite, { type: 'form_insert', target: '별지 제3호서식', find: '', replace: '', title: FTITLE, text: FTEXT, where: '', why: '' }]));
   const labels = [{ label: '별지 제1호서식', title: '' }, { label: '별지 제2호서식', title: '' }];
   const draft = await draftOrdinanceEdits(st, llm, { intent: '강사 등록 신청서 서식을 새로 둔다', formLabels: labels });
   assert.ok(seen[0].schema.properties.edits.items.properties.type.enum.includes('form_insert'));
@@ -168,4 +168,35 @@ test('웹 화면 AI: 서식 신설 요청이면 스키마에 form_insert와 번�
   assert.ok(pkg.amendLines.includes('별지 제3호서식을 별지와 같이 신설한다.'));
   assert.ok(pkg.annexPages.some((p) => p.form && p.label === '별지 제3호서식'));
   assert.doesNotMatch(pkg.warnings.join(' '), /인용한 조문이 없습니다/);
+});
+
+test('웹 화면 AI: 서식을 말한 요청이면 현행 서식 글을 보이고 form_replace를 받는다 — 서식에 없는 글자는 거부해 다시 쓰게', async () => {
+  const { draftOrdinanceEdits, schemaFor, asksFormEdit, renderForms } = await import('../src/ordinance/draft.js');
+  const { ordinanceFromText } = await import('../src/mcp/amend.js');
+  const { structureOrdinance } = await import('../src/ordinance/structure.js');
+  const { resolveHome } = await import('../src/home.js');
+  const { composeAmendPackage } = await import('../src/amend-cli.js');
+  const { checkForms } = await import('../src/ordinance/forms.js');
+  assert.ok(asksFormEdit('별지 제1호서식의 교학과장을 교육운영과장으로 바꾼다'));
+  const sch = schemaFor('서식의 결재란을 고친다').properties.edits.items;
+  assert.ok(sch.properties.type.enum.includes('form_replace'));
+  assert.ok(sch.required.includes('where'));
+  const formTexts = { forms: new Map([['별지 제1호서식', '강사 위촉 신청서\n결재 교학과장'], ['별지 제2호서식', '강사 확인서\n교학과장 귀하']]), pool: '', unread: [], files: 1 };
+  assert.match(renderForms(formTexts), /### \[별지 제1호서식\]\n강사 위촉 신청서/);
+  const st = structureOrdinance(ordinanceFromText(RAW, NAME, resolveHome('대전광역시'), '훈령'));
+  const seen = [];
+  const answer = (edits) => ({ no_change_needed: false, summary: '서식의 부서 이름 정비', reason: '조직 개편 반영', main_points: [], addenda: ['이 훈령은 발령한 날부터 시행한다.'], edits });
+  const rep = (target, find) => ({ type: 'form_replace', target, find, replace: '교육운영과장', title: '', text: '', where: '', why: '' });
+  const llm = { name: 'fake', model: 'fake-1', async generateJson({ user, schema }) { seen.push({ user, schema }); return { data: seen.length === 1 ? answer([rep('별지 제1호서식', '교무과장'), rep('별지 제2호서식', '교학과장')]) : answer([rep('별지 제1호서식', '교학과장'), rep('별지 제2호서식', '교학과장')]), usage: {}, model: 'fake-1', provider: 'fake' }; } };
+  const draft = await draftOrdinanceEdits(st, llm, { intent: '서식의 교학과장을 교육운영과장으로 바꾼다', formTexts });
+  assert.match(seen[0].user, /## 현행 별지 서식/);
+  assert.match(seen[0].user, /결재 교학과장/);
+  assert.equal(draft.attempts, 2);
+  assert.match(draft.firstRejected[0].message, /별지 제1호서식에서 “교무과장”을\(를\) 찾지 못했습니다/);
+  assert.equal(draft.edits.filter((e) => e.type === 'form_replace').length, 2);
+  const formCheck = checkForms(draft.edits.filter((e) => e.type === 'form_replace'), formTexts);
+  const pkg = await composeAmendPackage(st, draft, { xref: false, formCheck });
+  assert.ok(pkg.amendLines.includes('별지 제1호서식 및 별지 제2호서식 중 “교학과장”을 각각 “교육운영과장”으로 한다.'));
+  assert.match(pkg.formInfo.join(' '), /별지 제1호서식: “교학과장” 1곳 있음/);
+  assert.doesNotMatch(pkg.warnings.join(' '), /서식 파일은 읽지 않았습니다/);
 });

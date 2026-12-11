@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadEnv } from './config.js';
-import { getOrdinance, searchOrdinanceByTitle, dotDate, getLaw, findLaw, lawKey } from './law/api.js';
+import { getOrdinance, searchOrdinanceByTitle, dotDate, getLaw, findLaw, lawKey, getAnnex } from './law/api.js';
 import { searchOrgDirectives } from './law/elis.js';
 import { structureOrdinance } from './ordinance/structure.js';
 import { applyEdits, isUnder, findAll } from './ordinance/edits.js';
@@ -19,8 +19,8 @@ import { curlyQuotes, nospace, escRe, safeFileName } from './bill/text.js';
 import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet } from './notice/index.js';
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
-import { draftOrdinanceEdits, validateAll, asksFormInsert } from './ordinance/draft.js';
-import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels } from './ordinance/forms.js';
+import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit } from './ordinance/draft.js';
+import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels, loadFormTexts, checkForms } from './ordinance/forms.js';
 import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
 import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
@@ -591,15 +591,21 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
   // 별표를 받았는데 읽지 못한 것(사진처럼 점으로만 된 그림, 한글·엑셀이 아닌 파일 등) — AI가 못 보므로 그 별표를 고치는 개정문은 사람이 써야 한다
   if (annexes.unread?.length) log(`⚠ 읽지 못한 별표: ${annexes.unread.join(', ')} — AI에 보여 주지 못했습니다. 이 별표를 고치는 개정문은 직접 쓰세요.`);
   // 별지 서식 신설: 현행 서식 번호(첨부 제목, 번호가 없으면 파일 머리)를 읽어 번호 규칙에 쓴다 — 서식 신설을 묻거나 지시할 때만
+  // 서식 글자 바꾸기: 서식을 말한 요청이면 서식 파일을 읽어 AI에 보이고, 바꿀 글자가 실제로 있는지 본다(같은 파일은 한 번만 받는다)
   const list0 = edits ? (Array.isArray(edits) ? edits : edits.edits) : null;
   const wantForm = list0 ? list0.some((e) => e?.type === 'form_insert') : asksFormInsert(intent);
-  const curForms = wantForm ? await existingFormLabels(ord).catch(() => ({ labels: [], unsure: true })) : { labels: [], unsure: false };
+  const wantFormText = list0 ? list0.some((e) => e?.type === 'form_replace') : asksFormEdit(intent);
+  const got = new Map();
+  const getOnce = (u) => { if (!got.has(u)) got.set(u, getAnnex(u)); return got.get(u); };
+  const formTexts = wantFormText && ord.annexes?.length ? await loadFormTexts(ord, { get: getOnce }).catch(() => null) : null;
+  if (wantFormText) log(formTexts?.files ? `별지 서식 파일 ${formTexts.files}개를 읽었습니다${formTexts.unread.length ? ` — 읽지 못함: ${formTexts.unread.join(', ')}` : ''}` : '⚠ 별지 서식 파일을 읽지 못했거나 없습니다 — 서식 글자는 바꿀 글자가 실제로 있는지 확인하세요');
+  const curForms = wantForm ? await existingFormLabels(ord, { get: getOnce }).catch(() => ({ labels: [], unsure: true })) : { labels: [], unsure: false };
   if (wantForm) log(`별지 서식: ${curForms.labels.map((x) => x.label).join(', ') || '없음'}${curForms.unsure ? ' (번호를 다 읽지 못함 — 새 서식 번호 확인 필요)' : ''}`);
   const formWarn = curForms.unsure ? [`현행 별지 서식 번호를 다 읽지 못했습니다(읽은 번호: ${curForms.labels.map((x) => x.label).join(', ') || '없음'}) — 새 서식 번호가 맞는지 확인하세요`] : [];
   let draft;
   if (edits) {
     const list = list0;
-    const { ok, errors } = validateAll(st, annexes, list, { formLabels: curForms.labels });
+    const { ok, errors } = validateAll(st, annexes, list, { formLabels: curForms.labels, formTexts });
     draft = { summary: edits.summary ?? '수정 지시로 작성', reason: edits.reason ?? '', warnings: [...(edits.warnings ?? []), ...formWarn], mainPoints: edits.main_points ?? edits.mainPoints ?? [], addenda: edits.addenda ?? ['이 조례는 공포한 날부터 시행한다.'], edits: ok, rejected: errors, noChange: !ok.length && !errors.length, failed: !ok.length && errors.length > 0, provider: 'manual', model: editsFrom, trustedNames };
   } else {
     const llm = useLlm ? llmFromEnv() : null;
@@ -620,7 +626,7 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
       context = [context, upstreamContext(entry, st.name)].filter(Boolean).join('\n\n');
     }
     log(aiStartLine('수정 지시 작성', llm));
-    draft = await draftOrdinanceEdits(st, llm, { intent, context, annexes, formLabels: curForms.labels });
+    draft = await draftOrdinanceEdits(st, llm, { intent, context, annexes, formLabels: curForms.labels, formTexts });
     if (formWarn.length && draft.edits?.some((e) => e.type === 'form_insert')) draft.warnings = [...(draft.warnings ?? []), ...formWarn];
     const rej = firstRejectLine(draft);
     if (rej) log(rej);
@@ -629,9 +635,13 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
   log(`요약: ${draft.summary}`);
   if (draft.failed) throw new Error(`수정 지시가 모두 검증에서 거부되어 개정안을 만들지 못했습니다 — ${draft.rejected.map((r) => `${r.edit.target}: ${r.message}`).join(' / ')}`);
   if (draft.noChange) { log('고칠 조문이 없습니다.'); return { st, draft, pkg: null }; }
-  const pkg = await buildAmendPackage(st, draft, outDir, { author, noticeDate, annexes });
+  // 서식 글자 바꾸기는 읽은 서식 파일로 찾은 결과(몇 곳)를 보고서에 — 못 읽었으면 composeAmendPackage가 확인 안내를 붙인다
+  const formReps = draft.edits.filter((e) => e.type === 'form_replace');
+  const formCheck = formReps.length && formTexts ? checkForms(formReps, formTexts) : null;
+  const pkg = await buildAmendPackage(st, draft, outDir, { author, noticeDate, annexes, formCheck });
   log(`개정문·신구조문대비표 작성 — ${selfCheckText(pkg)}${pkg.annexCheck ? ` · 별표 ${pkg.annexCheck.summary.ok}/${pkg.annexCheck.summary.ops} 반영${pkg.annexCheck.summary.filled ? ` · 합계 자동 맞춤 ${pkg.annexCheck.summary.filled}곳` : ''}${pkg.annexCheck.summary.sums ? ` · ⚠ 합계 안 맞음 ${pkg.annexCheck.summary.sums}곳` : ''}` : ''}`);
   for (const w of pkg.warnings) log(`⚠ 검토 필요: ${w}`);
+  for (const x of pkg.formInfo ?? []) log(`· 서식 확인: ${x}`);
   if (pkg.relatedFixes || pkg.citedBy) log(xrefLine(pkg.relatedFixes, pkg.citedBy) + (pkg.xrefCount ? ' — 보고서의 “함께 고칠 곳”' : ''));
   for (const x of pkg.citeCheck ?? []) log(`${x.level === 'error' ? '✗' : x.level === 'warn' ? '⚠' : '·'} 새 문구의 인용 확인: ${x.article ? x.article + ' ' : ''}${x.title}`);
   const f = pkg.procedure.flags;

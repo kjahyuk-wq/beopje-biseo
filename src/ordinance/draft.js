@@ -8,7 +8,7 @@ import { llmCacheDir, llmCacheKey, readLlmCache, writeLlmCache } from '../llm/ca
 import { renderStructure } from './structure.js';
 import { validateEdits } from './edits.js';
 import { isAnnexEdit, validateAnnexEdits, renderAnnexes } from './annex.js';
-import { isFormEdit, validateForms } from './forms.js';
+import { isFormEdit, isFormInsert, validateForms, checkForms } from './forms.js';
 import { resolveHome } from '../home.js';
 
 export const EDIT_SCHEMA = {
@@ -105,12 +105,40 @@ const withFormInsert = (base) => {
   item.properties.text.description += ' / form_insert: 새 서식 내용 — 한 줄에 한 문단, 표의 행은 칸을 “ | ”로 나눠 한 줄씩(이어진 행은 한 표)';
   return s;
 };
-/** 요청에 맞는 스키마 — 별표가 있는 조례, 별표 신설, 서식 신설 */
+/** 서식을 말한 요청일 때만 — 서식 글자 바꾸기(form_replace)와 서식 안 위치(where)를 더한다 */
+const withFormReplace = (base) => {
+  const s = structuredClone(base);
+  const item = s.properties.edits.items;
+  item.properties.type.enum.push('form_replace');
+  item.properties.target.description += ' / 서식 글자: “별지 제1호서식”';
+  item.properties.find.description += ' / form_replace: 현행 서식 글에 그대로 있는 바꿀 글자';
+  item.properties.replace.description += ' / form_replace: 새 글자';
+  item.properties.where = { type: 'string', description: 'form_replace: 대비표에 쓸 서식 안 위치(예: 허가원 중 결재란). 모르거나 서식 지시가 아니면 빈 문자열' };
+  item.required.push('where');
+  return s;
+};
+/** 요청에 맞는 스키마 — 별표가 있는 조례, 별표 신설, 서식 글자 바꾸기, 서식 신설. 해당 없는 요청은 스키마가 전과 같다(저장된 AI 답을 다시 쓴다) */
 export function schemaFor(intent, annexes = []) {
   const ins = asksAnnexInsert(intent);
-  const base = annexes.length ? (ins ? EDIT_SCHEMA_ANNEX_INSERT : EDIT_SCHEMA_ANNEX) : (ins ? EDIT_SCHEMA_INSERT : EDIT_SCHEMA);
-  return asksFormInsert(intent) ? withFormInsert(base) : base;
+  let s = annexes.length ? (ins ? EDIT_SCHEMA_ANNEX_INSERT : EDIT_SCHEMA_ANNEX) : (ins ? EDIT_SCHEMA_INSERT : EDIT_SCHEMA);
+  if (asksFormEdit(intent)) s = withFormReplace(s);
+  if (asksFormInsert(intent)) s = withFormInsert(s);
+  return s;
 }
+/** 개정 요청이 별지 서식(양식)을 말하는가 — 서식 글자 바꾸기를 쓸 수 있게 */
+export const asksFormEdit = (intent) => /서식|양식/.test(intent ?? '');
+/** 현행 서식 글을 AI에 보일 모양으로 — 서식마다 머리 [별지 제N호서식], 번호를 모르는 글은 한데. 길면 자른다 */
+export function renderForms(loaded, max = 6000) {
+  if (!loaded) return '';
+  const parts = [...loaded.forms].map(([label, t]) => `### [${label}]\n${t.trim()}`);
+  if (loaded.pool?.trim()) parts.push(`### (서식 번호를 나누지 못한 글)\n${loaded.pool.trim()}`);
+  const out = parts.join('\n\n');
+  return out.length > max ? `${out.slice(0, max)}\n…(뒤는 줄임)` : out;
+}
+const FORM_RULES = `## 별지 서식 글자 바꾸기 규칙
+- 현행 서식의 글자만 바꿀 때는 form_replace: target에 “별지 제1호서식”, find에 위 서식 글에 그대로 있는 글자, replace에 새 글자, where에 서식 안 위치(예: 허가원 중 결재란, 모르면 빈 문자열).
+- 같은 글자를 여러 서식에서 바꾸면 서식마다 한 건씩 냅니다. 서식 안에서 그 글자는 모두 바뀝니다.
+- 조문에서 바꾼 이름·기관명이 서식에도 있으면 서식도 함께 고칩니다.`;
 /** 개정 요청이 별지 서식(신청서·확인서 등 양식)을 새로 두라는 것인가 */
 export const asksFormInsert = (intent) => /서식|양식/.test(intent ?? '') && /신설|새로|추가|두(?:고|어|며|는|도록)|둔다|만들/.test(intent ?? '');
 const formRules = (labels) => `## 별지 서식 신설 규칙
@@ -129,10 +157,14 @@ const ANNEX_RULES = `## 별표 수정 지시 규칙
 - 행을 더하거나 빼는 등 표의 짜임이 바뀌면 annex_rewrite: target “별표 1”, title에 별표 제목, text에 새 표 전체.
 - 조문 수정에서는 row를 빈 문자열로 둡니다. 별표를 바꾸면서 조문의 “별표 N”을 가리키는 문구가 달라지면 그 조문도 고칩니다.`;
 
-function userMessage(st, intent, context, annexes = [], formLabels = []) {
+function userMessage(st, intent, context, annexes = [], formLabels = [], formTexts = null) {
   const parts = [`# 조례: ${st.name}${st.effective ? ` (시행 ${st.effective})` : ''}`, '', '## 현행 조문', renderStructure(st)];
   if (annexes.length) parts.push('', '## 현행 별표 (표의 행마다 〔○○란〕)', renderAnnexes(annexes, 4000, intent), '', ANNEX_RULES);
   if (asksAnnexInsert(intent)) parts.push('', insertRules(annexes));
+  if (asksFormEdit(intent)) {
+    const shown = renderForms(formTexts);
+    parts.push('', '## 현행 별지 서식', shown || '(서식 파일을 읽지 못했거나 서식이 없습니다 — 서식 글자를 바꾸려면 담당자가 확인한 글자를 find로)', '', FORM_RULES);
+  }
   if (asksFormInsert(intent)) parts.push('', formRules(formLabels));
   parts.push('', '## 개정 요청', intent || '(요청 없음 — 아래 상위법 개정에 맞춰 정비가 필요한지 판단)');
   if (context) parts.push('', '## 상위법 개정 내용', context);
@@ -151,31 +183,44 @@ async function call(llm, system, user, schema = EDIT_SCHEMA) {
   return res;
 }
 
-const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
+const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, where: e.where || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
 
 /**
  * 조문 지시와 별표 지시, 별지 서식 지시를 나눠 각각 검증
  * @param opts.labels 현행 별표 이름(별표 신설), opts.formLabels 현행 서식 [{ label, title }](서식 신설 — 없으면 서식 없음으로 본다)
  */
-export function validateAll(st, annexes, edits, { labels = null, formLabels = [] } = {}) {
+export function validateAll(st, annexes, edits, { labels = null, formLabels = [], formTexts = null } = {}) {
   const a = validateEdits(st, edits.filter((e) => !isAnnexEdit(e) && !isFormEdit(e)));
   const b = validateAnnexEdits(annexes, edits.filter(isAnnexEdit), { labels });
   const forms = edits.filter(isFormEdit);
   const c = forms.length ? validateForms(forms, { labels: formLabels }) : { ok: [], errors: [] };
+  // 서식 파일을 읽었으면 바꿀 글자가 그 서식에 실제로 있는지 — 없으면 거부해 AI가 다시 쓰게(번호를 나누지 못한 파일에서만 찾은 것은 받고 보고서에 확인 표시)
+  if (formTexts && (formTexts.files || formTexts.unread?.length)) {
+    const keep = [];
+    for (const e of c.ok) {
+      if (isFormInsert(e)) { keep.push(e); continue; }
+      const [r] = checkForms([e], formTexts);
+      if (r.state === 'notFound' && !r.pooled) c.errors.push({ edit: e, message: `${e.label}에서 “${e.find}”을(를) 찾지 못했습니다 — 현행 서식 글에 그대로 있는 글자를 find로` });
+      else if (r.state === 'missing') c.errors.push({ edit: e, message: `현행에 ${e.label}이(가) 없습니다 — 있는 서식: ${[...formTexts.forms.keys()].join(', ') || '번호를 읽지 못함'}` });
+      else keep.push(e);
+    }
+    c.ok = keep;
+  }
   return { ok: [...a.ok, ...b.ok, ...c.ok], errors: [...a.errors, ...b.errors, ...c.errors] };
 }
 
 /**
- * @param opts { intent, context, annexes: loadAnnexTables 결과 (있으면 별표도 고칠 수 있다), formLabels: 현행 별지 서식 이름(서식 신설 요청일 때) }
+ * @param opts { intent, context, annexes: loadAnnexTables 결과 (있으면 별표도 고칠 수 있다), formLabels: 현행 별지 서식 이름(서식 신설 요청일 때),
+ *   formTexts: loadFormTexts 결과(서식을 말한 요청일 때 — AI에 보이고 바꿀 글자를 확인) }
  * @returns { summary, reason, addenda, edits(검증 통과), rejected, noChange, model, usage, attempts }
  */
-export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', annexes = [], formLabels = [] } = {}) {
-  const user = userMessage(st, intent, context, annexes, formLabels);
+export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', annexes = [], formLabels = [], formTexts = null } = {}) {
+  const user = userMessage(st, intent, context, annexes, formLabels, formTexts);
   const schema = schemaFor(intent, annexes);
   const SYSTEM = systemFor(resolveHome(st.org));
   let res = await call(llm, SYSTEM, user, schema);
   let data = res.data;
-  let { ok, errors } = validateAll(st, annexes, data.edits.map(toEdit), { formLabels });
+  let { ok, errors } = validateAll(st, annexes, data.edits.map(toEdit), { formLabels, formTexts });
   let attempts = 1;
   const usage = [res.usage];
   let firstRejected = []; // 첫 답에서 코드 검증이 거부한 지시와 사유 — 진행 기록에 보여 준다 (AI에 보내는 글과는 상관없음)
@@ -184,7 +229,7 @@ export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', 
     const retry = `${user}\n\n## 앞서 쓴 수정 지시\n${JSON.stringify(data.edits, null, 1)}\n\n## 프로그램 검증에서 거부된 지시\n${errors.map((e) => `- ${e.edit.type} ${e.edit.target}: ${e.message}`).join('\n')}\n\n거부 사유를 고쳐 전체 수정 지시를 다시 쓰세요.`;
     res = await call(llm, SYSTEM, retry, schema);
     data = res.data;
-    ({ ok, errors } = validateAll(st, annexes, data.edits.map(toEdit), { formLabels }));
+    ({ ok, errors } = validateAll(st, annexes, data.edits.map(toEdit), { formLabels, formTexts }));
     attempts = 2;
     usage.push(res.usage);
   }
