@@ -179,7 +179,7 @@ function changeMap(applied) {
 }
 
 /** 지금 조례의 단위들 (적용 뒤) — [{ key, loc, level, lead, text, title, status }] */
-function unitsAfter(st, applied) {
+export function unitsAfter(st, applied) {
   const by = new Map((applied ?? []).map((a) => [`${a.jo}-${a.joSub || 0}`, a]));
   const out = [];
   for (const art of st.articles ?? []) {

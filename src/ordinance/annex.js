@@ -9,12 +9,13 @@
  *       → 별표 1을 별지와 같이 한다.   + 새 별표를 표로 붙인다
  */
 import { getAnnex } from '../law/api.js';
-import { eulReul, euroRo } from './josa.js';
+import { eulReul, euroRo, iGa, finalConsonant } from './josa.js';
 import { dashDiff } from './render.js';
 import { annexRowLines, attachMarks, wordSegs } from '../bill/compare-marks.js';
 import { findAll, insideNumber } from './edits.js';
 import { nospace as norm } from '../bill/text.js';
 
+const eunNeun = (w) => (finalConsonant(w) ? '은' : '는');
 export const isAnnexEdit = (e) => /^annex_/.test(e?.type ?? '');
 const loose = (s) => norm(s).replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[·‧∙・]/g, 'ㆍ');
 const cellText = (c) => (Array.isArray(c) ? c.join(' ') : String(c ?? '')).replace(/\s+/g, ' ').trim();
@@ -199,8 +200,91 @@ function spansOf(cells, cont = [], cols = cells.length) {
 }
 const count = (hay, needle) => { const h = loose(hay), n = loose(needle); if (!n) return 0; let c = 0, i = 0; while ((i = h.indexOf(n, i)) >= 0) { c++; i += n.length; } return c; };
 
-/** @returns { ok, errors } — edits는 annex_* 만 */
-export function validateAnnexEdits(annexes, edits) {
+/** “별표”·“[별표 3]”·“별표2의2” → { label, n, sub } (번호 없는 별표는 n 0). 별표 이름이 아니면 null */
+export function parseAnnexLabel(s) {
+  const t = String(s ?? '').replace(/\s+/g, '').replace(/^\[|\]$/g, '').replace(/\(\d+\)$/, '');
+  const m = t.match(/^별표(?:(\d+)(?:의(\d+))?)?$/);
+  if (!m) return null;
+  const n = m[1] ? +m[1] : 0, sub = m[2] ? +m[2] : 0;
+  return { label: n ? `별표 ${n}${sub ? '의' + sub : ''}` : '별표', n, sub };
+}
+
+/**
+ * 별표 신설(annex_insert) 검증 — 번호 규칙은 조 신설과 같은 원칙(번호를 밀어내지 않는다, 가운데는 가지번호)
+ *   현행 별표 없음: “별표”(하나뿐이면 번호 없이 — “별표 1” 하나는 “별표”로 고치고 알림), 둘 이상이면 “별표 1”·“별표 2”
+ *   현행 [별표] 하나(번호 없음): 새 별표는 “별표 2” — 개정문은 “별표를 별표 1로 하고, 별표 2를 별지와 같이 신설한다.”
+ *   현행 별표 1~n: “별표 n+1” 또는 가지번호 “별표 k의2”(k의2부터 차례로)
+ * @param existing [{ label, title }] 현행 별표
+ * @param others 같은 별표에 받아들인 다른 지시(annex_replace·annex_rewrite) — 번호를 고치는 신설과 섞이면 거부
+ */
+function validateAnnexInserts(existing, inserts, others) {
+  const ok = [], errors = [];
+  const cur = existing.map((x) => ({ ...parseAnnexLabel(x.label), title: x.title ?? '' })).filter((x) => x.label);
+  const have = new Set(cur.map((x) => x.label));
+  const unnum = cur.find((x) => !x.n); // 현행 번호 없는 [별표]
+  const numOf = (lb) => (lb === '별표' ? 1 : parseAnnexLabel(lb)?.n ?? 0);
+  for (const e of inserts) {
+    const fail = (message) => errors.push({ edit: e, message });
+    const p = parseAnnexLabel(e.target);
+    if (!p) { fail(`“${e.target}”은(는) 별표 이름이 아닙니다 — “별표”·“별표 3”·“별표 2의2”처럼`); continue; }
+    if (!String(e.title ?? '').trim()) { fail(`${p.label}: 새 별표 제목(title)을 넣어 주세요 — 예: 강사적합성 심사기준표(제4조제2항 관련)`); continue; }
+    const rows = String(e.text ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.split('|').map((c) => c.trim()));
+    if (!rows.length) { fail(`${p.label}: 새 별표 내용(text)이 비어 있습니다 — 한 줄에 한 행, 칸은 “ | ”로(첫 줄은 머리행)`); continue; }
+    if (have.has(p.label)) { fail(`${p.label}${eunNeun(p.label)} 이미 있습니다 — 현행 별표를 고치려면 annex_rewrite, 새 별표는 다음 번호로`); continue; }
+    const added = ok.map((x) => x.label);
+    let renumber = false;
+    if (!have.size) {
+      // 아무 별표도 없음
+      if (p.n > 1 || p.sub) { fail(`현행 별표가 없어 ${p.label}부터 둘 수 없습니다 — 새 별표가 하나면 “별표”, 여럿이면 “별표 1”부터`); continue; }
+    } else if (unnum && !cur.some((x) => x.n)) {
+      // 번호 없는 [별표] 하나뿐 — 현행이면 별표 1로 번호를 붙이고 새 별표는 2부터, 이번에 새로 둔 것이면 처음부터 번호를 붙여야 한다
+      const isNewUnnum = !existing.length || added.includes('별표');
+      if (isNewUnnum) { fail('새 별표가 둘 이상이면 번호 없는 “별표”가 아니라 “별표 1”, “별표 2”로 두세요'); continue; }
+      if (p.n !== 2 + added.filter((l) => l !== '별표').length || p.sub) {
+        fail(`현행에 번호 없는 [별표]가 있습니다 — 새 별표는 “별표 ${2 + added.length}”로 두세요(현행 별표는 별표 1이 됩니다)`); continue;
+      }
+      if (others.some((x) => x.label === '별표')) { fail('현행 [별표]를 고치는 지시와 별표 번호를 붙이는 신설은 함께 할 수 없습니다 — 신설과 현행 별표 수정을 따로 하세요'); continue; }
+      renumber = true;
+    } else {
+      const nums = [...have].map(numOf);
+      const max = Math.max(0, ...nums);
+      if (p.n === 0) { fail(`현행에 별표가 여럿 있어 번호 없는 “별표”는 둘 수 없습니다 — “별표 ${max + 1}” 또는 가지번호로`); continue; }
+      if (!p.sub) {
+        if (p.n <= max) { fail(`${p.label}${eulReul(p.label)} 새로 두면 현행 별표 번호를 밀어냅니다 — 끝에 두려면 “별표 ${max + 1}”, 사이에 두려면 가지번호(“별표 ${p.n === 1 ? 1 : p.n - 1}의2”)`); continue; }
+        if (p.n > max + 1) { fail(`별표 번호를 건너뜁니다 — 새 별표는 “별표 ${max + 1}”로 두세요`); continue; }
+      } else {
+        if (!have.has(`별표 ${p.n}`) && !(p.n === 1 && unnum)) { fail(`별표 ${p.n}${iGa(p.n)} 없어 ${p.label}${eulReul(p.label)} 둘 수 없습니다`); continue; }
+        if (p.sub < 2) { fail(`가지번호는 “별표 ${p.n}의2”부터입니다`); continue; }
+        if (p.sub > 2 && !have.has(`별표 ${p.n}의${p.sub - 1}`)) { fail(`별표 ${p.n}의${p.sub - 1}${iGa(p.sub - 1)} 없어 ${p.label}${eulReul(p.label)} 둘 수 없습니다 — “별표 ${p.n}의${[...have].filter((l) => l.startsWith(`별표 ${p.n}의`)).length + 2}”로`); continue; }
+      }
+    }
+    have.add(p.label);
+    const acc = { ...e, type: 'annex_insert', target: p.label, label: p.label, title: String(e.title).trim(), rows, key: p.label, ...(renumber ? { renumber: true, oldTitle: unnum.title } : {}) };
+    ok.push(acc);
+  }
+  // 현행 별표가 없는데 “별표 1” 하나만 새로 두면 번호 없이 “별표”로 (별표가 하나뿐이면 번호를 붙이지 않는다)
+  if (!existing.length && ok.length === 1 && ok[0].label === '별표 1') {
+    Object.assign(ok[0], { target: '별표', label: '별표', key: '별표' });
+    Object.defineProperty(ok[0], 'note', { value: '별표가 하나뿐이라 “별표 1”을 번호 없는 “별표”로 고쳤습니다(별표가 하나면 번호를 붙이지 않음). 조문의 인용도 “별표”로 쓰세요', enumerable: false });
+  }
+  return { ok, errors };
+}
+
+/** 번호순 정렬 열쇠 — 번호 없는 별표는 1, 가지번호는 그 뒤 */
+const annexOrder = (lb) => { const p = parseAnnexLabel(lb); return p ? (p.n || 1) * 1000 + p.sub : 1e9; };
+
+/**
+ * @param opts.labels 현행 별표 [{ label, title }] — 표를 읽지 못했거나 원문 직접 입력이라 annexes가 비었을 때 번호 규칙을 이것으로 본다
+ * @returns { ok, errors } — edits는 annex_* 만
+ */
+export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
+  const inserts = edits.filter((e) => e.type === 'annex_insert');
+  if (inserts.length) {
+    const rest = validateAnnexEdits(annexes, edits.filter((e) => e.type !== 'annex_insert'));
+    const existing = labels ?? annexes.map((a) => ({ label: a.label, title: a.title }));
+    const ins = validateAnnexInserts(existing, inserts, rest.ok);
+    return { ok: [...rest.ok, ...ins.ok], errors: [...rest.errors, ...ins.errors] };
+  }
   const ok = [], errors = [];
   // 앞서 받아들인 지시를 적용한 표 (별표마다, allRows 순서)
   const work = new Map();
@@ -447,7 +531,11 @@ export function applyAnnexEdits(annexes, edits) {
     const rewrite = mine.some((e) => e.byCell) || filled.length ? { title: a.title, rows: newRows } : null;
     out.push({ label: a.label, title: a.title, header: a.header, rewrite, changes, edits: mine, ...(sums.length ? { sums } : {}), ...(filled.length ? { filled } : {}) });
   }
-  return out;
+  // 새로 두는 별표(annex_insert) — 현행 표가 없으니 새 표를 그대로 별지로 붙인다. 번호순으로 현행 별표 뒤·사이에
+  for (const e of edits.filter((x) => x.type === 'annex_insert')) {
+    out.push({ label: e.label, title: e.title, header: '', insert: true, rewrite: { title: e.title, rows: e.rows }, changes: [], edits: [e], ...(e.renumber ? { renumber: true, oldTitle: e.oldTitle ?? '' } : {}) });
+  }
+  return out.some((x) => x.insert) ? out.sort((a, b) => annexOrder(a.label) - annexOrder(b.label)) : out;
 }
 
 /** 개정문 줄: 별표마다 한 문장 (“같은 표”로 이어 씀) */
@@ -455,6 +543,7 @@ export function buildAnnexAmendment(applied) {
   const lines = [];
   for (const x of applied) {
     const L = x.label;
+    if (x.insert) continue;
     if (x.rewrite) { lines.push(`${L}${eulReul(L)} 별지와 같이 한다.`); continue; }
     // 같은 글자를 같은 글자로 바꾸는 여러 란은 한 절로: “대강당란 및 소강당란 중 “A”를 각각 “B”로”
     const groups = [];
@@ -473,13 +562,29 @@ export function buildAnnexAmendment(applied) {
     // 셋 이상 이으면 “하고”·“하며”를 번갈아(관보 관행 — 조문 개정문과 같게)
     lines.push(clauses.map((c, i) => (i === clauses.length - 1 ? `${c}${/삭제$/.test(c) ? '한다' : ' 한다'}.` : `${c}${/삭제$/.test(c) ? '' : ' '}${clauses.length >= 3 && i % 2 === 1 ? '하며' : '하고'},`)).join(' '));
   }
+  // 신설은 한 문장으로: “별표 3을 별지와 같이 신설한다.” / “별표 3 및 별표 4를 각각 별지와 같이 신설한다.”
+  // 현행 번호 없는 [별표]에 번호를 붙이면 앞에 “별표를 별표 1로 하고,”
+  const ins = applied.filter((x) => x.insert);
+  if (ins.length) {
+    const names = ins.map((x) => x.label);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} 및 ${names.at(-1)}` : names[0];
+    const pre = ins.some((x) => x.renumber) ? '별표를 별표 1로 하고, ' : '';
+    lines.push(`${pre}${list}${eulReul(names.at(-1))} ${names.length > 1 ? '각각 ' : ''}별지와 같이 신설한다.`);
+  }
   return lines;
 }
 
 /** 신·구조문대비표 행: 별표 머리 + 바뀐 행(개정안은 같은 말을 -----로) / 전부 바꾸면 (별지와 같음) */
 export function buildAnnexCompareRows(applied) {
   const rows = [];
+  let renumbered = false;
   for (const x of applied) {
+    if (x.insert) {
+      // 번호 없는 [별표]가 별표 1이 되면 그 행을 먼저
+      if (x.renumber && !renumbered) { rows.push([[`[별표] ${x.oldTitle}`.trim(), '  (생  략)'], [`[별표 1] ${x.oldTitle}`.trim(), '  (현행 별표와 같음)']]); renumbered = true; }
+      rows.push([['<신  설>'], [`[${x.label}] ${x.title}`.trim(), '  (별지와 같음)']]);
+      continue;
+    }
     const head = `[${x.label}] ${x.title}`.trim();
     if (x.rewrite) { rows.push([[head, '  (생  략)'], [`[${x.label}] ${x.rewrite.title}`.trim(), '  (별지와 같음)']]); continue; }
     const headRow = [[head], [head]];

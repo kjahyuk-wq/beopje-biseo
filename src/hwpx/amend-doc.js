@@ -215,7 +215,9 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   // “별표 N을 별지와 같이 한다”의 별지: [별표 N] <개정 …> / 제목(가운데) / 표
   const year = kstYear(); // 한국 시각의 올해
   // a.isNew: 새로 만드는 별표(일괄개정조례의 정비대상 표)는 “<개정 …>” 표시 없이 [별표]만
-  const pages = annexPages.flatMap((a) => [para(S.blank, ''), para(S.blank, ''), para(S.addText, a.isNew ? `[${a.label}]` : `[${a.label}] <개정 ${year}.  .  .>`), para(S.addHead, a.title || ''), tableParagraph(sec2, a.rows, a.table ?? {}), ...(a.notes?.length ? [para(S.blank, ''), ...a.notes.map((n) => para(S.addText, n))] : [])]);
+  // a.added: 일부개정에서 새로 두는 별표(annex_insert)는 “<신설 …>”
+  const mark = (a) => (a.isNew ? `[${a.label}]` : `[${a.label}] <${a.added ? '신설' : '개정'} ${year}.  .  .>`);
+  const pages = annexPages.flatMap((a) => [para(S.blank, ''), para(S.blank, ''), para(S.addText, mark(a)), para(S.addHead, a.title || ''), tableParagraph(sec2, a.rows, a.table ?? {}), ...(a.notes?.length ? [para(S.blank, ''), ...a.notes.map((n) => para(S.addText, n))] : [])]);
   return xml.slice(0, ps[0].start) + headXml + body.join('') + tail.join('') + pages.join('') + xml.slice(ps.at(-1).end);
 }
 

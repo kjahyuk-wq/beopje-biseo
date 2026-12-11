@@ -78,6 +78,28 @@ export const EDIT_SCHEMA_ANNEX = (() => {
   return s;
 })();
 
+/**
+ * 별표를 새로 두라는 요청일 때만 쓰는 스키마 — 신설 종류(annex_insert)를 더한다.
+ * 별표 신설을 묻지 않는 요청은 스키마가 전과 같아 저장된 결과를 그대로 다시 쓴다
+ */
+const withInsert = (base) => {
+  const s = structuredClone(base);
+  const item = s.properties.edits.items;
+  item.properties.type.enum.push('annex_insert');
+  if (!/별표/.test(item.properties.target.description)) item.properties.target.description += ' / 별표 신설: “별표”(하나뿐이면) 또는 “별표 3”';
+  item.properties.title.description += ' / annex_insert: 새 별표 제목(예: 강사적합성 심사기준표(제4조제2항 관련))';
+  item.properties.text.description += ' / annex_insert: 새 별표 표 전체 — 한 줄에 한 행, 칸은 “ | ”로 나눔(첫 줄은 머리행)';
+  return s;
+};
+export const EDIT_SCHEMA_INSERT = withInsert(EDIT_SCHEMA);
+export const EDIT_SCHEMA_ANNEX_INSERT = withInsert(EDIT_SCHEMA_ANNEX);
+/** 개정 요청이 별표를 새로 두라는 것인가 */
+export const asksAnnexInsert = (intent) => /별표/.test(intent ?? '') && /신설|새로|추가|두(?:고|어|며|는|도록)|둔다|만들/.test(intent ?? '');
+const insertRules = (annexes) => `## 별표 신설 규칙
+- 새 별표는 annex_insert: target에 새 별표 이름, title에 제목(“(제N조제M항 관련)”을 붙임), text에 표 전체(한 줄에 한 행, 칸은 “ | ”, 첫 줄은 머리행).
+- 번호: ${annexes.length ? `현행 별표(${annexes.map((a) => a.label).join(', ')}) 끝 번호 다음, 사이에 두려면 가지번호(“별표 2의2”). 번호를 밀어내지 않습니다.` : '현행 별표가 없으면 하나뿐일 때 “별표”(번호 없음), 여럿이면 “별표 1”부터.'}
+- 새 별표를 인용하는 조문(“… 별표와 같다”)도 함께 고치거나 신설합니다.`;
+
 const ANNEX_RULES = `## 별표 수정 지시 규칙
 - 별표 칸의 글자(금액·기준 등)만 바꿀 때는 annex_replace: target “별표 1”, row에 그 행의 〔 〕 란 이름(표 전체에서 같은 글자를 모두 바꿀 때는 빈 문자열), find에 그 칸에 실제로 있는 글자, replace에 새 글자.
 - 행을 더하거나 빼는 등 표의 짜임이 바뀌면 annex_rewrite: target “별표 1”, title에 별표 제목, text에 새 표 전체.
@@ -86,6 +108,7 @@ const ANNEX_RULES = `## 별표 수정 지시 규칙
 function userMessage(st, intent, context, annexes = []) {
   const parts = [`# 조례: ${st.name}${st.effective ? ` (시행 ${st.effective})` : ''}`, '', '## 현행 조문', renderStructure(st)];
   if (annexes.length) parts.push('', '## 현행 별표 (표의 행마다 〔○○란〕)', renderAnnexes(annexes, 4000, intent), '', ANNEX_RULES);
+  if (asksAnnexInsert(intent)) parts.push('', insertRules(annexes));
   parts.push('', '## 개정 요청', intent || '(요청 없음 — 아래 상위법 개정에 맞춰 정비가 필요한지 판단)');
   if (context) parts.push('', '## 상위법 개정 내용', context);
   return parts.join('\n');
@@ -106,9 +129,9 @@ async function call(llm, system, user, schema = EDIT_SCHEMA) {
 const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
 
 /** 조문 지시와 별표 지시를 나눠 각각 검증 */
-export function validateAll(st, annexes, edits) {
+export function validateAll(st, annexes, edits, { labels = null } = {}) {
   const a = validateEdits(st, edits.filter((e) => !isAnnexEdit(e)));
-  const b = validateAnnexEdits(annexes, edits.filter(isAnnexEdit));
+  const b = validateAnnexEdits(annexes, edits.filter(isAnnexEdit), { labels });
   return { ok: [...a.ok, ...b.ok], errors: [...a.errors, ...b.errors] };
 }
 
@@ -118,7 +141,8 @@ export function validateAll(st, annexes, edits) {
  */
 export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', annexes = [] } = {}) {
   const user = userMessage(st, intent, context, annexes);
-  const schema = annexes.length ? EDIT_SCHEMA_ANNEX : EDIT_SCHEMA;
+  const ins = asksAnnexInsert(intent);
+  const schema = annexes.length ? (ins ? EDIT_SCHEMA_ANNEX_INSERT : EDIT_SCHEMA_ANNEX) : (ins ? EDIT_SCHEMA_INSERT : EDIT_SCHEMA);
   const SYSTEM = systemFor(resolveHome(st.org));
   let res = await call(llm, SYSTEM, user, schema);
   let data = res.data;

@@ -35,7 +35,7 @@ import { loadOrgProcedure } from './procedure/org-rules.js';
 import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
 import { eulReulOr, eulReul, euroRo } from './ordinance/josa.js';
 import { checkCitations } from './ordinance/cite-check.js';
-import { findRelatedFixes, findCitedBy, xrefCount, xrefLine, isRenameEdit, renamePairs, renamedTitle, findNameElsewhere } from './ordinance/xref.js';
+import { findRelatedFixes, findCitedBy, xrefCount, xrefLine, isRenameEdit, renamePairs, renamedTitle, findNameElsewhere, unitsAfter } from './ordinance/xref.js';
 
 // 공백 없는 파일 이름 — 여는 방식에 따라 경로가 공백에서 끊기지 않게
 const safe = safeFileName;
@@ -138,6 +138,7 @@ function deleteTightens(art, units, loc) {
 export function amendTargetText(st, edits = [], annexes = []) {
   const out = [];
   for (const e of edits) {
+    if (e.type === 'annex_insert') { out.push([e.title, ...(e.rows ?? []).flat()].filter(Boolean).join(' ')); continue; }
     if (isAnnexEdit(e)) {
       const a = annexes.find((x) => x.label === e.label);
       if (a) out.push([a.header, a.title, ...(a.paras ?? []), ...(a.tables ?? []).flat(2)].filter(Boolean).join(' '));
@@ -182,6 +183,7 @@ export const overwriteNote = (files) => (files?.length ? `※ 같은 이름의 �
 const editPoint = (e) => {
   if (e.type === 'annex_replace' && e.find) return `${e.row ? `${String(e.row).replace(/^〔|〕$/g, '').replace(/란$/, '')}란 ` : ''}“${e.find}”${eulReul(e.find)} ${e.replace ? `“${e.replace}”${euroRo(e.replace)} 변경` : '삭제'}`;
   if (e.type === 'name') return `제명을 “${e.newName}”${euroRo(e.newName)} 변경`;
+  if (e.type === 'annex_insert') return `${e.title ? `${String(e.title).replace(/\s*\([^()]*관련\)\s*$/, '')}(${e.label}) ` : `${e.label} `}신설`;
   return { replace: '문구 정비', rewrite: '규정 정비', insert: '규정 신설', delete: '규정 삭제', title: '조 제목 변경' }[e.type] ?? (e.type === 'form_replace' ? '별지 서식 정비' : '별표 정비');
 };
 const pointsFromEdits = (edits) => edits.map((e) => `${(e.why ?? '').replace(/[.。]\s*$/, '') || editPoint(e)}(안 ${e.target})`);
@@ -208,6 +210,49 @@ function bodyAfter(st, applied) {
   }
   for (const x of by.values()) out.push(x.newTitle ?? '', ...(x.new ?? []).map((u) => u.text));
   return out.join('\n');
+}
+
+/**
+ * 새로 두는 별표 하나의 확인 — 개정 뒤 조문 기준
+ *   warn: 어느 조문도 인용하지 않음, 제목 “(제N조제M항 관련)”의 조·항이 없음
+ *   fixes: 번호 없는 [별표]가 별표 1이 될 때 “별표”를 인용한 조문(함께 고칠 곳, 고쳐야 함)
+ *   notes: 번호를 고친 안내 등(파일 이름은 그대로)
+ */
+export function annexInsertChecks(st, applied, x) {
+  const warn = [], fixes = [], notes = [];
+  const units = unitsAfter(st, applied).filter((u) => u.text || u.title);
+  const textOf = (u) => `${u.title ?? ''} ${u.text ?? ''}`;
+  // “별표”(번호 없음) / “별표 3” — 뒤에 숫자·가지번호가 이어지면 다른 별표
+  const reOf = (label) => {
+    const m = label.match(/^별표(?: (\d+)(?:의(\d+))?)?$/);
+    if (!m?.[1]) return /별\s*표(?!\s*\d)/;
+    return new RegExp(`별\\s*표\\s*${m[1]}${m[2] ? `\\s*의\\s*${m[2]}` : ''}(?![\\d]|\\s*의\\s*\\d)`);
+  };
+  // 「법령」 별표 인용(“「○○법 시행령」 별표 1”)은 이 자치법규 별표가 아니다
+  const own = (t) => String(t).replace(/「[^」]*」\s*(?:[^\s「」]*\s*)?별\s*표\s*\d*(?:\s*의\s*\d+)?/g, ' ');
+  const re = reOf(x.label);
+  if (!units.some((u) => re.test(own(textOf(u))))) warn.push(`새 [${x.label}]${eulReul(x.label)} 인용한 조문이 없습니다 — 근거 조문(예: “… ${x.label}에 따른다”)을 함께 고치거나 신설하세요`);
+  const m = String(x.title ?? '').match(/\(\s*(제\d+조(?:의\d+)?)\s*(제\d+항)?[^()]*관련\s*\)/);
+  if (m) {
+    const keys = new Set(units.map((u) => u.key));
+    const want = m[1] + (m[2] ?? '');
+    if (!keys.has(m[1]) && ![...keys].some((k) => k.startsWith(m[1] + '제'))) warn.push(`새 [${x.label}] 제목의 “(${m[0].slice(1, -1).trim()})”이 가리키는 ${m[1]}가 개정 뒤 조문에 없습니다`);
+    else if (m[2] && !keys.has(want)) warn.push(`새 [${x.label}] 제목의 “(${m[0].slice(1, -1).trim()})”이 가리키는 ${want}이 개정 뒤 조문에 없습니다`);
+    else {
+      const at = units.filter((u) => u.key === want || u.key.startsWith(want + '제'));
+      if (at.length && !at.some((u) => re.test(own(textOf(u))))) warn.push(`새 [${x.label}] 제목은 ${want} 관련인데 ${want}에는 “${x.label}” 인용이 없습니다 — 근거 조문을 확인하세요`);
+    }
+  }
+  if (x.renumber) {
+    const bare = /별\s*표(?!\s*\d)/;
+    for (const u of units) {
+      if (!bare.test(own(textOf(u)))) continue;
+      fixes.push({ where: u.key, text: String(u.text ?? '').slice(0, 160), verdict: 'fix', kind: 'annex', target: '별표',
+        reason: '현행 [별표]가 별표 1이 됩니다 — 이 조문의 “별표”를 “별표 1”로 고치세요(같은 개정안에 함께 넣음)' });
+    }
+  }
+  if (x.edits?.[0]?.note) notes.push(x.edits[0].note);
+  return { warn, fixes, notes };
 }
 
 /**
@@ -282,6 +327,7 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
   // 함께 고칠 곳 — 같은 조례 안(relatedFixes)과 이 조례를 인용한 다른 자치법규(citedBy). 안내만: 개정문·warnings(파일 이름)에는 넣지 않는다
   // citedByFrom: 시험용 — 받아 둔 자치법규 목록을 주면 법제처를 조회하지 않는다
   const relatedFixes = xref ? findRelatedFixes(st, applied, { edits: articleEdits, annexes, annexApplied }) : [];
+  const warnings0 = [];
   // 인용한 「이름」만 바꾸는 개정(건강검진 정비안)은 조 번호·뜻이 그대로라 다른 자치법규 판정이 모두 “그대로 둬도 됨”이 된다 — 찾지 않는다(시간 절약)
   const trusted = draft.trustedNames ?? [];
   // 제명을 바꾸면 이 조례를 인용한 다른 자치법규가 모두 함께 고칠 곳이다 — 늘 찾는다(newName)
@@ -301,10 +347,18 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
     }
     if (more?.more) citedBy.note = [citedBy.note, `“${more.terms.join('”, “')}”이(가) 나오는 자치법규 가운데 ${more.more}건은 살펴보지 못했습니다 — 법제처에서 본문 검색으로 확인하세요`].filter(Boolean).join(' · ');
   }
+  // 새로 두는 별표: 인용 조문이 있는지, 제목 “(제N조제M항 관련)”의 조·항이 있는지, 번호 없는 [별표]가 별표 1이 되면 “별표”를 인용한 곳
+  const annexNotes = [];
+  for (const x of annexApplied.filter((y) => y.insert)) {
+    const r = annexInsertChecks(st, applied, x);
+    warnings0.push(...r.warn);
+    annexNotes.push(...r.notes);
+    for (const f of r.fixes) if (!relatedFixes.some((y) => y.where === f.where && y.target === f.target)) relatedFixes.push(f);
+  }
   const amendLines = [...articleLines, ...buildAnnexAmendment(annexApplied), ...buildFormAmendment(formEdits)];
   const compareRows = [...articleRows, ...buildAnnexCompareRows(annexApplied), ...buildFormCompareRows(formEdits)];
   // 별지와 같이 바꾸는 별표는 새 표를 붙인다
-  const annexPages = annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows }));
+  const annexPages = annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows, ...(x.insert ? { added: true } : {}) }));
   const title = admin ? `${st.name} 일부개정규정안` : `${st.name} 일부개정${kind}안`;
   // 거부된 지시가 있거나 자체 대조에 오류가 있으면 결재에 그대로 올리면 안 된다 — 파일 이름·보고서·화면에 표시
   const warnings = [
@@ -315,6 +369,7 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
     ...(annexChk?.summary.sums ? [`별표 합계가 맞지 않는 칸 ${annexChk.summary.sums}곳 — 고친 칸의 소계·계·총계도 함께 고치세요`] : []),
     // 서식 파일을 읽었으면 지시마다 찾은 결과로, 못 읽었으면 확인 안내 하나(src/ordinance/forms.js)
     ...(formEdits.length ? (formCheck ? formCheckLines(formCheck).warn : [`별지 서식 ${[...new Set(formEdits.map((f) => f.label))].join(', ')}: 서식 파일은 읽지 않았습니다 — 바꿀 글자가 서식에 실제로 있는지, 같은 글자가 더 있는지 확인하세요`]) : []),
+    ...warnings0, // 새로 두는 별표의 인용 확인
     ...(draft.warnings ?? []), // 지시를 만든 쪽이 남긴 확인 사항 (건강검진 정비안의 오기 정정 등)
   ];
   // 절차·예고문 근거: 이 자치법규를 가진 기관의 입법예고·비용추계·심의회 등 규정
@@ -341,7 +396,7 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
   // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
   //   (본청 서식이 아니면 관계법령 발췌를 쓰지 않으므로 조회하지 않는다 — 빈 목록. 훈령·예규는 개정안 끝에 싣는다)
   const related = await relatedOrNames(daejeon || admin ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw });
-  return { st, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
+  return { st, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexNotes, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
 }
 
 /**
