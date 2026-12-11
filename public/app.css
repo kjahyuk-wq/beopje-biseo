@@ -553,3 +553,16 @@ iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:14px;ma
 .ai-need a{white-space:nowrap}
 .ad-check{display:block;margin:6px 0 4px;font-size:14px}
 #jobAi{margin-left:auto;font-weight:600}
+
+/* AI 안내 고정(입력칸 아래)·담당자 개인정보 안내·화면 맨 아래 운영 기관 줄(2026. 12. 11., AI 윤리기준·UI/UX 가이드라인 우선 보완) */
+.ai-hint{margin:6px 0 0;font-size:14px;color:var(--sub)}
+.ai-hint::before{content:'AI';display:inline-block;margin-right:6px;padding:0 5px;border-radius:3px;background:#efe9fb;color:#4a3590;font-size:12px;font-weight:700;line-height:18px;vertical-align:1px}
+.pi-note{margin:0 0 10px;font-size:14px;color:var(--sub)}
+.pi-note details.more.inline{display:inline}.pi-note details.more.inline>summary{font-size:14px}
+.pi-note details.more.inline[open]>span{display:block;margin-top:4px}
+.site-foot{display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:center;padding:10px 16px 14px;font-size:13px;color:var(--sub);border-top:1px solid var(--line)}
+.site-foot b{font-weight:600;color:var(--fg)}
+/* 맨 아래 줄이 있으면 본문 틀을 그만큼 줄여 짧은 화면에서도 줄이 첫 화면 바닥에 보이게 */
+body:has(#siteFoot:not([hidden])) .shell{min-height:calc(100vh - 86px)}
+body:has(#siteFoot:not([hidden])) .tree{height:calc(100vh - 86px)}
+.site-foot{background:var(--bg)}

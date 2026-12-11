@@ -189,6 +189,8 @@ const realDate = (d) => DATE.test(d) && new Date(d + 'T00:00:00Z').toISOString()
 export function checkBasics(b, resolveHome) {
   const errors = [];
   const value = { legalReviewer: str(b.legalReviewer, 60) || null, noticeHead: str(b.noticeHead, 60) || null, officeAddress: str(b.officeAddress, 120) || null };
+  // 화면 맨 아래 운영 기관·책임 부서·문의처(「공공부문 인공지능 윤리기준」 34·60) — 비우면 그 줄을 숨긴다
+  Object.assign(value, { operator: str(b.operator, 60) || null, operatorDept: str(b.operatorDept, 60) || null, contact: str(b.contact, 80) || null });
   if (b.org) { try { value.org = resolveHome(str(b.org, 60)).org; } catch (e) { errors.push(`우리 기관: ${e.message}`); } } else value.org = null;
   if (value.noticeHead && /제\s*\d|호$/.test(value.noticeHead)) errors.push('공고번호는 앞부분만 적습니다 (예: “대전광역시 입법예고”) — “제2026-○호”는 자동으로 붙습니다.');
   return { value, errors };

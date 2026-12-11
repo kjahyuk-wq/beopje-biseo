@@ -2,7 +2,7 @@
  * 조례 정비안 보고서 (한 장짜리 HTML) — 요약·제·개정 이유 → 수정 지시 → 개정문·부칙 → 신·구조문대비표 → 절차 안내 → 입법예고문
  */
 import { PROCEDURE_CSS, procedureSection, noticeSection } from './procedure-html.js';
-import { aiLabel } from '../llm/replay.js';
+import { aiLabel, isAiDraft, AI_NOTE } from '../llm/replay.js';
 import { dotDate } from '../law/api.js';
 import { h, REPORT_TOKENS, REPORT_UNIFY, PRINT_OPEN } from './style.js';
 import { compareMarks } from '../bill/compare-marks.js';
@@ -88,12 +88,14 @@ ol.edits .quote{margin-top:4px}
 th,td{width:50%}td{padding:7px 10px;font-size:13.5px;line-height:1.75}
 table.annex th,table.annex td{width:auto;text-align:center}td>.scroll{margin-top:6px}td>.scroll table.annex{font-size:12.5px}td>.scroll table.annex th,td>.scroll table.annex td{padding:4px 6px;white-space:nowrap;line-height:1.5}
 mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 2px;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}.dash{color:var(--sub);letter-spacing:1px}
+.ai-note{margin:8px 0 0;padding:6px 10px;border:1px solid #d9c9f2;border-left:3px solid #6b4fbb;background:#f6f2fd;color:#4a3590;font-size:13px}.ai-note b{margin-right:6px}
 ${XREF_CSS}
 ${PROCEDURE_CSS}
 @media print{.scroll{overflow:visible}td{font-size:12.5px}}
 </style></head><body><main>
 <h1>${h(title)}</h1>
 <p class="sub">현행: ${h(st.name)} (${h(st.org)}, 시행 ${h(dotDate(st.effective))}) · <a href="${h(st.link)}" target="_blank" rel="noopener">법제처 원문 ↗</a> · 수정 지시: ${h(aiLabel(draft))}</p>
+${isAiDraft(draft) ? `<p class="ai-note" role="note"><b>AI 초안</b>${h(AI_NOTE)}</p>` : ''}
 ${warnings.length ? `<div class="verdict bad"><b>확인할 것 — 이대로 결재에 올리지 마세요</b><ul>${warnings.map((w) => `<li>${h(w)}</li>`).join('')}</ul></div>` : ''}
 <section class="card note"><b>요약</b><p>${h(draft.summary)}</p>${draft.reason ? `<b>제·개정 이유</b><p>${h(draft.reason)}</p>` : ''}</section>
 <div class="verdict${s.errors ? ' bad' : ''}">${!s.ops && !s.errors ? `개정문·대비표 맞춤 확인: 맞춰 볼 본문(조문) 개정 없음${annexCheck ? ' — 별표만 고쳤습니다 (별표 반영은 아래)' : ''}` : `개정문·대비표 맞춤 확인: 개정문의 지시 ${s.ops}건 중 ${s.opsOk}건이 신·구조문대비표와 일치${s.errors ? ` · 오류 ${s.errors}건` : ' — 개정문과 대비표가 서로 맞습니다'}`}</div>

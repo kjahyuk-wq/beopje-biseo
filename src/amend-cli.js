@@ -25,7 +25,7 @@ import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, bui
 import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
 import { llmFromEnv } from './llm/index.js';
-import { isReplay, aiStartLine, aiSourceTag } from './llm/replay.js';
+import { isReplay, aiStartLine, aiSourceTag, isAiDraft, AI_NOTE_HWPX } from './llm/replay.js';
 import { analyzeFile } from './analyze.js';
 import { billItems } from './opinion/evidence.js';
 import { loadAuthor } from './opinion/index.js';
@@ -300,10 +300,13 @@ export async function buildAmendPackage(st, draft, outDir, opts = {}) {
 
 /** 개정안 한글 파일(의안 앞장 + 안 + 신·구조문대비표)과 입법예고문 한글 파일을 쓴다 — 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안·대비표 + 관계법령) */
 export function writeAmendPackageHwpx(pkg, billFile, noticeFile) {
-  writeAmendHwpx(billFile, { ...pkg.billDoc, cover: pkg.cover, ...(pkg.noNotice && pkg.related?.length ? { tail: relatedTail(pkg.related) } : {}) });
+  // AI가 쓴 초안이면 한글 파일에도 표시 문단 한 줄(서식 틀은 그대로, 문단만 더함) — 규칙만으로 만든 결과(수정 지시 파일·MCP)에는 붙이지 않는다(2026. 12. 11.)
+  const aiNote = isAiDraft(pkg.draft) ? AI_NOTE_HWPX : null;
+  const cover = aiNote && pkg.cover ? { ...pkg.cover, blocks: [{ style: 'text', text: aiNote }, ...pkg.cover.blocks], lines: [aiNote, ...pkg.cover.lines] } : pkg.cover;
+  writeAmendHwpx(billFile, { ...pkg.billDoc, cover, ...(pkg.noNotice && pkg.related?.length ? { tail: relatedTail(pkg.related) } : {}) });
   if (pkg.noNotice) return;
-  if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'amend', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related });
-  else writeNoticeHwpx(noticeFile, pkg.notice);
+  if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'amend', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related, aiNote });
+  else writeNoticeHwpx(noticeFile, aiNote ? { ...pkg.notice, blocks: [{ style: 'text', text: aiNote }, ...(pkg.notice.blocks ?? [])], lines: [aiNote, ...(pkg.notice.lines ?? [])] } : pkg.notice);
 }
 
 /**

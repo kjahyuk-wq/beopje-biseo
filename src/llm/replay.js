@@ -92,3 +92,12 @@ export function aiLabel(res) {
 }
 /** 사람이 읽는 날짜 꼴 — 글 속의 2026-10-07을 2026. 10. 7.로 (로그·화면 표시만, 캐시 열쇠인 llm.model 자체는 그대로) */
 const dotDates = (s) => String(s ?? '').replace(/(\d{4})-(\d{2})-(\d{2})/g, (_, y, m, d) => `${y}. ${+m}. ${+d}.`);
+
+/**
+ * AI가 쓴 결과인가 — 서버 AI·내 키·저장된 AI 답(replay)이면 참. 수정 지시 파일·MCP 수정 목록(provider 'manual')처럼 규칙(코드)만으로 만든 결과는 거짓
+ * 「공공 AI 서비스 UI/UX 가이드라인」(행정안전부·NIA, 2026. 11.) 4-3-a·4-4-b, 「공공부문 인공지능 윤리기준」(행정안전부, 2026. 10.) 22 — AI가 만든 결과임을 표시
+ */
+export const isAiDraft = (res) => !!res?.provider && res.provider !== 'manual';
+/** 보고서·한글 파일에 붙이는 AI 표시 문구 */
+export const AI_NOTE = 'AI가 쓴 초안입니다. 확정된 사실이 아니니 담당자가 확인하세요.';
+export const AI_NOTE_HWPX = `※ ${AI_NOTE} 확인한 뒤 이 줄은 지우세요.`;

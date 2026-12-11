@@ -114,6 +114,26 @@ const KIND_BUTTONS = { review: ['runReview', 'rvExample'], amend: ['runAmend'], 
 const jobKind = (type, title = '') => (type === 'enact' ? (/자가진단\(조례 전체\)/.test(title) ? 'selfcheck' : /초안 검사/.test(title) ? 'inspect' : 'enact') : type);
 const busyButtons = () => new Set([...pollers.values()].flatMap((p) => KIND_BUTTONS[jobKind(p.type, p.title)] ?? []));
 let viewing = null;
+/**
+ * 개정·제정 입력칸 아래 AI 안내 한 줄(늘 보임) — 지금 AI 상태에 맞는 문구로
+ * 「공공 AI 서비스 UI/UX 가이드라인」(행정안전부·NIA, 2026. 11.) 1-1-a(AI 사용 사실 알림)·1-1-b(시작 전 안내)
+ */
+function renderAiHints(mine, off, replay) {
+  const text = mine || (status.llm && status.llm.provider !== 'replay' && !status.aiOff) ? 'AI가 초안을 씁니다. 틀릴 수 있으니 결과를 꼭 확인하세요.'
+    : off ? '서버 AI가 꺼져 있습니다. 예시나 내 AI 키로만 AI가 초안을 쓰고, 틀릴 수 있으니 결과를 꼭 확인하세요.'
+      : replay ? 'AI 키가 없어 예시만 저장된 AI 답으로 씁니다. AI가 쓴 글이니 결과를 꼭 확인하세요.'
+        : 'AI가 설정되지 않아 초안을 쓰지 못합니다. 설정에서 내 AI 키를 연결하면 AI가 초안을 씁니다.';
+  for (const el of $$('[data-ai-hint]')) el.textContent = text;
+}
+/** 화면 맨 아래 운영 기관·책임 부서·문의처 한 줄 — 관리자 ‘기관 기본값’이 다 비었으면 숨긴다. 보안 신고 안내(SECURITY.md) 고리를 함께 */
+const SECURITY_URL = 'https://github.com/kjahyuk-wq/beopje-biseo/blob/main/SECURITY.md';
+function renderOperator() {
+  const f = $('#siteFoot'), o = status.operator;
+  f.hidden = !o;
+  if (!o) { f.innerHTML = ''; return; }
+  const part = (label, v) => (v ? `<span><b>${label}</b> ${esc(v)}</span>` : '');
+  f.innerHTML = `${part('운영 기관', o.org)}${part('책임 부서', o.dept)}${part('문의', o.contact)}<a href="${SECURITY_URL}" target="_blank" rel="noopener">보안 문제 신고(새 창)</a>`;
+}
 async function loadStatus() {
   status = await fetch('/api/status').then((r) => r.json());
   // 연결 상태는 문제가 있을 때만 위에 보인다 (정상이면 조용히)
@@ -173,6 +193,8 @@ async function loadStatus() {
     if (ok && note) note.remove();
     if (ok) b.removeAttribute('aria-describedby'); else b.setAttribute('aria-describedby', id + 'Need');
   }
+  renderAiHints(mine, off, replay);
+  renderOperator();
   renderAiOff();
   fillAiForm();
   setBusy(pollers.size > 0);
@@ -1859,6 +1881,9 @@ async function adOpen(a) {
   $('#adLegal').value = a.legalReviewer ?? '';
   $('#adNotice').value = a.noticeHead ?? '';
   $('#adAddr').value = a.officeAddress ?? '';
+  $('#adOperator').value = a.operator ?? '';
+  $('#adOpDept').value = a.operatorDept ?? '';
+  $('#adContact').value = a.contact ?? '';
   // 절차·심의회 일정
   $('#adSource').value = d.procedure.source ?? '';
   $('#adStages tbody').innerHTML = (d.procedure.stages ?? []).map(stageRow).join('');
@@ -1901,7 +1926,7 @@ $('#adKeySave').addEventListener('click', async () => {
 /* 기관 기본값 */
 $('#adBasics').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const r = await adApi('/api/admin/basics', { legalReviewer: $('#adLegal').value, noticeHead: $('#adNotice').value, officeAddress: $('#adAddr').value });
+  const r = await adApi('/api/admin/basics', { legalReviewer: $('#adLegal').value, noticeHead: $('#adNotice').value, officeAddress: $('#adAddr').value, operator: $('#adOperator').value, operatorDept: $('#adOpDept').value, contact: $('#adContact').value });
   $('#adBasicsMsg').textContent = r.ok ? '저장했습니다' : r.error;
   if (r.ok) { await loadStatus(); loadAdmin(); }
 });

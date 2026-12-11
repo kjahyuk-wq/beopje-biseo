@@ -1,0 +1,87 @@
+// AI 윤리기준·UI/UX 가이드라인 우선 보완(2026. 12. 11.)
+//   개정안 보고서·한글 파일의 AI 초안 표시(AI를 쓴 경우에만), 입력칸 아래 AI 안내, 운영 기관·문의처 줄, 담당자 칸 (선택) 표시
+// 실제 AI·인터넷 호출 없이
+process.env.LAW_OFFLINE = '1';
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+globalThis.fetch = async () => { throw new Error('시험: 인터넷 호출 금지'); };
+const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-ai-note-'));
+after(() => fs.rmSync(OUT, { recursive: true, force: true }));
+
+const { isAiDraft, AI_NOTE, AI_NOTE_HWPX } = await import('../src/llm/replay.js');
+const { ordinanceFromText } = await import('../src/mcp/amend.js');
+const { structureOrdinance } = await import('../src/ordinance/structure.js');
+const { validateAll } = await import('../src/ordinance/draft.js');
+const { composeAmendPackage, writeAmendPackageHwpx } = await import('../src/amend-cli.js');
+const { renderAmendReport } = await import('../src/report/amend-html.js');
+const { readZipEntries } = await import('../src/extract/zip.js');
+const { resolveHome } = await import('../src/home.js');
+const { checkBasics } = await import('../src/admin.js');
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const TEXT = `대전광역시 시험 조례
+
+제1조(목적) 이 조례는 시험에 필요한 사항을 정함을 목적으로 한다.
+제2조(위원회) 위원회는 위원 10명 이내로 구성한다.
+
+부칙
+이 조례는 공포한 날부터 시행한다.`;
+
+async function pkgWith(provider) {
+  const home = resolveHome('대전광역시');
+  const st = structureOrdinance(ordinanceFromText(TEXT, '대전광역시 시험 조례', home, '조례'));
+  const v = validateAll(st, [], [{ type: 'replace', target: '제2조', find: '10명', replace: '15명', text: '', title: '', why: '' }], {});
+  const draft = { summary: '위원 수를 늘림', reason: '위원 수를 늘리려는 것임', mainPoints: ['위원 수를 15명 이내로 함'], addenda: ['이 조례는 공포한 날부터 시행한다.'], edits: v.ok, rejected: v.errors, trustedNames: [], provider, model: provider === 'manual' ? '수정 지시' : 'claude-opus-5-5', warnings: [] };
+  return composeAmendPackage(st, draft, { author: {}, xref: false });
+}
+const hwpxText = (file) => { const zip = readZipEntries(fs.readFileSync(file)); return [...zip.keys()].filter((k) => /section\d+\.xml$/.test(k)).map((k) => [...zip.get(k)().toString('utf8').matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map((m) => m[1]).join('')).join('\n'); };
+const report = (pkg) => renderAmendReport({ ...pkg, files: { hwpx: 'a.hwpx' } });
+
+test('AI가 쓴 결과인지: 서버 AI·내 키·저장된 AI 답이면 참, 수정 지시 파일·MCP(manual)는 거짓', () => {
+  assert.equal(isAiDraft({ provider: 'anthropic' }), true);
+  assert.equal(isAiDraft({ provider: 'openai' }), true);
+  assert.equal(isAiDraft({ provider: 'replay' }), true);
+  assert.equal(isAiDraft({ provider: 'manual' }), false);
+  assert.equal(isAiDraft(null), false);
+});
+
+test('개정안: AI가 쓴 초안이면 보고서와 한글 파일(개정안·입법예고문)에 AI 초안 표시, 규칙만으로 만들면 붙이지 않는다', async () => {
+  const ai = await pkgWith('anthropic');
+  assert.match(report(ai), /class="ai-note"[^>]*><b>AI 초안<\/b>/);
+  assert.ok(report(ai).includes(AI_NOTE));
+  writeAmendPackageHwpx(ai, path.join(OUT, 'ai.hwpx'), path.join(OUT, 'ai-notice.hwpx'));
+  assert.ok(hwpxText(path.join(OUT, 'ai.hwpx')).includes(AI_NOTE_HWPX));
+  assert.ok(hwpxText(path.join(OUT, 'ai-notice.hwpx')).includes(AI_NOTE_HWPX));
+
+  const rule = await pkgWith('manual');
+  assert.doesNotMatch(report(rule), /class="ai-note"/);
+  writeAmendPackageHwpx(rule, path.join(OUT, 'rule.hwpx'), path.join(OUT, 'rule-notice.hwpx'));
+  assert.ok(!hwpxText(path.join(OUT, 'rule.hwpx')).includes(AI_NOTE));
+  assert.ok(!hwpxText(path.join(OUT, 'rule-notice.hwpx')).includes(AI_NOTE));
+});
+
+test('관리자 기관 기본값: 운영 기관·책임 부서·문의처를 받고, 비우면 null', () => {
+  const home = (s) => resolveHome(s);
+  const v = checkBasics({ operator: ' 대전광역시 ', operatorDept: '법무담당관', contact: '042-000-0000' }, home).value;
+  assert.deepEqual([v.operator, v.operatorDept, v.contact], ['대전광역시', '법무담당관', '042-000-0000']);
+  const e = checkBasics({}, home).value;
+  assert.deepEqual([e.operator, e.operatorDept, e.contact], [null, null, null]);
+});
+
+test('화면: 입력칸 아래 AI 안내, 담당자 칸마다 (선택)과 저장 안내, 맨 아래 운영 기관 줄과 보안 신고 고리', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(html, /id="intent"[^>]*aria-describedby="intentAi"/);
+  assert.match(html, /id="enPurpose"[^>]*aria-describedby="enPurposeAi"/);
+  assert.equal((html.match(/data-ai-hint/g) ?? []).length, 2);
+  const author = html.slice(html.indexOf('<form id="authorForm"'), html.indexOf('</form>', html.indexOf('<form id="authorForm"')));
+  for (const id of ['aOrg', 'aDept', 'aRank', 'aName', 'aPhone', 'aFax', 'aEmail', 'aAddress']) assert.match(author, new RegExp(`<label for="${id}">[^<]*<small>\\(선택\\)</small>`), id);
+  assert.match(author, /이 브라우저에만 저장합니다/);
+  assert.match(html, /<footer class="site-foot" id="siteFoot" hidden>/);
+  assert.match(js, /SECURITY\.md/);
+  for (const id of ['adOperator', 'adOpDept', 'adContact']) assert.ok(html.includes(`id="${id}"`), id);
+});

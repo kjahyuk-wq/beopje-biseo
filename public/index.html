@@ -158,7 +158,9 @@
     <div class="field">
       <label class="field-label" for="intent">바꿀 내용</label>
       <div class="chosen up-chip" id="upChosen" hidden></div>
-      <textarea id="intent" rows="4" placeholder="예) 제8조 감면 대상에 출자기관이나 출연기관이 주관하는 교육행사를 추가하고 50퍼센트 경감한다."></textarea>
+      <textarea id="intent" rows="4" aria-describedby="intentAi" placeholder="예) 제8조 감면 대상에 출자기관이나 출연기관이 주관하는 교육행사를 추가하고 50퍼센트 경감한다."></textarea>
+      <!-- AI 안내 고정(「공공 AI 서비스 UI/UX 가이드라인」 1-1-a·1-1-b) — 문구는 AI 상태에 따라 app.js renderAiHints -->
+      <p class="ai-hint" id="intentAi" data-ai-hint>AI가 초안을 씁니다. 틀릴 수 있으니 결과를 꼭 확인하세요.</p>
     </div>
     <details class="look" id="amLook" hidden>
       <summary><span class="look-title">상위법 확인 · 조문 보기</span><span class="look-badge" id="amLookBadge" hidden></span><span class="look-sub muted" id="amLookSub"></span></summary>
@@ -200,7 +202,8 @@
     <p class="lead">제명과 목적만 적으면 초안을 씁니다. <small>근거: 상위법과 다른 지자체 조례</small> <button type="button" class="link" id="enExample">예시 넣기</button></p>
     <p class="en-switch muted">이미 쓴 조례안이 있나요? <button type="button" class="link" id="enToCheck">초안 올려 검사만 하기 ›</button></p>
     <div class="field"><input id="enName" type="text" aria-label="조례 제명" placeholder="조례 제명 (예: ○○ 경계선지능인 평생교육 지원 조례)"></div>
-    <div class="field"><textarea id="enPurpose" rows="3" aria-label="제정 목적" placeholder="제정 목적 — 누구를 위해 무엇을 할 근거를 만들려는지"></textarea></div>
+    <div class="field"><textarea id="enPurpose" rows="3" aria-label="제정 목적" aria-describedby="enPurposeAi" placeholder="제정 목적 — 누구를 위해 무엇을 할 근거를 만들려는지"></textarea>
+      <p class="ai-hint" id="enPurposeAi" data-ai-hint>AI가 초안을 씁니다. 틀릴 수 있으니 결과를 꼭 확인하세요.</p></div>
     <details class="more">
       <summary>자세히</summary>
       <div class="field">
@@ -386,21 +389,23 @@
       <p id="homeSaved" class="muted"></p>
     </form>
     <form id="authorForm" class="group">
-      <h3>담당자 <small>— 검토의견서와 입법예고문에 들어갑니다</small> <span class="saved-tag" id="authorState" hidden>아직 저장 안 됨</span></h3>
+      <h3>담당자 <small>(선택)</small> <span class="saved-tag" id="authorState" hidden>아직 저장 안 됨</span></h3>
+      <!-- 개인정보 안내(「공공 AI 서비스 UI/UX 가이드라인」 2-1-a·2-2-b) — 저장 위치는 app.js saveMe(localStorage), 서버는 작업마다 받아 결과 파일에만 넣는다(src/server.js x-author) -->
+      <div class="pi-note">모두 선택입니다. 검토의견서와 입법예고문에만 쓰고, 이 브라우저에만 저장합니다. <details class="more inline"><summary>자세히</summary><span class="muted">작업을 시작할 때 서버로 보내 결과 파일에 넣습니다. 서버는 담당자 정보를 따로 저장하지 않고, 결과 파일은 작업 기록에서 지울 때까지 이 서버에 남습니다. 칸을 비우고 저장하면 이 브라우저에서도 지워집니다.</span></details></div>
       <!-- 자리표시는 “예)”를 붙여 채워진 값으로 보이지 않게(24차 D28) -->
       <div class="grid2">
-        <div class="field"><label for="aOrg">기관</label><input id="aOrg" name="org" autocomplete="organization" placeholder="예) ○○광역시"></div>
-        <div class="field"><label for="aDept">부서</label><input id="aDept" name="dept" placeholder="예) ○○과"></div>
-        <div class="field"><label for="aRank">직급</label><input id="aRank" name="rank" placeholder="예) 주무관"></div>
-        <div class="field"><label for="aName">이름</label><input id="aName" name="name" autocomplete="name" placeholder="예) 홍길동"></div>
-        <div class="field"><label for="aPhone">전화</label><input id="aPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="예) 042-000-0000"></div>
+        <div class="field"><label for="aOrg">기관 <small>(선택)</small></label><input id="aOrg" name="org" autocomplete="organization" placeholder="예) ○○광역시"></div>
+        <div class="field"><label for="aDept">부서 <small>(선택)</small></label><input id="aDept" name="dept" placeholder="예) ○○과"></div>
+        <div class="field"><label for="aRank">직급 <small>(선택)</small></label><input id="aRank" name="rank" placeholder="예) 주무관"></div>
+        <div class="field"><label for="aName">이름 <small>(선택)</small></label><input id="aName" name="name" autocomplete="name" placeholder="예) 홍길동"></div>
+        <div class="field"><label for="aPhone">전화 <small>(선택)</small></label><input id="aPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="예) 042-000-0000"></div>
       </div>
       <details class="more">
         <summary>입법예고문에 쓸 정보</summary>
         <div class="grid2">
-          <div class="field"><label for="aFax">팩스</label><input id="aFax" name="fax" type="tel" inputmode="tel" autocomplete="off"></div>
-          <div class="field"><label for="aEmail">전자우편</label><input id="aEmail" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="예) name@korea.kr"></div>
-          <div class="field wide"><label for="aAddress">의견 제출할 곳 주소</label><input id="aAddress" name="address" autocomplete="street-address"></div>
+          <div class="field"><label for="aFax">팩스 <small>(선택)</small></label><input id="aFax" name="fax" type="tel" inputmode="tel" autocomplete="off"></div>
+          <div class="field"><label for="aEmail">전자우편 <small>(선택)</small></label><input id="aEmail" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="예) name@korea.kr"></div>
+          <div class="field wide"><label for="aAddress">의견 제출할 곳 주소 <small>(선택)</small></label><input id="aAddress" name="address" autocomplete="street-address"></div>
         </div>
       </details>
       <div class="actions"><button class="primary" type="submit">담당자 저장</button><span id="authorSaved" class="muted"></span></div>
@@ -456,6 +461,9 @@
             <div class="grid2">
               <div class="field"><label for="adLegal">법제심사 부서</label><input id="adLegal" placeholder="법무담당관"><small class="muted">절차 안내의 법제심사 담당으로 씁니다</small></div>
               <div class="field"><label for="adNotice">입법예고 공고번호 앞부분</label><input id="adNotice" placeholder="대전광역시 입법예고"><small class="muted">뒤의 “제2026-○호”는 자동</small></div>
+              <div class="field"><label for="adOperator">운영 기관</label><input id="adOperator" placeholder="대전광역시"><small class="muted">화면 맨 아래에 보입니다. 셋 다 비우면 줄을 숨깁니다</small></div>
+              <div class="field"><label for="adOpDept">책임 부서</label><input id="adOpDept" placeholder="법무담당관"></div>
+              <div class="field"><label for="adContact">문의처</label><input id="adContact" placeholder="042-000-0000"></div>
               <div class="field wide"><label for="adAddr">기관 주소</label><input id="adAddr" placeholder="대전광역시 서구 둔산로 100"><small class="muted">입법예고문 의견 제출처 — 담당자가 주소를 적지 않았을 때</small></div>
             </div>
             <div class="actions"><button class="primary" type="submit">저장</button><span class="muted" id="adBasicsMsg" role="status"></span></div>
@@ -565,6 +573,8 @@
   </section>
 </main>
 </div>
+<!-- 운영 기관·책임 부서·문의처와 보안 신고(「공공부문 인공지능 윤리기준」 34·60) — 값은 관리자 ‘기관 기본값’, 비면 줄을 숨김(app.js renderOperator) -->
+<footer class="site-foot" id="siteFoot" hidden></footer>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

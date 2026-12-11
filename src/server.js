@@ -140,7 +140,14 @@ function status() {
     home: { org: home.org, level: home.level, sidoKey: home.sidoKey, sigungu: home.sigungu, local: home.local, note: home.note ?? null, invalid: home.invalid ?? null },
     sidos: ALL_REGIONS.map((k) => ({ key: k, name: REGIONS[k].name })),
     regions: defaultRegions(home),
+    operator: operatorOf(home.org),
   };
+}
+/** 화면 맨 아래 한 줄: 운영 기관·책임 부서·문의처(관리자 화면 ‘기관 기본값’) — 다 비었으면 null(줄을 숨김) */
+function operatorOf(org) {
+  const o = orgSetting(org);
+  const v = { org: o.operator ?? null, dept: o.operatorDept ?? null, contact: o.contact ?? null };
+  return v.org || v.dept || v.contact ? v : null;
 }
 
 /* ── 작업 ─────────────────────────────────────────── */
@@ -554,6 +561,7 @@ async function handle(req, res) {
         return send(res, 200, {
           enabled: adminEnabled(), otp: otpEnabled(), org: home.org, single: singleOrg(), hasOrgKey: !!s.keys?.[home.org],
           legalReviewer: o.legalReviewer ?? null, noticeHead: o.noticeHead ?? null, officeAddress: o.officeAddress ?? null,
+          operator: o.operator ?? null, operatorDept: o.operatorDept ?? null, contact: o.contact ?? null,
           procedure: proc?.stages?.length ? { org: home.org, source: proc.source, stages: proc.stages.length, rows: proc.schedule?.rows?.length ?? 0, edited: !!o.procedure } : null,
           llm: llmPublic(s.llm), aiOff: aiOffBy(), updated: last ? { at: last.at, who: last.who, what: last.what } : null,
         });
@@ -593,7 +601,7 @@ async function handle(req, res) {
         if (!mine) return notMine();
         const { value, errors } = checkBasics(b, resolveHome);
         if (errors.length) return bad(errors);
-        saveOrg(home.org, { legalReviewer: value.legalReviewer, noticeHead: value.noticeHead, officeAddress: value.officeAddress }, { who, what: '기관 기본값' });
+        saveOrg(home.org, { legalReviewer: value.legalReviewer, noticeHead: value.noticeHead, officeAddress: value.officeAddress, operator: value.operator, operatorDept: value.operatorDept, contact: value.contact }, { who, what: '기관 기본값' });
         return send(res, 200, { ok: true });
       }
       if (req.method === 'POST' && p === '/api/admin/procedure') {

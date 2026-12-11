@@ -129,13 +129,14 @@ export const relatedTail = (related) => ({
  *   sheet: daejeonSheet() 결과(의안 쪽), related: relatedLaws() 결과(관계법령 발췌)
  * }
  */
-export function writeDaejeonNoticeHwpx(outFile, notice, { type = 'amend', doc, sheet, related = [] }) {
+export function writeDaejeonNoticeHwpx(outFile, notice, { type = 'amend', doc, sheet, related = [], aiNote = null }) {
   // 본청 예고문의 안 번호 줄은 “대전광역시 조례 제 호”처럼 띄어 쓴다(실제 예고문 21건 모두) — 개정안 파일(공포 번호 꼴 “대전광역시조례”)은 그대로
   const numberLine = String(doc.numberLine ?? '').replace(/^(\S+?)(조례|규칙)(\s+제)/, '$1 $2$3');
   const parts = (type === 'enact' ? enactParts : type === 'bulk' ? bulkParts : amendParts)({ ...doc, numberLine, cover: null });
   const { pkg, fit } = parts;
   const S = styler(pkg);
-  const blocks = [noticeBox(pkg, S, notice), ...sheetParas(pkg, S, sheet, doc.title, fit.charId)].map((xml) => ({ xml }));
+  // aiNote: AI가 쓴 초안 표시(빨간 글자 한 줄) — 공고문 상자가 첫 쪽에 들어가도록 상자와 대조표 뒤에 둔다
+  const blocks = [noticeBox(pkg, S, notice), ...sheetParas(pkg, S, sheet, doc.title, fit.charId), ...(aiNote ? [S.p(S.para(), [{ s: aiNote, c: S.char({ warn: true }) }])] : [])].map((xml) => ({ xml }));
   // 첫 구역: 틀의 안 구역 머리(번호 줄·빈 줄·제목·빈 줄)에서 제목만 “입 법 예 고”로 쓰고 빈 줄 둘은 뺀다(상자가 첫 쪽에 들어가게)
   let front = buildSection1(pkg.get('Contents/section1.xml'), { title: '입 법 예 고', numberLine: '', blocks });
   const ps = topParagraphs(front);
@@ -145,6 +146,6 @@ export function writeDaejeonNoticeHwpx(outFile, notice, { type = 'amend', doc, s
   // 마지막 구역 끝에 관계법령
   const sections = [front, ...parts.sections];
   if (related.length) sections[sections.length - 1] = sections.at(-1).replace(/<\/hs:sec>\s*$/, () => `${relatedParas(pkg, S, related).join('')}</hs:sec>`);
-  const preview = [...notice.lines, '', doc.title, ...sheet.lines, '', ...parts.preview, ...(related.length ? ['', '관계법령', ...related.flatMap((l) => [`□ ${l.name}`, ...l.articles.flatMap((a) => a.lines), ...(l.note ? [`※ ${l.note}`] : [])])] : [])];
+  const preview = [...notice.lines, '', doc.title, ...sheet.lines, ...(aiNote ? [aiNote] : []), '', ...parts.preview, ...(related.length ? ['', '관계법령', ...related.flatMap((l) => [`□ ${l.name}`, ...l.articles.flatMap((a) => a.lines), ...(l.note ? [`※ ${l.note}`] : [])])] : [])];
   finalize(pkg, sections, notice.title, preview, outFile);
 }
