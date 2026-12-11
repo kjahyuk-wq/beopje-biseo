@@ -289,14 +289,14 @@
         <div class="chart-head">
           <h3>지자체별 고쳐야 할 곳</h3>
           <div class="chart-tools">
-            <select id="stLevel" aria-label="본청·시군구"><option value="">본청·시·군·구 모두</option><option value="sido">시·도 본청</option><option value="sigungu">시·군·구</option></select>
+            <select id="stLevel" aria-label="본청과 시·군·구"><option value="">본청과 시·군·구 모두</option><option value="sido">시·도 본청</option><option value="sigungu">시·군·구</option></select>
             <select id="stSido" aria-label="시·도로 거르기"><option value="">전체 시·도</option></select>
             <select id="stMetric" aria-label="비교 기준">
               <option value="per100">자치법규 100건당</option>
-              <option value="high">고칠 곳 수</option>
+              <option value="high">고쳐야 할 곳</option>
               <option value="medium">확인할 곳</option>
-              <option value="gapsMust">의무 위임 공백</option>
-              <option value="gapsAsk">위임 — 확인할 것</option>
+              <option value="gapsMust">위임 공백(의무)</option>
+              <option value="gapsAsk">위임 공백(확인할 것)</option>
             </select>
           </div>
         </div>
@@ -309,19 +309,19 @@
 
       <section class="chart-card">
         <h3>전국에서 많이 놓친 법령 제명 변경</h3>
-        <p class="chart-note">법령 이름이 바뀌었는데 조례에는 옛 이름이 남아 있는 것 — 여러 지자체가 함께 고치면 좋은 것부터</p>
+        <p class="chart-note">법령 이름이 바뀌었는데 조례에 옛 이름이 남은 것입니다. 여러 지자체에 걸친 것부터 보입니다.</p>
         <ol class="bars law-bars" id="stRenamed"></ol>
       </section>
 
       <div class="chart-pair">
         <section class="chart-card">
           <h3>문제 종류</h3>
-          <p class="chart-note">검진한 지자체 전체에서 찾은 곳 수</p>
+          <p class="chart-note">검진한 지자체 전체에서 찾은 곳의 수입니다.</p>
           <ol class="bars" id="stTypes"></ol>
         </section>
         <section class="chart-card">
           <h3>찾을 수 없는 법령</h3>
-          <p class="chart-note">폐지됐거나 이름을 잘못 적은 것 — 여러 지자체가 인용한 순</p>
+          <p class="chart-note">폐지됐거나 이름을 잘못 적은 법령입니다. 많은 지자체가 인용한 것부터 보입니다.</p>
           <ol class="bars law-bars" id="stNotFound"></ol>
         </section>
       </div>

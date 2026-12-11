@@ -1647,10 +1647,10 @@ $$('.tab[data-tab=history]').forEach((t) => t.addEventListener('click', loadHist
 let stats = null, stPick = null, stAll = false; // stAll: 막대를 모두 보일지 (많으면 위 20곳만)
 const METRIC = {
   per100: { label: '자치법규 100건당 고쳐야 할 곳', unit: '곳', fmt: (v) => v.toFixed(1) },
-  high: { label: '고쳐야 할 곳 수', unit: '곳', fmt: String },
-  medium: { label: '확인할 곳 수', unit: '곳', fmt: String },
-  gapsMust: { label: '의무 위임 공백 후보 수', unit: '건', fmt: String },
-  gapsAsk: { label: '위임 공백 중 확인할 것(우리 지역 해당, 다른 조례에 맡김, 다른 이름 후보) 수', unit: '건', fmt: String },
+  high: { label: '고쳐야 할 곳', unit: '곳', fmt: String },
+  medium: { label: '확인할 곳', unit: '곳', fmt: String },
+  gapsMust: { label: '위임 공백(의무) 후보', unit: '건', fmt: String },
+  gapsAsk: { label: '위임 공백 중 확인할 것(우리 지역 해당, 다른 조례에 맡김, 다른 이름 후보)', unit: '건', fmt: String },
 };
 const shortOrg = (o) => o.replace(/^(서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|전남광주통합특별시|경상북도|경상남도|제주특별자치도) (?=\S)/, '');
 const isHome = (org) => status?.home?.org === org;
@@ -1674,7 +1674,7 @@ async function loadStats() {
     $('#hbStRank').hidden = false;
     $('#hbStRank').innerHTML = !mine ? '<b>우리 기관</b><span>아직 검진 결과가 없어 비교에 들어가지 않았습니다</span>'
       : mine.partial ? '<b>우리 기관</b><span>법제처 자료가 덜 들어와 순위에서는 뺐습니다</span>'
-      : `<b>우리 기관</b><span>자료 있는 ${ranked.length}곳 가운데 ${1 + ranked.filter((x) => x.per100 > mine.per100).length}번째로 많음 · 자치법규 100건당 고쳐야 할 곳 기준</span>`;
+      : `<b>우리 기관</b><span>자료 있는 ${ranked.length}곳 가운데 고쳐야 할 곳이 적은 순으로 ${1 + ranked.filter((x) => x.per100 < mine.per100).length}번째입니다(자치법규 100건당 기준).</span>`;
   }
   if ($('[data-panel=stats]').hidden) return;
   $('#stEmpty').hidden = !!t?.orgs;
@@ -1685,7 +1685,7 @@ async function loadStats() {
   const mains = stats.orgs.map((o) => o.dataMain ?? o.date);
   const mainDay = [...new Set(mains)].sort((a, b) => mains.filter((x) => x === b).length - mains.filter((x) => x === a).length)[0];
   // 핵심만: 몇 곳의 결과인지(자료 날짜는 한 번), 100건당 비교, 이 PC의 저장본 검진은 표에 안 넣음
-  $('#stLead').textContent = `지자체 ${t.orgs}곳 최근 결과 · 법제처 자료 ${upDot(mainDay)} 기준${dates[0] !== dates.at(-1) ? `(일부 ${upDot(dates[0])} ~ ${upDot(dates.at(-1))})` : ''} · 100건당으로 비교${stats.offline ? ` · 저장본으로 한 ${stats.offlineOrgs?.length ? stats.offlineOrgs.join(', ') : `${stats.offline}곳`} 검진은 뺌(작업 기록에 있음)` : ''}`;
+  $('#stLead').textContent = `지자체 ${t.orgs}곳의 최근 검진 결과를 자치법규 100건당 수로 비교합니다. 법제처 자료 ${upDot(mainDay)} 기준${dates[0] !== dates.at(-1) ? `(일부 ${upDot(dates[0])} ~ ${upDot(dates.at(-1))})` : ''}입니다.${stats.offline ? ` 저장본으로 한 ${stats.offlineOrgs?.length ? stats.offlineOrgs.join(', ') : `${stats.offline}곳`} 검진은 뺐습니다(작업 기록에 있음).` : ''}`;
   $('#stLead').title = `자치법규 수가 달라 100건당으로 비교합니다.${stats.offline ? ' 이 PC에서 저장본으로 한 검진은 자료 날짜가 달라 표에 넣지 않았습니다.' : ''}`;
   $('#stTiles').innerHTML = heroTiles([
     { label: '검진한 지자체', value: t.orgs, unit: '곳', tone: 'blue' },
@@ -1704,7 +1704,7 @@ async function loadStats() {
   lawRows(stats.notFound, '#stNotFound', (x) => ({ name: `「${x.law}」`, sub: `${x.places.toLocaleString()}곳 인용` }));
   const maxType = Math.max(...stats.types.map((x) => x.places), 1);
   // 막대 색은 보고서와 같게 — 고칠 것 빨강, 확인할 것 주황(24차 D33)
-  $('#stTypes').innerHTML = stats.types.map((x) => barRow({ name: x.title, sub: x.level === 'high' ? '고칠 것' : '확인할 것', value: x.places, max: maxType, label: `${x.places.toLocaleString()}곳`, title: `${x.orgs}개 지자체`, tone: x.level === 'high' ? 'red' : 'orange' })).join('');
+  $('#stTypes').innerHTML = stats.types.map((x) => barRow({ name: x.title, sub: x.level === 'high' ? '고쳐야 할 곳' : '확인할 곳', value: x.places, max: maxType, label: `${x.places.toLocaleString()}곳`, title: `${x.orgs}개 지자체`, tone: x.level === 'high' ? 'red' : 'orange' })).join('');
 }
 
 function sidoOptions() {
@@ -1729,7 +1729,7 @@ function renderOrgBars() {
   $('#stMore').hidden = rows.length <= 25;
   $('#stMore').textContent = stAll ? '위 20곳만 보기' : `${rows.length}곳 모두 보기`;
   const partialN = rows.filter((o) => o.partial).length;
-  $('#stMetricNote').textContent = `${M.label}${avg != null ? ` — 평균 ${avg.toFixed(1)}곳` : ''}${m === 'per100' && partialN ? ` (자료 부족 ${partialN}곳은 평균에서 빼고 아래에)` : ''} · 막대를 누르면 그 지자체를 자세히 봅니다`;
+  $('#stMetricNote').textContent = `${M.label}${avg != null ? ` — 평균 ${avg.toFixed(1)}곳` : ''}${m === 'per100' && partialN ? ` (자료 부족 ${partialN}곳은 평균에서 빼고 아래에 둠)` : ''}. 막대를 누르면 그 지자체를 자세히 봅니다.`;
   // 위 20곳 밖에서 끝에 붙인 곳(우리 기관·고른 곳)은 21위처럼 보이지 않게 — 사이에 ‘⋯’, 이름 밑에 실제 순위(같은 값은 같은 순위)
   // 100건당은 자료 부족 곳을 맨 아래로 보내므로 순위도 자료 있는 곳끼리 — 자료 부족 곳에는 순위를 달지 않는다(27차 3-1)
   const ranked = m === 'per100' ? rows.filter((x) => !x.partial) : rows;
@@ -1741,7 +1741,7 @@ function renderOrgBars() {
     title: `${o.org} · 자치법규 ${o.ordinances.toLocaleString()}건 · 고칠 곳 ${o.high.toLocaleString()} · 확인 ${o.medium.toLocaleString()} · ${upDot(o.date)} 검진${o.partial ? ' · 법제처 자료가 덜 들어와 평균에서 뺌' : ''}`, mine: isHome(o.org),
     attrs: `data-org="${esc(o.org)}"`, button: true,
   })).join('');
-  $('#stTable').innerHTML = `<tr><th>지자체</th><th>검진일</th><th>자치법규</th><th>고칠 곳</th><th>100건당</th><th>확인할 곳</th><th>위임 공백(의무, 확인할 것, 참고)</th></tr>`
+  $('#stTable').innerHTML = `<tr><th>지자체</th><th>검진일</th><th>자치법규</th><th>고쳐야 할 곳</th><th>100건당</th><th>확인할 곳</th><th>위임 공백(의무, 확인할 것, 참고)</th></tr>`
     + rows.map((o) => `<tr><td>${esc(o.org)}${o.partial ? ' <small>(자료 부족)</small>' : ''}</td><td>${esc(upDot(o.date))}</td><td>${o.ordinances.toLocaleString()}</td><td>${o.high.toLocaleString()}</td><td>${o.per100.toFixed(1)}</td><td>${o.medium}</td><td>${gapSeen(o)}(${o.gapsMust ?? 0}·${o.gapsAsk ?? 0}·${o.gapsRest ?? 0})${gapOpt(o) ? ` · 나중에 ${gapOpt(o)}` : ''}</td></tr>`).join('');
   if (stPick && !rows.some((o) => o.org === stPick)) stPick = null;
   renderOrgDetail();
