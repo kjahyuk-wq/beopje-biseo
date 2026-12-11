@@ -120,7 +120,7 @@
     <a class="help" href="/manual/review.html" target="_blank" rel="noopener" data-help="review" aria-label="의견조회 회신 도움말(새 창)" title="의견조회 회신 도움말(새 창)">?</a>
     <h2>의견조회 회신</h2>
     <p class="lead">부처에서 온 의견조회 공문 폴더를 그대로 끌어다 놓으세요. <button type="button" class="link" id="rvExample">예시로 해 보기</button></p>
-    <p class="notice-line" role="note"><b>주의</b> 비공개로 분류된 의안 원문(부처가 대외비·비공개로 보낸 자료)은 올리지 마세요. 올린 파일은 AI 검토의견 작성에 쓰입니다.</p>
+    <p class="notice-line" role="note"><b>주의</b> 비공개로 분류된 의안 원문(부처가 대외비나 비공개로 보낸 자료)은 올리지 마세요. 올린 파일은 AI 검토의견 작성에 쓰입니다.</p>
     <label class="drop" id="drop">
       <input type="file" id="files" multiple accept=".hwpx,.hwp" hidden>
       <span class="drop-main">여기에 끌어다 놓기</span>
@@ -138,7 +138,7 @@
     </details>
     <!-- 서버 AI를 끈 서버에서 내 키가 없을 때 — 무엇이 되고 안 되는지 (app.js renderAiOff) -->
     <p class="notice-line ai-off-note" id="rvAiOff" role="note" hidden></p>
-    <div class="actions"><button class="primary" id="runReview" disabled>검토 시작</button><span class="author-note muted" hidden></span><button type="button" class="link reset-btn" data-reset="review" title="올린 파일·체크·결과를 지우고 처음 상태로">초기화</button></div>
+    <div class="actions"><button class="primary" id="runReview" disabled>검토 시작</button><span class="author-note muted" hidden></span><button type="button" class="link reset-btn" data-reset="review" title="올린 파일, 체크, 결과를 지우고 처음 상태로">초기화</button></div>
   </section>
 
   <!-- 조례 고치기 -->
@@ -158,7 +158,7 @@
     <div class="field">
       <label class="field-label" for="intent">바꿀 내용</label>
       <div class="chosen up-chip" id="upChosen" hidden></div>
-      <textarea id="intent" rows="4" placeholder="예) 제8조 감면 대상에 출자·출연기관이 주관하는 교육행사를 추가하고 50퍼센트 경감한다."></textarea>
+      <textarea id="intent" rows="4" placeholder="예) 제8조 감면 대상에 출자기관이나 출연기관이 주관하는 교육행사를 추가하고 50퍼센트 경감한다."></textarea>
     </div>
     <details class="look" id="amLook" hidden>
       <summary><span class="look-title">상위법 확인 · 조문 보기</span><span class="look-badge" id="amLookBadge" hidden></span><span class="look-sub muted" id="amLookSub"></span></summary>
@@ -188,7 +188,7 @@
         <input id="amNotice" type="date" class="date">
       </div>
     </details>
-    <div class="actions"><button class="primary" id="runAmend">개정안 만들기</button><span class="author-note muted" hidden></span><button type="button" class="link reset-btn" data-reset="amend" title="고른 조례·바꿀 내용·결과를 지우고 처음 상태로">초기화</button></div>
+    <div class="actions"><button class="primary" id="runAmend">개정안 만들기</button><span class="author-note muted" hidden></span><button type="button" class="link reset-btn" data-reset="amend" title="고른 조례, 바꿀 내용, 결과를 지우고 처음 상태로">초기화</button></div>
   </section>
 
   <!-- 조례 만들기 -->
@@ -197,7 +197,7 @@
     <h2>조례 만들기<small class="en-mode muted" id="enMode" hidden> · 초안 검사</small></h2>
     <!-- 새로 만들기(평소) — 이미 쓴 초안이 있으면 아래 한 줄로 “초안 검사”로 바꾼다 -->
     <div id="enMake">
-    <p class="lead">제명과 목적만 적으면 초안을 씁니다. <small>근거: 상위법·다른 지자체 조례</small> <button type="button" class="link" id="enExample">예시 넣기</button></p>
+    <p class="lead">제명과 목적만 적으면 초안을 씁니다. <small>근거: 상위법과 다른 지자체 조례</small> <button type="button" class="link" id="enExample">예시 넣기</button></p>
     <p class="en-switch muted">이미 쓴 조례안이 있나요? <button type="button" class="link" id="enToCheck">초안 올려 검사만 하기 ›</button></p>
     <div class="field"><input id="enName" type="text" aria-label="조례 제명" placeholder="조례 제명 (예: ○○ 경계선지능인 평생교육 지원 조례)"></div>
     <div class="field"><textarea id="enPurpose" rows="3" aria-label="제정 목적" placeholder="제정 목적 — 누구를 위해 무엇을 할 근거를 만들려는지"></textarea></div>
@@ -215,24 +215,24 @@
       <div class="field" role="group" aria-labelledby="regionsT"><label id="regionsT">비슷한 조례를 찾을 시·도</label><div class="regions" id="regions"></div></div>
       <div class="field"><label for="enNotice">입법예고 예정일</label><input id="enNotice" type="date" class="date"></div>
     </details>
-    <div class="actions"><button class="primary" id="runEnact">제정안 만들기</button><span class="author-note muted" hidden></span><button type="button" class="link reset-btn" data-reset="enact" title="제명·목적·상위법·결과를 지우고 처음 상태로">초기화</button></div>
+    <div class="actions"><button class="primary" id="runEnact">제정안 만들기</button><span class="author-note muted" hidden></span><button type="button" class="link reset-btn" data-reset="enact" title="제명, 목적, 상위법, 결과를 지우고 처음 상태로">초기화</button></div>
     </div>
-    <!-- 초안 검사 — 부서 초안·의원 발의안을 만들지 않고 제정안 점검과 같은 규칙으로 검사만 (AI 쓰지 않음) -->
+    <!-- 초안 검사 — 부서 초안이나 의원 발의안을 만들지 않고 제정안 점검과 같은 규칙으로 검사만 (AI 쓰지 않음) -->
     <div id="enCheck" hidden>
-      <p class="lead">이미 쓴 조례안을 올리면 <b>검사만</b> 합니다. <small>부서 초안·의원 발의안 · 제정안 점검과 같은 규칙</small> <button type="button" class="link" id="ckExample">예시로 해 보기</button> · <button type="button" class="link" id="enToMake">새로 만들기로 돌아가기</button></p>
+      <p class="lead">이미 쓴 조례안을 올리면 <b>검사만</b> 합니다. <small>부서 초안이나 의원 발의안 · 제정안 점검과 같은 규칙</small> <button type="button" class="link" id="ckExample">예시로 해 보기</button> · <button type="button" class="link" id="enToMake">새로 만들기로 돌아가기</button></p>
       <p class="muted en-note">이미 있는 조례 전체를 자가진단 기준으로 훑어보려면 <button type="button" class="link" id="ckAll">우리 기관 조례 전체 자가진단 ›</button> <small>후보 목록 · 처음은 몇 분</small></p>
-      <label class="file big"><input id="ckFile" type="file" accept=".hwpx,.hwp" class="vh" aria-label="검사할 조례안(한글 파일)"><span class="file-btn">한글 파일 고르기</span><span class="file-name">또는 여기에 끌어다 놓기 · 제정안·전부개정안 (.hwpx·.hwp)</span></label>
-      <ul class="chips" aria-label="검사하는 것"><li><i>1</i>인용 법령</li><li><i>2</i>벌칙 근거</li><li><i>3</i>조문 번호</li><li><i>4</i>같은·베낀 조례</li><li><i>5</i>위임조례 자가진단</li></ul>
+      <label class="file big"><input id="ckFile" type="file" accept=".hwpx,.hwp" class="vh" aria-label="검사할 조례안(한글 파일)"><span class="file-btn">한글 파일 고르기</span><span class="file-name">또는 여기에 끌어다 놓기 · 제정안이나 전부개정안 (.hwpx·.hwp)</span></label>
+      <ul class="chips" aria-label="검사하는 것"><li><i>1</i>인용 법령</li><li><i>2</i>벌칙 근거</li><li><i>3</i>조문 번호</li><li><i>4</i>같거나 베낀 조례</li><li><i>5</i>위임조례 자가진단</li></ul>
       <details class="more sub"><summary>무엇을 보나</summary>
       <ul class="en-checks muted">
-        <li>인용한 법령·조문이 지금도 있는지 (법제처 원문 대조)</li>
-        <li>벌칙·과태료·의무 부과에 법률 근거가 있는지 (지방자치법 제28조·제34조)</li>
+        <li>인용한 법령과 조문이 지금도 있는지 (법제처 원문 대조)</li>
+        <li>벌칙, 과태료, 의무 부과에 법률 근거가 있는지 (지방자치법 제28조·제34조)</li>
         <li>항·호 번호와 조 참조 · 상위법 위임 조항</li>
         <li>우리 기관에 같은 조례가 이미 있는지 · 다른 시·도 조례를 그대로 옮겼는지</li>
         <li>필수 위임조례 자가진단 — 기준별로 규칙으로 본 Y/N을 한글 서식에 채움</li>
       </ul>
       </details>
-      <p class="muted en-note">일부개정안은 의견조회 회신에 올리세요 — 개정문·대비표를 대조합니다.</p>
+      <p class="muted en-note">일부개정안은 의견조회 회신에 올리세요 — 개정문과 대비표를 대조합니다.</p>
       <div class="actions"><button class="primary" id="runInspect" disabled>초안 검사</button></div>
     </div>
   </section>
@@ -250,7 +250,7 @@
   <section class="panel" data-panel="checkup" hidden>
     <a class="help" href="/manual/checkup.html" target="_blank" rel="noopener" data-help="checkup" aria-label="조례 건강검진 도움말(새 창)" title="조례 건강검진 도움말(새 창)">?</a>
     <h2>조례 건강검진</h2>
-    <p class="lead"><span class="home-org">우리 기관</span> 조례·규칙 전부를 현행 법령과 맞대 고칠 곳을 찾고, 정비안까지 만듭니다. <small>바뀐 법령 이름·없어진 조문 인용 등</small></p>
+    <p class="lead"><span class="home-org">우리 기관</span> 조례·규칙 전부를 현행 법령과 맞대 고칠 곳을 찾고, 정비안까지 만듭니다. <small>바뀐 법령 이름, 없어진 조문 인용 등</small></p>
     <div class="actions"><button class="primary" id="runCheckup">검진 시작</button><span class="muted" id="checkupTime">그날 처음은 10분 안팎(이 PC에서 처음이면 20분쯤) · 다시 하면 30초 안팎</span><button type="button" class="link" id="lastCheckup" hidden>지난 검진 결과 보기</button></div>
     <!-- 최근 7일 바뀐 것 한 줄, ‘목록’을 누르면 아래에 펼친다 — app.js loadChanges -->
     <p class="ck-chg" id="ckChg" hidden></p>
@@ -366,12 +366,12 @@
           <li>틀린 법령 인용 <small class="muted">(바뀐 이름, 폐지, 삭제된 조항, 오기)</small></li>
           <li>위임 공백</li>
           <li>과태료 금액</li>
-          <li>옛 기관·옛 부처 이름</li>
-          <li>법률 근거 없는 권리 제한·의무</li>
+          <li>옛 기관과 옛 부처 이름</li>
+          <li>법률 근거 없는 권리 제한과 의무</li>
         </ul>
         <p><b>다음에 더할 것</b></p>
         <ul>
-          <li>상위법 요건·금액이 바뀐 것 알리기</li>
+          <li>상위법 요건이나 금액이 바뀐 것 알리기</li>
         </ul>
         <p><b>사람이 판단할 것</b> 위임 범위, 규제가 적정한지는 담당자가 판단합니다.</p>
       </div>
@@ -386,7 +386,7 @@
       <p id="homeSaved" class="muted"></p>
     </form>
     <form id="authorForm" class="group">
-      <h3>담당자 <small>— 검토의견서·입법예고문에 들어갑니다</small> <span class="saved-tag" id="authorState" hidden>아직 저장 안 됨</span></h3>
+      <h3>담당자 <small>— 검토의견서와 입법예고문에 들어갑니다</small> <span class="saved-tag" id="authorState" hidden>아직 저장 안 됨</span></h3>
       <!-- 자리표시는 “예)”를 붙여 채워진 값으로 보이지 않게(24차 D28) -->
       <div class="grid2">
         <div class="field"><label for="aOrg">기관</label><input id="aOrg" name="org" autocomplete="organization" placeholder="예) ○○광역시"></div>
@@ -411,7 +411,7 @@
       <p class="muted" id="aiWhy"></p>
       <div class="radio-row" id="aiProvRow" hidden>
         <label><input type="radio" name="aiProv" value="anthropic" checked> Claude (Anthropic)</label>
-        <label><input type="radio" name="aiProv" value="openai"> 운영자가 허락한 다른 AI 서버 <small class="muted">(OpenAI 호환 — 국산·기관 모델)</small></label>
+        <label><input type="radio" name="aiProv" value="openai"> 운영자가 허락한 다른 AI 서버 <small class="muted">(OpenAI 호환 — 국산 모델, 기관 모델)</small></label>
       </div>
       <div class="grid2">
         <div class="field wide"><label for="aiKey">AI 사용 열쇠(API 키)</label><input id="aiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="키를 복사해 여기에 붙여 넣기"><small class="muted" id="aiKeyNote"></small></div>
@@ -421,7 +421,7 @@
       <div class="actions"><button class="primary" type="submit">열쇠 저장</button><button type="button" id="aiTest">연결 확인</button><button type="button" class="link" id="aiClear">지우기</button><span class="muted" id="aiMsg" role="status"></span></div>
       <ul class="ai-rules">
         <li title="AI를 쓰는 작업(개정안·제정안 초안, 의견조회의 AI 검토)을 시작할 때만 서버로 보내 그 작업에만 씁니다.">키는 <b>이 PC의 이 브라우저에만 저장</b>됩니다. 서버에는 저장하지 않습니다(AI 작업 때만 보냄).</li>
-        <li>키를 남에게 알려 주거나 메신저·문서에 붙여 넣지 마세요. 함께 쓰는 PC에서는 쓰고 나서 ‘지우기’를 누르세요.</li>
+        <li>키를 남에게 알려 주거나 메신저나 문서에 붙여 넣지 마세요. 함께 쓰는 PC에서는 쓰고 나서 ‘지우기’를 누르세요.</li>
         <li>AI 회사 누리집의 내 계정에서 <b>월 사용 한도</b>를 정해 두세요. 요금은 키 주인이 냅니다.</li>
         <li><b>공개된 내용만</b> 넣으세요. 비공개 의안과 개인정보는 넣지 않습니다.</li>
         <li><a class="link" href="/manual/aikey.html" target="_blank" rel="noopener">키 만드는 방법과 연결 순서 보기(새 창)</a></li>
@@ -463,7 +463,7 @@
         </details>
 
         <details class="more admin-sec">
-          <summary>절차·심의회 일정</summary>
+          <summary>절차와 심의회 일정</summary>
           <p class="muted">개정안·제정안 ‘절차 안내’의 단계·마감·심의회 일정입니다. 해마다 법제 부서 안내에 맞춰 고칩니다.</p>
           <div class="field"><label for="adSource">출처</label><input id="adSource" type="text" placeholder="○○ 법무담당관 「자치법규 입법심사 절차 안내」 (2026. 9.)"></div>
           <h4>단계 <small class="muted">— 의회 며칠 전까지 끝내야 하는지 (심의회 기준은 규칙에도 씀)</small></h4>
@@ -503,7 +503,7 @@
           <label class="ad-check"><input type="checkbox" id="adAiOff"> 서버 AI를 끈다 <small class="muted">— 서버 키를 쓰지 않습니다. 자기 키를 연결한 사람만 AI 기능을 쓰고, 규칙 기능과 예시는 그대로 됩니다</small></label>
           <div class="actions"><button type="button" id="adAiOffSave">저장</button><span class="muted" id="adAiOffMsg" role="status"></span></div>
           <h4>서버가 쓰는 AI 모델</h4>
-          <p class="muted">문장 초안을 쓰는 AI입니다. 바꿔도 문서 형식은 같습니다(대조·조립은 규칙). 비우면 <code>.env</code> 설정.</p>
+          <p class="muted">문장 초안을 쓰는 AI입니다. 바꿔도 문서 형식은 같습니다(대조와 조립은 규칙). 비우면 <code>.env</code> 설정.</p>
           <div class="radio-row">
             <label><input type="radio" name="adProv" value="anthropic"> Claude (Anthropic)</label>
             <label><input type="radio" name="adProv" value="openai"> OpenAI 호환 서버 <small class="muted">(Ollama·vLLM·AI 공통기반 — 젬마·엑사원·GPT-OSS 등)</small></label>

@@ -279,7 +279,7 @@ function renderAuthorNote() {
   const empty = !a || !String(a.dept ?? '').trim() || !String(a.name ?? '').trim();
   $$('.author-note').forEach((el) => {
     el.hidden = !empty;
-    el.innerHTML = empty ? '<span class="chip blue">담당자 빈칸</span> 문서에 ○○과·○○○로 찍힘 · <button type="button" class="link author-go">설정에 넣기</button>' : '';
+    el.innerHTML = empty ? '<span class="chip blue">담당자 빈칸</span> 문서에 ○○과, ○○○로 찍힘 · <button type="button" class="link author-go">설정에 넣기</button>' : '';
   });
   $('#authorState').hidden = !empty || !!me.authorSaved;
 }
@@ -704,8 +704,8 @@ async function loadUpstream(mst) {
   const flagged = d.laws.filter((l) => ['broken', 'cited', 'changed', 'renamed'].includes(l.status));
   const other = d.laws.filter((l) => !flagged.includes(l));
   const urgent = d.laws.filter((l) => ['broken', 'cited'].includes(l.status)).length;
-  lookSummary(d.laws.length ? `인용 법령 ${d.laws.length}개${urgent ? ` · 인용한 조문이 바뀐 법 ${urgent}개` : ''}` : '인용한 법률·시행령 없음', flagged.length);
-  if (!d.laws.length) { box.innerHTML = '<div class="up-head"><b>상위법 확인</b> <span class="muted">이 조례가 인용한 법률·시행령이 없습니다.</span></div>'; return; }
+  lookSummary(d.laws.length ? `인용 법령 ${d.laws.length}개${urgent ? ` · 인용한 조문이 바뀐 법 ${urgent}개` : ''}` : '인용한 법률과 시행령 없음', flagged.length);
+  if (!d.laws.length) { box.innerHTML = '<div class="up-head"><b>상위법 확인</b> <span class="muted">이 조례가 인용한 법률과 시행령이 없습니다.</span></div>'; return; }
   box.innerHTML = `<div class="up-head"><b>상위법 확인</b> <span class="muted">이 조례(${esc(upDot(d.ordinance.effective))} 시행)가 인용한 법령 ${d.laws.length}개${d.more ? ` 외 ${d.more}개` : ''} </span> ${flagged.length ? `<span class="chip orange"><i aria-hidden="true">!</i> 살펴볼 것 ${flagged.length}개</span>` : '<span class="chip ok"><i aria-hidden="true">✓</i> 조례 시행 뒤 바뀐 것 없음</span>'}</div>`
     + '<details class="more sub up-note"><summary>어떻게 보나</summary><p class="muted">조례 시행일 뒤의 개정을 봅니다. 조례가 그 뒤 다른 조문만 고쳐 시행일이 늦어졌으면 그 전 개정은 빠질 수 있어, 인용한 조가 지금 법에 있는지는 날짜와 상관없이 함께 확인합니다.</p></details>'
     + (flagged.length ? `<ul class="up-list">${flagged.map(upItem).join('')}</ul>` : '')
@@ -942,10 +942,10 @@ function chgDetail(c, fresh) {
   const items = c.groups.flatMap((g) => g.items).sort((a, b) => b.first.localeCompare(a.first));
   const main = rowsOf(items, c.gapsNew, c.resolved, c.gapsClosed, '새로', '해결');
   const R = c.rules, rule = rowsOf(R.fresh, R.gapsNew, R.resolved, R.gapsClosed, '새로 찾음', '빠짐');
-  return (main.length ? table(main) : '<p class="chg-none">법령·조례가 바뀌어 달라진 곳은 없습니다.</p>')
-    + (rule.length ? `<details class="chg-fold"><summary>검진 규칙 개선으로 달라진 곳<b>새로 찾음 ${c.counts.rulesNew} · 빠짐 ${c.counts.rulesGone}</b><small>법령·조례가 바뀐 것이 아닙니다</small></summary>${table(rule)}</details>` : '')
+  return (main.length ? table(main) : '<p class="chg-none">법령이나 조례가 바뀌어 달라진 곳은 없습니다.</p>')
+    + (rule.length ? `<details class="chg-fold"><summary>검진 규칙 개선으로 달라진 곳<b>새로 찾음 ${c.counts.rulesNew} · 빠짐 ${c.counts.rulesGone}</b><small>법령이나 조례가 바뀐 것이 아닙니다</small></summary>${table(rule)}</details>` : '')
     + (c.flicker.length ? `<details class="chg-fold"><summary>${c.span}일 사이 생겼다가 없어진 곳<b>${c.flicker.length}</b><small>지금은 나오지 않습니다</small></summary>${table(c.flicker.map((x) => row('없어짐', '', x.gone, x.ordinance ?? `「${x.law}」 ${x.label}`, x.article ?? '', x.ordinance ? `「${x.law}」 ${x.title} — ${chgMd(x.first)} 생김` : `위임 공백 — ${chgMd(x.first)} 생김`)))}</details>` : '')
-    + `<p class="chg-foot"><span>날짜는 처음 나타난 날·없어진 날입니다. ‘해결’은 조례를 고쳤거나 폐지해 지금 나오지 않는 곳입니다.</span>${fresh ? '<button type="button" class="link" data-chg="#new">검진 결과에서 새로 생긴 것만 보기</button>' : ''}</p>`;
+    + `<p class="chg-foot"><span>날짜는 처음 나타난 날과 없어진 날입니다. ‘해결’은 조례를 고쳤거나 폐지해 지금 나오지 않는 곳입니다.</span>${fresh ? '<button type="button" class="link" data-chg="#new">검진 결과에서 새로 생긴 것만 보기</button>' : ''}</p>`;
 }
 async function loadChanges() {
   const c = await fetch('/api/changes').then((r) => r.json()).catch(() => null);
@@ -1254,7 +1254,7 @@ const PROGRESS = {
       '상위법이 조례로 정하라고 했는데 빠진 것(위임 공백)을 찾습니다',
       '옛 기관 이름과 옛 중앙부처 이름이 조문에 남아 있는지도 봅니다',
       '훈령·예규에서 나온 것은 숫자를 따로 셉니다',
-      '끝나면 고쳐야 할 곳·확인할 곳을 보고서로 보여 줍니다',
+      '끝나면 고쳐야 할 곳과 확인할 곳을 보고서로 보여 줍니다',
       '다른 화면을 봐도 검진은 계속됩니다 — 끝나면 알려 드립니다',
     ],
   },
@@ -1439,7 +1439,7 @@ async function opinionLine(sum, jobId) {
   else { cut(stats[0], m.high ?? 0); cut(stats[1], m.medium ?? 0); cut(stats[2], (m.must ?? 0) + (m.alias ?? 0) + (m.ask ?? 0) + (m.other ?? 0) + (m.rest ?? 0)); }
   const p = document.createElement('p');
   p.className = 'sub-line op-line'; p.style.fontSize = '13px';
-  p.innerHTML = `의견·해제: ${o.done ? `검토 끝낸 것 <b>${Number(o.done)}</b>건은 위 숫자에서 뺐습니다 <small>(보고서 맨 아래 ‘검토 끝낸 것’에 사유와 함께 그대로 있음)</small> · ` : ''}${o.pending ? `검토를 기다리는 의견 <b>${Number(o.pending)}</b>건 · ` : ''}<a href="/opinions.html?org=${encodeURIComponent(o.org ?? '')}#review" target="_blank" rel="noopener">의견 검토·기록 열기</a>`;
+  p.innerHTML = `의견·해제: ${o.done ? `검토 끝낸 것 <b>${Number(o.done)}</b>건은 위 숫자에서 뺐습니다 <small>(보고서 맨 아래 ‘검토 끝낸 것’에 사유와 함께 그대로 있음)</small> · ` : ''}${o.pending ? `검토를 기다리는 의견 <b>${Number(o.pending)}</b>건 · ` : ''}<a href="/opinions.html?org=${encodeURIComponent(o.org ?? '')}#review" target="_blank" rel="noopener">의견 검토와 기록 열기</a>`;
   const next = sum.querySelector('.next');
   if (next) sum.insertBefore(p, next); else sum.append(p);
 }
@@ -1512,7 +1512,7 @@ function finish(j, title) {
       ${b3 && c.unsure?.n ? `<p class="sub-line" style="font-size:13px">자동 판정이 어려운 것 <b class="unsure-n">${Number(c.unsure.n)}</b>건은 위 숫자에 넣지 않고 따로 셉니다 <small>(자주 틀리는 점검 — 보고서 맨 아래 칸)</small></p>` : ''}
       ${!b3 && (c.terms || c.selfRefs || c.directives) ? `<p class="sub-line" style="font-size:13px">따로 본 것: ${[c.terms ? `<span title="바뀐 용어, 약칭, 조례↔규칙 숫자, 위원회 중복, 옛 중앙부처 이름">용어·충돌 ${c.terms}곳</span>` : '', c.directives ? (c.directives.error ? '훈령·예규 읽지 못함' : `훈령·예규 ${c.directives.count}건 중 손볼 곳 ${c.directives.places}곳`) : '', c.selfRefs ? `조례 안 인용 ${c.selfRefs}곳(참고)` : ''].filter(Boolean).join(' · ')} — 보고서 맨 아래</p>` : ''}
       ${c.partial || c.truncated ? callout(['법제처 자치법규 자료가 덜 들어왔을 수 있습니다 — 보고서 위쪽 안내를 보세요.'], '자료 안내') : ''}
-      ${(c.fixable ?? (c.renamed || c.notFound)) ? `<div class="next"><button class="primary" id="makeFix">정비안 만들기</button><span class="hint">문구만 고치면 되는 ${c.fixable ? `최대 ${c.fixable}곳` : '곳'} → 한글 개정안 <small>바뀐 법령 이름·약칭·오기${c.fixable ? ' · 조문에 글자로 없는 곳은 사람 몫' : ''}</small></span></div>` : ''}`;
+      ${(c.fixable ?? (c.renamed || c.notFound)) ? `<div class="next"><button class="primary" id="makeFix">정비안 만들기</button><span class="hint">문구만 고치면 되는 ${c.fixable ? `최대 ${c.fixable}곳` : '곳'} → 한글 개정안 <small>바뀐 법령 이름, 약칭, 오기${c.fixable ? ' · 조문에 글자로 없는 곳은 사람 몫' : ''}</small></span></div>` : ''}`;
     setBusy(pollers.size > 0); // 진행 중인 작업이 있으면 새 단추도 꺼 둔다
     $('#makeFix')?.addEventListener('click', () => startJob('조례 정비안', { type: 'fix', params: { from: j.id } }));
     opinionLine(sum, j.id);
@@ -1528,7 +1528,7 @@ function finish(j, title) {
       { label: '사람이 고칠 인용', value: x.manual ?? 0, unit: '곳' }, // 보고서와 같은 이름(24차 D35)
       ...(x.failed ? [{ label: '만들지 못한 것', value: x.failed, unit: '건', tone: 'red' }] : []),
     ])}
-      <p class="sub-line">${bulk.length ? `${bulk.map((b) => `${b.kind} ${b.count}건`).join(' · ')}을 한 번에 올리는 일괄개정안입니다. ` : ''}${x.council ? `의회 소관 ${x.council}건은 단체장 일괄개정안에서 빼고 따로 정비합니다(보고서 “의회 소관이라 따로 정비”). ` : ''}${(bulk.length ? review : x.review) ? '확인이 필요한 줄은 한글 파일에서도 노란색·빨간 글씨로 표시했습니다.' : '모두 법제처 자료로 확인한 정비입니다.'}</p>
+      <p class="sub-line">${bulk.length ? `${bulk.map((b) => `${b.kind} ${b.count}건`).join(' · ')}을 한 번에 올리는 일괄개정안입니다. ` : ''}${x.council ? `의회 소관 ${x.council}건은 단체장 일괄개정안에서 빼고 따로 정비합니다(보고서 “의회 소관이라 따로 정비”). ` : ''}${(bulk.length ? review : x.review) ? '확인이 필요한 줄은 한글 파일에서도 노란색과 빨간 글씨로 표시했습니다.' : '모두 법제처 자료로 확인한 정비입니다.'}</p>
       <p class="sub-line"><button type="button" class="link" id="backToCheckup">‹ 건강검진 결과로 돌아가기</button></p>`;
     // 정비안을 만든 건강검진으로 — 예전 결과(from 없음)는 이 정비안보다 먼저 끝난 가장 최근 건강검진
     $('#backToCheckup')?.addEventListener('click', async () => {
@@ -1624,7 +1624,7 @@ async function loadHistory() {
 $('#history').addEventListener('click', async (e) => {
   const open = e.target.closest('.hist-open'), del = e.target.closest('.hist-del');
   if (del) {
-    if (!confirm('이 작업의 기록과 결과 파일(한글·보고서)을 지울까요?')) return;
+    if (!confirm('이 작업의 기록과 결과 파일(한글 파일과 보고서)을 지울까요?')) return;
     const r = await fetch(`/api/jobs/${del.dataset.id}`, { method: 'DELETE' }).then((x) => x.json());
     if (r.error) alert(r.error);
     loadHistory();
@@ -1650,7 +1650,7 @@ const METRIC = {
   high: { label: '고쳐야 할 곳 수', unit: '곳', fmt: String },
   medium: { label: '확인할 곳 수', unit: '곳', fmt: String },
   gapsMust: { label: '의무 위임 공백 후보 수', unit: '건', fmt: String },
-  gapsAsk: { label: '위임 공백 중 확인할 것(우리 지역 해당·다른 조례에 맡김·다른 이름 후보) 수', unit: '건', fmt: String },
+  gapsAsk: { label: '위임 공백 중 확인할 것(우리 지역 해당, 다른 조례에 맡김, 다른 이름 후보) 수', unit: '건', fmt: String },
 };
 const shortOrg = (o) => o.replace(/^(서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|전남광주통합특별시|경상북도|경상남도|제주특별자치도) (?=\S)/, '');
 const isHome = (org) => status?.home?.org === org;
@@ -1741,7 +1741,7 @@ function renderOrgBars() {
     title: `${o.org} · 자치법규 ${o.ordinances.toLocaleString()}건 · 고칠 곳 ${o.high.toLocaleString()} · 확인 ${o.medium.toLocaleString()} · ${upDot(o.date)} 검진${o.partial ? ' · 법제처 자료가 덜 들어와 평균에서 뺌' : ''}`, mine: isHome(o.org),
     attrs: `data-org="${esc(o.org)}"`, button: true,
   })).join('');
-  $('#stTable').innerHTML = `<tr><th>지자체</th><th>검진일</th><th>자치법규</th><th>고칠 곳</th><th>100건당</th><th>확인할 곳</th><th>위임 공백(의무·확인할 것·참고)</th></tr>`
+  $('#stTable').innerHTML = `<tr><th>지자체</th><th>검진일</th><th>자치법규</th><th>고칠 곳</th><th>100건당</th><th>확인할 곳</th><th>위임 공백(의무, 확인할 것, 참고)</th></tr>`
     + rows.map((o) => `<tr><td>${esc(o.org)}${o.partial ? ' <small>(자료 부족)</small>' : ''}</td><td>${esc(upDot(o.date))}</td><td>${o.ordinances.toLocaleString()}</td><td>${o.high.toLocaleString()}</td><td>${o.per100.toFixed(1)}</td><td>${o.medium}</td><td>${gapSeen(o)}(${o.gapsMust ?? 0}·${o.gapsAsk ?? 0}·${o.gapsRest ?? 0})${gapOpt(o) ? ` · 나중에 ${gapOpt(o)}` : ''}</td></tr>`).join('');
   if (stPick && !rows.some((o) => o.org === stPick)) stPick = null;
   renderOrgDetail();
@@ -1808,7 +1808,7 @@ async function loadAdmin() {
     <dt>관리자 암호</dt><dd>${a.hasOrgKey ? '발급됨 — 이 기관 법제 담당자가 고칠 수 있음' : '아직 없음 — 서비스 운영자가 발급'}</dd>
     <dt>법제심사 부서</dt><dd>${esc(a.legalReviewer ?? '기관 규정에서 찾은 부서')}</dd>
     <dt>공고번호 앞부분</dt><dd>${esc(a.noticeHead ?? '기본값')}</dd>
-    <dt>절차·심의회 일정</dt><dd>${esc(proc)}</dd>
+    <dt>절차와 심의회 일정</dt><dd>${esc(proc)}</dd>
     <dt>AI 모델</dt><dd>${a.aiOff ? `<b>서버 AI 꺼짐</b> — 자기 키를 연결한 사람만 AI 기능을 씀${a.aiOff === 'env' ? ' (.env AI_MODE=off)' : ''}` : a.llm ? esc(`${a.llm.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${a.llm.model || '기본 모델'}`) : '서버 .env 설정'}</dd>
     ${a.updated ? `<dt>이 기관 마지막 수정</dt><dd>${esc(adWhen(a.updated.at))} · ${esc(a.updated.who)} · ${esc(a.updated.what)}</dd>` : ''}`;
   $('#adminOff').hidden = a.enabled;
@@ -1927,11 +1927,11 @@ $('#adProcSave').addEventListener('click', async () => {
     schedule: { rows: $$('#adRows tbody tr').map(rowVals), ...(adDetail?.procedure?.schedule?.sessions ? { sessions: adDetail.procedure.schedule.sessions } : {}) },
   };
   const r = await adApi('/api/admin/procedure', { procedure });
-  $('#adProcMsg').innerHTML = r.ok ? '저장했습니다 — 다음 개정안·제정안부터 이 절차로 안내합니다' : `<span class="err">${esc(r.error)}</span>${r.errors?.length > 1 ? ` <small>(그 밖에 ${r.errors.length - 1}건)</small>` : ''}`;
+  $('#adProcMsg').innerHTML = r.ok ? '저장했습니다 — 다음 개정안과 제정안부터 이 절차로 안내합니다' : `<span class="err">${esc(r.error)}</span>${r.errors?.length > 1 ? ` <small>(그 밖에 ${r.errors.length - 1}건)</small>` : ''}`;
   if (r.ok) loadAdmin();
 });
 $('#adProcReset').addEventListener('click', async () => {
-  if (!confirm('화면에서 고친 절차·심의회 일정을 지우고 기본값(기관 절차 파일)으로 되돌릴까요?')) return;
+  if (!confirm('화면에서 고친 절차와 심의회 일정을 지우고 기본값(기관 절차 파일)으로 되돌릴까요?')) return;
   const r = await adApi('/api/admin/procedure', { reset: true });
   $('#adProcMsg').textContent = r.ok ? '기본값으로 되돌렸습니다' : r.error;
   loadAdmin();

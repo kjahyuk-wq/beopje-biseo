@@ -518,3 +518,15 @@ test('시의회 회기 일정: 열리지 않은 회기마다 단계별 ‘의회
   const bad = checkProcedure({ ...rules, schedule: { ...rules.schedule, sessions: { rows: [{ name: '가', start: '2027/01/01' }] } } }, '대전광역시');
   assert.ok(bad.errors.some((e) => /회기 1번째 줄/.test(e)));
 });
+
+// 2026. 12. 11. 중구 효문화마을 조례: 구민 요금 대상을 넓히면 사용료 수입이 준다 — 비용추계를 ‘해당 없음’으로 두지 않는다
+// 근거: 대전광역시 중구 의안의 비용추계에 관한 조례 제2조제1호(비용 = 세출 순증가액 또는 세입 순감소액), 제3조제2항(미첨부 사유서)
+test('절차: 사용료를 덜 받게 되는 개정(구민 요금 대상 확대, 인하)은 비용추계 확인, 인상은 아님', () => {
+  const text = '2의2. 뿌리공원에 성씨 조형물을 설치한 문중의 회원';
+  for (const summary of ['구민 요금 적용 대상에 문중의 회원을 추가', '시설 사용료를 낮춘다', '대관료 할인 대상을 늘린다']) {
+    const c = step(procedureFor({ kind: '조례', mode: 'amend', text, summary }), 'cost');
+    assert.equal(c.need, 'check', summary);
+    assert.match(c.why, /세입이 줄 수 있는.*미첨부 사유서/, summary);
+  }
+  assert.equal(step(procedureFor({ kind: '조례', mode: 'amend', text: '70퍼센트', summary: '수수료를 인상' }), 'cost').need, 'skip');
+});

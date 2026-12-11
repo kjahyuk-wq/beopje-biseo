@@ -35,6 +35,10 @@ const REGULATION = /허가|인가|승인|신고하여야|등록하여야|등록�
 // 넓은 “하여야 한다”는 넣지 않는다 — “계획에 다음 각 호의 사항을 포함하여야 한다”, “센터장은 … 보고하여야 한다”는 기관 안의 일이다 (23차 E4)
 const LIST_DUTY = /금연구역|금지구역|제한구역|구역으로\s*지정|제출하여야|갖추어야|받아야\s*한다|납부하여야|준수하여야|지켜야\s*한다/;
 const COST =/지원할 수 있다|지원한다|보조|예산의 범위|수당|여비|위탁|센터|기금|포상|감면|경감|면제|설치ㆍ운영|설치·운영|재정\s*부담|재정\s*소요|예산\s*확보|지급\s*대상이\s*늘/;
+// 세입이 줄 수 있는 규정 — 사용료·요금을 깎거나 싼 요금을 받는 대상을 늘리면 수입이 준다.
+// 세입 순감소도 ‘비용’으로 정한 기관이 있다(대전광역시 중구 의안의 비용추계에 관한 조례 제2조제1호, 2026. 12. 11. 확인)
+// 인상은 수입이 늘어 비용이 아니므로 넣지 않는다 — 낮추거나 깎거나 싼 요금(구민 요금 등)을 받는 대상을 늘리는 말만
+const REVENUE = /(?:구민|주민|시민|군민|도민|관내)\s*(?:요금|할인)|할인|감액|인하|(?:사용료|수수료|이용료|요금|입장료|관람료|대관료)[^.\n]{0,15}(?:낮|내리|덜|적용\s*대상|대상(?:을|에)?\s*(?:넓|늘|추가|확대))/;
 const CORRUPTION = /허가|인가|승인|지정|보조금|보조|위탁|감면|면제|계약|선정/;
 
 /**
@@ -155,7 +159,9 @@ export function procedureFor({ kind = '조례', mode = 'amend', org = '대전광
   const byOffice = /^[^.]*?(?:장|위원회|센터|공단|공사|기관)(?:은|는)\s/.test(leadText) && !/구역/.test(leadDuty ?? '');
   const reg = noDeem(noTitles(text)).replace(/[^.\n]*과태료[^.\n]*/g, '').match(REGULATION)?.[0]
     ?? leadText.match(REGULATION)?.[0] ?? (byOffice ? undefined : leadDuty);
-  const cost = hit(COST); // 비용·부패유발 점검은 요약이 말한 변경(“감면을 새로 두며”)도 본다 — 부정문은 이미 뺐음
+  const spend = hit(COST);
+  const rev = spend ? undefined : hit(REVENUE); // 지출 규정이 없어도 수입이 주는 개정은 놓치지 않고 ‘확인’으로
+  const cost = spend ?? rev; // 비용·부패유발 점검은 요약이 말한 변경(“감면을 새로 두며”)도 본다 — 부정문은 이미 뺐음
   const corr = noTitles(`${text}${addendaRules.trim() ? `\n${addendaRules}` : ''}\n${why}`).match(CORRUPTION)?.[0];
 
   const steps = [];
@@ -202,7 +208,7 @@ export function procedureFor({ kind = '조례', mode = 'amend', org = '대전광
   if (isOrd) {
     const threshold = cf.annual ? ` 연평균 ${cf.annual} 미만${cf.oneOff ? `(한시적 경비는 총 ${cf.oneOff} 미만)` : ''}이면 작성하지 않${cf.exemptArt ? '습니다' : '을 수 있습니다'}.` : '';
     const consult = cf.consult ? ` 작성할 때는 ${cf.consult}${gwaWa(cf.consult)} 사전 협의합니다.` : '';
-    add({ id: 'cost', title: '비용추계서', need: cost ? 'check' : 'skip', why: cost ? `“${cost}” 같은 규정으로 예산이 들 수 있습니다. 예산상 조치가 필요한 조례안에는 비용추계서와 재원조달방안을 붙입니다.${threshold}${consult}` : '예산이 드는 규정이 보이지 않습니다. 예산상 조치가 필요하면 비용추계서를 붙입니다.', basis: ['지방자치법 제78조', ref('cost', cf.exemptArt, cf.consultArt)], output: '비용추계서 (또는 미첨부 사유서)' });
+    add({ id: 'cost', title: '비용추계서', need: cost ? 'check' : 'skip', why: rev ? `사용료나 요금을 덜 받게 되어 세입이 줄 수 있는 개정입니다. 세입이 줄어드는 것도 비용으로 보는 기관이 있으니(예: 대전광역시 중구 조례 제2조제1호 “세입의 순감소액”) 기관 비용추계 조례의 ‘비용’ 뜻을 확인하세요. 기준 금액 미만이면 미첨부 사유서를 붙입니다.${threshold}${consult}` : cost ? `“${cost}” 같은 규정으로 예산이 들 수 있습니다. 예산상 조치가 필요한 조례안에는 비용추계서와 재원조달방안을 붙입니다.${threshold}${consult}` : '예산이 들거나 세입이 주는 규정이 보이지 않습니다. 예산상 조치가 필요하면 비용추계서를 붙입니다.', basis: ['지방자치법 제78조', ref('cost', cf.exemptArt, cf.consultArt)], output: '비용추계서 (또는 미첨부 사유서)' });
   }
 
   add({ id: 'review', title: '법제심사 의뢰', need: 'must', why: `입법예고 결과${nf.resultArt ? '(중요 의견의 처리결과 포함)' : ''}를 붙여 ${legal}에게 법제심사를 받습니다. 심의회 상정 전에 마쳐야 합니다.`, basis: [kf.reviewArt || kf.submitArt ? ref('council', kf.reviewArt ?? kf.submitArt) : null, nf.resultArt ? ref('notice', nf.resultArt) : null].filter(Boolean) });

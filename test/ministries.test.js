@@ -247,10 +247,10 @@ test('설정 › 검진 범위와 개선 계획: 옛 중앙부처 이름은 “�
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const scope = html.slice(html.indexOf('id="ckScope"'), html.indexOf('</details>', html.indexOf('id="ckScope"')));
   const now = scope.slice(scope.indexOf('<b>지금 보는 것</b>'), scope.indexOf('<b>다음에 더할 것</b>'));
-  assert.match(now, /<li>옛 기관·옛 부처 이름<\/li>/);
+  assert.match(now, /<li>옛 기관과 옛 부처 이름<\/li>/);
   const next = scope.slice(scope.indexOf('<b>다음에 더할 것</b>'), scope.indexOf('<b>사람이 판단할 것</b>'));
   assert.doesNotMatch(next, /중앙부처/);
-  assert.match(next, /<li>상위법 요건·금액이 바뀐 것 알리기<\/li>/); // “다른 이름으로 정해 둔 조례”(test/gap-other-name.test.js)와 과태료 시행령 별표(test/fines-decree.test.js)는 2026. 11. 30. “지금 보는 것”으로
+  assert.match(next, /<li>상위법 요건이나 금액이 바뀐 것 알리기<\/li>/); // “다른 이름으로 정해 둔 조례”(test/gap-other-name.test.js)와 과태료 시행령 별표(test/fines-decree.test.js)는 2026. 11. 30. “지금 보는 것”으로
 });
 
 // ── 근거 조항으로 좁히기(refineMinistries, 2026. 11. 30.) — 인용 검진이 받아 둔 법령 본문만 읽는다(법제처 조회 없음) ──

@@ -77,13 +77,13 @@ ${bulk.length ? `<h2>한 번에 올리기 — 일괄개정안</h2>
 ${hints([['bulk', `자치법규별 정비안을 의회(조례)·단체장(규칙)에 한 번에 올리는 형식입니다.${council.length ? ' 의회 소관 자치법규는 빼고 아래에 따로 적었습니다.' : ''}`, '일괄개정안 형식 설명', `<p class="section-lead">자치법규별 정비안을 의회(조례)·단체장(규칙)에 한 번에 올리는 형식입니다. 제1조 목적, 제2조 정비대상, 부칙(시행일·유효기간)과 [별표] 정비대상 표 — 광주 동구의 41개 조례 일괄개정조례(2025) 등 실제 의결 사례의 형식입니다.${council.length ? ' 의회 소관 자치법규는 빼고 아래에 따로 적었습니다.' : ''}</p>`]])}
 ${bulk.map(bulkCard).join('')}${submitCheck.length ? `<p class="section-lead"><b>${h(SUBMIT_CHECK_NOTE)}</b> — ${submitCheck.map((n) => `「${h(n)}」`).join(', ')}${submitCheck.length > 1 ? ` ${submitCheck.length}건은` : '는'} 의회 이름이 붙었지만 일괄개정안에 그대로 두었습니다. 의원 발의로 따로 낼지 의회사무처와 확인하세요.</p>` : ''}` : ''}
 ${council.length ? `<h2>의회 소관이라 따로 정비 ${council.length}건</h2>
-<p class="section-lead" title="의회 내부 조직·운영 자치법규라 단체장 명의 일괄개정안에서 뺐습니다. 정비안의 예고 명의는 의장입니다."><b>${h(bulk.councilNote ?? COUNCIL_NOTE)}</b> — 아래 정비안을 의회사무처에 넘기세요(의원·위원회 발의).</p>
+<p class="section-lead" title="의회 내부 조직·운영 자치법규라 단체장 명의 일괄개정안에서 뺐습니다. 정비안의 예고 명의는 의장입니다."><b>${h(bulk.councilNote ?? COUNCIL_NOTE)}</b> — 아래 정비안을 의회사무처에 넘기세요(의원이나 위원회 발의).</p>
 <div class="table-wrap"><table><tr><th>자치법규</th><th>고칠 곳</th><th>현행 → 개정</th></tr>${council.map((c) => `<tr><td>${h(c.name)}</td><td>${c.places}곳</td><td>${c.rows.map((r) => `${h(r.units.join(', '))}: 「${h(r.from)}」 → 「${h(r.to)}」${/확인 필요/.test(r.note ?? '') ? ` ${checkBadge(r.note.match(/확인 필요(\([^)]*\))?/)[0])}` : ''}`).join('<br>')}</td></tr>`).join('')}</table></div>` : ''}
 ${warn.length ? `<h2>${checkBadge()} 자치법규별 — 확인할 것 ${warn.length}건</h2><p class="section-lead">아래 중 하나라 한 번 더 보세요. 파일 이름에 “검토필요”가 붙어 있습니다.</p><ul class="section-lead"><li>이름이 크게 바뀜</li><li>옛 이름 뒤 전부개정됨</li><li>같은 법령의 삭제된 조문도 인용</li><li>닮은 이름으로 고침</li></ul>${warn.map(card).join('')}` : ''}
 ${ok.length ? `<h2>자치법규별 — 바로 검토 가능 ${ok.length}건</h2><p class="section-lead">법제처 자료(법령 연혁·약칭)로 확인한 이름을 인용 문구에 반영한 것입니다.</p>
 <details class="fold"${warn.length ? '' : ' open'}><summary>${ok.length}건 펼쳐 보기</summary>${ok.map(card).join('')}</details>` : ''}
 ${failedAll.length ? `<h2><span class="tag red">실패</span> 만들지 못한 것 ${failedAll.length}건</h2><div class="table-wrap"><table><tr><th>자치법규</th><th>이유</th></tr>${failedAll.map((f) => `<tr><td>${h(f.ordinance.name)}</td><td>${h(f.error)}</td></tr>`).join('')}</table></div>` : ''}
-${manualSize ? `<h2>사람이 고칠 인용 ${manualSize}곳</h2><p class="section-lead">어디로 옮겨 갔는지 법령 연혁을 봐야 해서 자동으로 고치지 않았습니다(조문 삭제·이동, 법령 폐지·전부개정).</p>
+${manualSize ? `<h2>사람이 고칠 인용 ${manualSize}곳</h2><p class="section-lead">어디로 옮겨 갔는지 법령 연혁을 봐야 해서 자동으로 고치지 않았습니다(조문 삭제나 이동, 법령 폐지·전부개정).</p>
 <div class="table-wrap"><table><tr><th>자치법규</th><th>인용</th><th>문제</th></tr>${manualRows.map((x) => `<tr${x.wholeRevision ? ' class="needs"' : ''}><td>${h(x.ordinance.name)} <span class="sub">${h(x.articles.map((a) => a.label).join('·'))}</span></td><td>「${h(x.law)}」 ${h(x.where ?? '')}</td><td>${h(ISSUE[x.type].title)}${x.wholeRevision ? ` ${checkBadge('조 번호 대조')}` : ''}</td></tr>`).join('')}</table></div>` : ''}
 <footer>수정 지시는 법제처 자료와 규칙으로 만들었습니다. 결재 전에 개정안과 대비표를 한 번 더 읽어 주세요.</footer>`;
   return page('조례 정비안', body, `${HINT_JS}${PRINT_OPEN_JS}`);
@@ -112,7 +112,7 @@ export const TERMS_PLAIN = {
   what: [
     '바뀐 용어: 법령이 바꾼 말(“보육시설”→“어린이집”)은 ‘고쳐야 할 것’, 법제처·정부가 쓰지 않기로 한 말(“부녀”, “미망인”)은 ‘확인이 필요한 것’',
     '줄임말 불일치: “(이하 “시장”이라 한다)”로 줄여 놓고 뒤에서 “대전광역시장”을 그대로 쓴 곳',
-    '조례와 규칙의 숫자: 조례와 그 시행규칙이 적은 위원 수·임기가 다른 곳',
+    '조례와 규칙의 숫자: 조례와 그 시행규칙이 적은 위원 수나 임기가 다른 곳',
     '위원회 이름 겹침: 같은 이름의 위원회를 두 자치법규가 각각 두는 곳',
     '옛 기관 이름: 기구 개편 때 행정기구 조례 부칙으로 바꾼 이름(“공무원교육원”→“인재개발원”)이 조문에 남은 곳',
     '옛 부처 이름: 정부조직 개편으로 없어진 부·처·청 이름(“안전행정부장관”, “여성가족부”)이 남은 곳. 하나로 이어진 개편(“안전행정부”→“행정안전부”)은 ‘고쳐야 할 것’, 사무가 나뉜 개편(“국민안전처”→행정안전부·소방청·해양경찰청)은 ‘확인이 필요한 것’',
@@ -130,7 +130,7 @@ export const RIGHTS_PLAIN = {
     '아직 전수 점검 전이라 ‘고쳐야 할 것’에는 두지 않습니다.',
     '자동 판정이 자주 틀려 ‘자동 판정이 어려운 것’ 칸에 따로 둡니다. 불이익이 따르는 조항이 앞에 있습니다.',
     '위임 문제가 아닌 것(시설 운영상 제한, 법률이 직접 정한 과태료): 까닭을 붙여 ‘참고’',
-    '넣지 않은 것: 시장·위원회가 스스로 할 일, 노력 규정, 지원·위탁·시설 사용 조건, 사용료·수수료',
+    '넣지 않은 것: 시장이나 위원회가 스스로 할 일, 노력 규정, 지원, 위탁, 시설 사용 조건, 사용료·수수료',
     '별표에만 적힌 과태료는 읽지 못합니다.',
   ],
   how: [
@@ -342,16 +342,16 @@ export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHr
   const cross = (r.selfRefs ?? []).reduce((m, g) => m + g.items.filter((x) => x.kind === 'other').length, 0);
   const guide = `<details class="guide" id="t-guide"><summary>이 검진이 본 것과 세는 법</summary>
 <h3>세 칸으로 나눈 기준</h3>
-<ul><li><b>고쳐야 할 것</b>: 없어진 법령·조문을 인용한 것처럼 법령과 맞대 보니 틀린 곳입니다. 항목의 ‘이렇게 하세요’에 “확인하고”가 적힌 것은 바꿀 이름이나 조 번호를 한 번 더 봐 달라는 뜻입니다.</li><li><b>확인이 필요한 것</b>: 틀렸는지 프로그램이 정할 수 없어 담당자가 원문을 보고 판단할 곳입니다.</li><li><b>참고</b>: 급하지 않은 곳입니다. 다음에 그 조례를 고칠 때 함께 보면 됩니다.</li><li><b>자동 판정이 어려운 것</b>: 프로그램 판정이 자주 틀리는 점검입니다. 위 세 칸 숫자에 넣지 않고 따로 셉니다. 지금은 주민 의무·불이익 조항이 여기에 있습니다.</li></ul>
+<ul><li><b>고쳐야 할 것</b>: 없어진 법령이나 조문을 인용한 것처럼 법령과 맞대 보니 틀린 곳입니다. 항목의 ‘이렇게 하세요’에 “확인하고”가 적힌 것은 바꿀 이름이나 조 번호를 한 번 더 봐 달라는 뜻입니다.</li><li><b>확인이 필요한 것</b>: 틀렸는지 프로그램이 정할 수 없어 담당자가 원문을 보고 판단할 곳입니다.</li><li><b>참고</b>: 급하지 않은 곳입니다. 다음에 그 조례를 고칠 때 함께 보면 됩니다.</li><li><b>자동 판정이 어려운 것</b>: 프로그램 판정이 자주 틀리는 점검입니다. 위 세 칸 숫자에 넣지 않고 따로 셉니다. 지금은 주민 의무와 불이익 조항이 여기에 있습니다.</li></ul>
 <p>칸 안은 종류별로 묶었습니다. 같은 조례가 두 종류에 걸리면 종류마다 한 번씩 나옵니다.</p>
 <h3>세는 법</h3>
 <ul class="unit-note"><li>인용 오류: 조 하나에서 인용한 법령 하나가 1건 (같은 조에서 여러 번 써도 1건, 다른 조이거나 문제 종류가 다르면 따로). 한 항목에 조가 여럿이면 조 수만큼.</li><li>조례로 정하라고 맡긴 일: 법령 조항 하나가 1건</li><li>나머지: 조문 문장 하나가 1건</li>${optN ? `<li>“시설을 둘 수 있다”, “사업을 하려는 경우”처럼 그 일을 하기로 할 때만 조례가 필요한 위임 ${optN}건은 ‘참고’</li>` : ''}</ul><p class="unit-note">${counts.fold.n ? `자동 판정이 자주 틀리는 점검 ${counts.fold.n.toLocaleString()}건은 맨 아래 ‘자동 판정이 어려운 것’ 칸에 따로 두고 세 칸 숫자에서 뺐습니다. 세 칸과 그 칸을 더한 수` : '세 칸을 더한 수'}는 이 검진이 찾은 모든 줄의 수(${src.total.toLocaleString()}건)와 같습니다.</p>
 <p>정해 둔 기준으로 찾은 것이라(AI 짐작 아님) 같은 자료로 다시 돌려도 결과가 같습니다.</p><p><정비안 만들기>의 숫자는 조례·규칙의 인용 오류(고쳐야 할 것 ${s.high.toLocaleString()}건, 확인이 필요한 것 ${s.medium.toLocaleString()}건)만 세므로 이 화면의 칸 숫자보다 작습니다.</p>
-${(r.terms ?? []).length || r.orgNames ? `<h3>용어, 줄임말, 옛 기관·부처 이름</h3>${plainHtml(TERMS_PLAIN)}${r.orgNames ? `<p class="sub">옛 기관 이름: ${r.orgNames.error ? h(`이번에는 찾지 못했습니다 — ${r.orgNames.error}`) : h(`${r.orgNames.sources.map((n) => `「${n}」`).join('·')}의 지난 판 ${r.orgNames.versions}개 부칙에서 바뀐 이름 ${r.orgNames.names}개를 모아 찾았습니다.`)}</p>` : ''}` : ''}
-${rightsCount(r.rights) ? `<h3>주민에게 의무·불이익을 주는 조항</h3>${plainHtml(RIGHTS_PLAIN)}` : ''}
+${(r.terms ?? []).length || r.orgNames ? `<h3>용어, 줄임말, 옛 기관과 부처 이름</h3>${plainHtml(TERMS_PLAIN)}${r.orgNames ? `<p class="sub">옛 기관 이름: ${r.orgNames.error ? h(`이번에는 찾지 못했습니다 — ${r.orgNames.error}`) : h(`${r.orgNames.sources.map((n) => `「${n}」`).join('·')}의 지난 판 ${r.orgNames.versions}개 부칙에서 바뀐 이름 ${r.orgNames.names}개를 모아 찾았습니다.`)}</p>` : ''}` : ''}
+${rightsCount(r.rights) ? `<h3>주민에게 의무나 불이익을 주는 조항</h3>${plainHtml(RIGHTS_PLAIN)}` : ''}
 ${(r.selfRefs ?? []).length ? `<h3>조례 안 인용과 과태료 금액</h3>${plainHtml(SELF_REF_PLAIN)}${cross ? `<p class="sub">다른 우리 조례를 가리킨 깨진 인용은 ${cross}곳입니다.</p>` : ''}` : ''}
 ${r.gaps.length ? `<h3>법령이 조례로 정하라고 한 일</h3><p>법령이 “이 내용은 조례로 정한다”고 맡겼는데 그 조례가 보이지 않는 것입니다. 다른 이름의 조례에 있는지 먼저 확인하고, 없으면 조례를 만들거나 고칠지 검토하세요.</p><ul><li>‘고쳐야 할 것’: 법 문장이 의무인 것</li><li>‘확인이 필요한 것’: 우리 기관에 해당하는지, 다른 이름의 기구가 맞는지 봐야 하는 것</li><li>‘참고’: 세부만 맡겼거나 그 일을 하기로 할 때만 필요한 것</li></ul>` : ''}
-${d ? `<h3>훈령·예규</h3><p>법제처 자치법규 자료에는 지자체 훈령·예규가 들어 있지 않아, 자치법규정보시스템(ELIS)에서 ${d.error ? '읽으려 했으나 읽지 못했습니다' : d.count ? `${Object.entries(d.kinds ?? {}).map(([k, n]) => `${h(k)} ${n}건`).join('·')}을 읽어` : '찾아봤으나 우리 기관의 현행 훈령·예규가 없어'}${d.error ? '.' : ' 조례와 같은 기준으로 인용을 맞대 봤습니다.'} 훈령·예규는 입법예고 대상이 아니라 소관 부서가 직접 고치므로 정비안에는 넣지 않았습니다.</p><p>${d.error ? dirAdvice(d.error) : '항목마다 원문(ELIS)을 열어 확인하고, 그 훈령·예규를 다음에 고칠 때 함께 바로잡으세요. “고시·지침”을 찾지 못한 것은 국가정보원 보안 지침처럼 법제처에 공개되지 않은 지침일 수 있습니다.'}</p>${d.hidden?.length ? `<p class="sub">ELIS가 본문을 보여 주지 않는 것 ${d.hidden.length}건(비공개 문서로 보여 인용을 보지 못함): ${d.hidden.map(h).join(' / ')}</p>` : ''}${d.errors?.length ? `<p class="sub">본문을 읽지 못한 것 ${d.errors.length}건: ${d.errors.map(h).join(' / ')}</p>` : ''}${d.lookupErrors?.length ? `<details class="fold"><summary>훈령·예규가 인용한 법령 가운데 조회하지 못한 것 ${d.lookupErrors.length}종 — 그만큼 덜 봤습니다</summary><ul class="sub">${d.lookupErrors.map((e) => `<li>${h(e)}</li>`).join('')}</ul></details>` : ''}` : ''}
+${d ? `<h3>훈령·예규</h3><p>법제처 자치법규 자료에는 지자체 훈령·예규가 들어 있지 않아, 자치법규정보시스템(ELIS)에서 ${d.error ? '읽으려 했으나 읽지 못했습니다' : d.count ? `${Object.entries(d.kinds ?? {}).map(([k, n]) => `${h(k)} ${n}건`).join('·')}을 읽어` : '찾아봤으나 우리 기관의 현행 훈령·예규가 없어'}${d.error ? '.' : ' 조례와 같은 기준으로 인용을 맞대 봤습니다.'} 훈령·예규는 입법예고 대상이 아니라 소관 부서가 직접 고치므로 정비안에는 넣지 않았습니다.</p><p>${d.error ? dirAdvice(d.error) : '항목마다 원문(ELIS)을 열어 확인하고, 그 훈령·예규를 다음에 고칠 때 함께 바로잡으세요. “고시”나 “지침”을 찾지 못한 것은 국가정보원 보안 지침처럼 법제처에 공개되지 않은 지침일 수 있습니다.'}</p>${d.hidden?.length ? `<p class="sub">ELIS가 본문을 보여 주지 않는 것 ${d.hidden.length}건(비공개 문서로 보여 인용을 보지 못함): ${d.hidden.map(h).join(' / ')}</p>` : ''}${d.errors?.length ? `<p class="sub">본문을 읽지 못한 것 ${d.errors.length}건: ${d.errors.map(h).join(' / ')}</p>` : ''}${d.lookupErrors?.length ? `<details class="fold"><summary>훈령·예규가 인용한 법령 가운데 조회하지 못한 것 ${d.lookupErrors.length}종 — 그만큼 덜 봤습니다</summary><ul class="sub">${d.lookupErrors.map((e) => `<li>${h(e)}</li>`).join('')}</ul></details>` : ''}` : ''}
 </details>`;
 
   const body = `<style>${ITEMS_CSS}${REPORT_CSS}${OPINION_CSS}</style><script>document.documentElement.classList.add('ck')</script>${OPINION_SLOT}<p class="eyebrow">${h(r.home.org)} · ${dateNote}</p>
@@ -367,7 +367,7 @@ ${items.length ? `<div class="tools3" role="search">
 ${freshN ? '<label><input type="checkbox" id="newOnly"> 새로 생긴 것만</label>' : ''}
 ${depts.length > 1 ? `<label>부서 <select id="dept" aria-label="담당 부서"><option value="">전체</option>${depts.map((v) => `<option>${h(v)}</option>`).join('')}${anyNoDept ? '<option value="__none__">부서 정보 없음</option>' : ''}</select></label><small class="dept-tip">${deptFew ? '부서 등록이 적어 대부분 빠집니다' : '부서 정보가 없는 항목은 빠집니다'}</small>` : ''}
 <span class="count" id="shown" aria-live="polite"></span><span class="sp"></span>
-${deptHref ? `<a class="linkbtn" href="${h(deptHref)}" download title="고칠 곳·확인할 곳을 소관 부서별로 나눈 엑셀 — 부서에 나눠 보내고 처리 결과를 받을 때">부서별 배정표(엑셀)</a>` : ''}
+${deptHref ? `<a class="linkbtn" href="${h(deptHref)}" download title="고칠 곳과 확인할 곳을 소관 부서별로 나눈 엑셀 — 부서에 나눠 보내고 처리 결과를 받을 때">부서별 배정표(엑셀)</a>` : ''}
 <button class="linkbtn" id="openAll" type="button">모두 펼치기</button><button class="linkbtn" id="closeAll" type="button">모두 접기</button>
 </div>` : ''}
 <details class="scope-fold"><summary>이 보고서 읽는 법</summary>

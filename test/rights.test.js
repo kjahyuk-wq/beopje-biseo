@@ -168,7 +168,7 @@ test('설정 › 검진 범위와 개선 계획: 권리 제한·의무 부과는
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const scope = html.slice(html.indexOf('id="ckScope"'), html.indexOf('</details>', html.indexOf('id="ckScope"')));
   const now = scope.slice(scope.indexOf('<b>지금 보는 것</b>'), scope.indexOf('<b>다음에 더할 것</b>'));
-  assert.match(now, /<li>법률 근거 없는 권리 제한·의무<\/li>/);
+  assert.match(now, /<li>법률 근거 없는 권리 제한과 의무<\/li>/);
   assert.doesNotMatch(scope.slice(scope.indexOf('<b>다음에 더할 것</b>')), /권리 제한/);
 });
 
