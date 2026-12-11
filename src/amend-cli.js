@@ -19,8 +19,8 @@ import { curlyQuotes, nospace, escRe, safeFileName } from './bill/text.js';
 import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet } from './notice/index.js';
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
-import { draftOrdinanceEdits, validateAll } from './ordinance/draft.js';
-import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines } from './ordinance/forms.js';
+import { draftOrdinanceEdits, validateAll, asksFormInsert } from './ordinance/draft.js';
+import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels } from './ordinance/forms.js';
 import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
 import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
@@ -590,11 +590,17 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
   if (annexes.length) log(`별표 ${annexes.length}개: ${annexes.map((a) => a.label).join(', ')}`);
   // 별표를 받았는데 읽지 못한 것(사진처럼 점으로만 된 그림, 한글·엑셀이 아닌 파일 등) — AI가 못 보므로 그 별표를 고치는 개정문은 사람이 써야 한다
   if (annexes.unread?.length) log(`⚠ 읽지 못한 별표: ${annexes.unread.join(', ')} — AI에 보여 주지 못했습니다. 이 별표를 고치는 개정문은 직접 쓰세요.`);
+  // 별지 서식 신설: 현행 서식 번호(첨부 제목, 번호가 없으면 파일 머리)를 읽어 번호 규칙에 쓴다 — 서식 신설을 묻거나 지시할 때만
+  const list0 = edits ? (Array.isArray(edits) ? edits : edits.edits) : null;
+  const wantForm = list0 ? list0.some((e) => e?.type === 'form_insert') : asksFormInsert(intent);
+  const curForms = wantForm ? await existingFormLabels(ord).catch(() => ({ labels: [], unsure: true })) : { labels: [], unsure: false };
+  if (wantForm) log(`별지 서식: ${curForms.labels.map((x) => x.label).join(', ') || '없음'}${curForms.unsure ? ' (번호를 다 읽지 못함 — 새 서식 번호 확인 필요)' : ''}`);
+  const formWarn = curForms.unsure ? [`현행 별지 서식 번호를 다 읽지 못했습니다(읽은 번호: ${curForms.labels.map((x) => x.label).join(', ') || '없음'}) — 새 서식 번호가 맞는지 확인하세요`] : [];
   let draft;
   if (edits) {
-    const list = Array.isArray(edits) ? edits : edits.edits;
-    const { ok, errors } = validateAll(st, annexes, list);
-    draft = { summary: edits.summary ?? '수정 지시로 작성', reason: edits.reason ?? '', warnings: edits.warnings ?? [], mainPoints: edits.main_points ?? edits.mainPoints ?? [], addenda: edits.addenda ?? ['이 조례는 공포한 날부터 시행한다.'], edits: ok, rejected: errors, noChange: !ok.length && !errors.length, failed: !ok.length && errors.length > 0, provider: 'manual', model: editsFrom, trustedNames };
+    const list = list0;
+    const { ok, errors } = validateAll(st, annexes, list, { formLabels: curForms.labels });
+    draft = { summary: edits.summary ?? '수정 지시로 작성', reason: edits.reason ?? '', warnings: [...(edits.warnings ?? []), ...formWarn], mainPoints: edits.main_points ?? edits.mainPoints ?? [], addenda: edits.addenda ?? ['이 조례는 공포한 날부터 시행한다.'], edits: ok, rejected: errors, noChange: !ok.length && !errors.length, failed: !ok.length && errors.length > 0, provider: 'manual', model: editsFrom, trustedNames };
   } else {
     const llm = useLlm ? llmFromEnv() : null;
     if (!llm) throw new Error('LLM이 설정되지 않았습니다 (.env에 ANTHROPIC_API_KEY). 수정 지시를 직접 주면 LLM 없이 만들 수 있습니다.');
@@ -614,7 +620,8 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
       context = [context, upstreamContext(entry, st.name)].filter(Boolean).join('\n\n');
     }
     log(aiStartLine('수정 지시 작성', llm));
-    draft = await draftOrdinanceEdits(st, llm, { intent, context, annexes });
+    draft = await draftOrdinanceEdits(st, llm, { intent, context, annexes, formLabels: curForms.labels });
+    if (formWarn.length && draft.edits?.some((e) => e.type === 'form_insert')) draft.warnings = [...(draft.warnings ?? []), ...formWarn];
     const rej = firstRejectLine(draft);
     if (rej) log(rej);
     log(draftLogLine(draft, llm));

@@ -8,6 +8,7 @@ import { llmCacheDir, llmCacheKey, readLlmCache, writeLlmCache } from '../llm/ca
 import { renderStructure } from './structure.js';
 import { validateEdits } from './edits.js';
 import { isAnnexEdit, validateAnnexEdits, renderAnnexes } from './annex.js';
+import { isFormEdit, validateForms } from './forms.js';
 import { resolveHome } from '../home.js';
 
 export const EDIT_SCHEMA = {
@@ -93,6 +94,29 @@ const withInsert = (base) => {
 };
 export const EDIT_SCHEMA_INSERT = withInsert(EDIT_SCHEMA);
 export const EDIT_SCHEMA_ANNEX_INSERT = withInsert(EDIT_SCHEMA_ANNEX);
+
+/** 별지 서식을 새로 두라는 요청일 때만 — 신설 종류(form_insert)를 더한다(묻지 않는 요청은 스키마가 전과 같다) */
+const withFormInsert = (base) => {
+  const s = structuredClone(base);
+  const item = s.properties.edits.items;
+  item.properties.type.enum.push('form_insert');
+  item.properties.target.description += ' / 서식 신설: “별지 서식”(하나뿐이면) 또는 “별지 제3호서식”';
+  item.properties.title.description += ' / form_insert: 새 서식 제목(예: 강사 등록 신청서)';
+  item.properties.text.description += ' / form_insert: 새 서식 내용 — 한 줄에 한 문단, 표의 행은 칸을 “ | ”로 나눠 한 줄씩(이어진 행은 한 표)';
+  return s;
+};
+/** 요청에 맞는 스키마 — 별표가 있는 조례, 별표 신설, 서식 신설 */
+export function schemaFor(intent, annexes = []) {
+  const ins = asksAnnexInsert(intent);
+  const base = annexes.length ? (ins ? EDIT_SCHEMA_ANNEX_INSERT : EDIT_SCHEMA_ANNEX) : (ins ? EDIT_SCHEMA_INSERT : EDIT_SCHEMA);
+  return asksFormInsert(intent) ? withFormInsert(base) : base;
+}
+/** 개정 요청이 별지 서식(신청서·확인서 등 양식)을 새로 두라는 것인가 */
+export const asksFormInsert = (intent) => /서식|양식/.test(intent ?? '') && /신설|새로|추가|두(?:고|어|며|는|도록)|둔다|만들/.test(intent ?? '');
+const formRules = (labels) => `## 별지 서식 신설 규칙
+- 새 서식은 form_insert: target에 새 서식 이름, title에 서식 제목(예: “강사 등록 신청서”), text에 서식 내용(한 줄에 한 문단, 표의 행은 칸을 “ | ”로 나눠 한 줄씩).
+- 번호: ${labels.length ? `현행 서식(${labels.map((x) => x.label).join(', ')}) ${labels.some((x) => x.label === '별지 서식') && labels.length === 1 ? '이 번호 없는 하나뿐이면 새 서식은 “별지 제2호서식”(현행 서식은 별지 제1호서식이 됩니다)' : '끝 번호 다음, 사이에 두려면 가지번호(“별지 제2호의2서식”). 번호를 밀어내지 않습니다'}.` : '현행 서식이 없으면 하나뿐일 때 “별지 서식”(번호 없음), 여럿이면 “별지 제1호서식”부터.'}
+- 새 서식을 인용하는 조문(“… 별지 서식의 신청서를 제출하여야 한다”)도 함께 고치거나 신설합니다.`;
 /** 개정 요청이 별표를 새로 두라는 것인가 */
 export const asksAnnexInsert = (intent) => /별표/.test(intent ?? '') && /신설|새로|추가|두(?:고|어|며|는|도록)|둔다|만들/.test(intent ?? '');
 const insertRules = (annexes) => `## 별표 신설 규칙
@@ -105,10 +129,11 @@ const ANNEX_RULES = `## 별표 수정 지시 규칙
 - 행을 더하거나 빼는 등 표의 짜임이 바뀌면 annex_rewrite: target “별표 1”, title에 별표 제목, text에 새 표 전체.
 - 조문 수정에서는 row를 빈 문자열로 둡니다. 별표를 바꾸면서 조문의 “별표 N”을 가리키는 문구가 달라지면 그 조문도 고칩니다.`;
 
-function userMessage(st, intent, context, annexes = []) {
+function userMessage(st, intent, context, annexes = [], formLabels = []) {
   const parts = [`# 조례: ${st.name}${st.effective ? ` (시행 ${st.effective})` : ''}`, '', '## 현행 조문', renderStructure(st)];
   if (annexes.length) parts.push('', '## 현행 별표 (표의 행마다 〔○○란〕)', renderAnnexes(annexes, 4000, intent), '', ANNEX_RULES);
   if (asksAnnexInsert(intent)) parts.push('', insertRules(annexes));
+  if (asksFormInsert(intent)) parts.push('', formRules(formLabels));
   parts.push('', '## 개정 요청', intent || '(요청 없음 — 아래 상위법 개정에 맞춰 정비가 필요한지 판단)');
   if (context) parts.push('', '## 상위법 개정 내용', context);
   return parts.join('\n');
@@ -128,25 +153,29 @@ async function call(llm, system, user, schema = EDIT_SCHEMA) {
 
 const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
 
-/** 조문 지시와 별표 지시를 나눠 각각 검증 */
-export function validateAll(st, annexes, edits, { labels = null } = {}) {
-  const a = validateEdits(st, edits.filter((e) => !isAnnexEdit(e)));
+/**
+ * 조문 지시와 별표 지시, 별지 서식 지시를 나눠 각각 검증
+ * @param opts.labels 현행 별표 이름(별표 신설), opts.formLabels 현행 서식 [{ label, title }](서식 신설 — 없으면 서식 없음으로 본다)
+ */
+export function validateAll(st, annexes, edits, { labels = null, formLabels = [] } = {}) {
+  const a = validateEdits(st, edits.filter((e) => !isAnnexEdit(e) && !isFormEdit(e)));
   const b = validateAnnexEdits(annexes, edits.filter(isAnnexEdit), { labels });
-  return { ok: [...a.ok, ...b.ok], errors: [...a.errors, ...b.errors] };
+  const forms = edits.filter(isFormEdit);
+  const c = forms.length ? validateForms(forms, { labels: formLabels }) : { ok: [], errors: [] };
+  return { ok: [...a.ok, ...b.ok, ...c.ok], errors: [...a.errors, ...b.errors, ...c.errors] };
 }
 
 /**
- * @param opts { intent, context, annexes: loadAnnexTables 결과 (있으면 별표도 고칠 수 있다) }
+ * @param opts { intent, context, annexes: loadAnnexTables 결과 (있으면 별표도 고칠 수 있다), formLabels: 현행 별지 서식 이름(서식 신설 요청일 때) }
  * @returns { summary, reason, addenda, edits(검증 통과), rejected, noChange, model, usage, attempts }
  */
-export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', annexes = [] } = {}) {
-  const user = userMessage(st, intent, context, annexes);
-  const ins = asksAnnexInsert(intent);
-  const schema = annexes.length ? (ins ? EDIT_SCHEMA_ANNEX_INSERT : EDIT_SCHEMA_ANNEX) : (ins ? EDIT_SCHEMA_INSERT : EDIT_SCHEMA);
+export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', annexes = [], formLabels = [] } = {}) {
+  const user = userMessage(st, intent, context, annexes, formLabels);
+  const schema = schemaFor(intent, annexes);
   const SYSTEM = systemFor(resolveHome(st.org));
   let res = await call(llm, SYSTEM, user, schema);
   let data = res.data;
-  let { ok, errors } = validateAll(st, annexes, data.edits.map(toEdit));
+  let { ok, errors } = validateAll(st, annexes, data.edits.map(toEdit), { formLabels });
   let attempts = 1;
   const usage = [res.usage];
   let firstRejected = []; // 첫 답에서 코드 검증이 거부한 지시와 사유 — 진행 기록에 보여 준다 (AI에 보내는 글과는 상관없음)
@@ -155,7 +184,7 @@ export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', 
     const retry = `${user}\n\n## 앞서 쓴 수정 지시\n${JSON.stringify(data.edits, null, 1)}\n\n## 프로그램 검증에서 거부된 지시\n${errors.map((e) => `- ${e.edit.type} ${e.edit.target}: ${e.message}`).join('\n')}\n\n거부 사유를 고쳐 전체 수정 지시를 다시 쓰세요.`;
     res = await call(llm, SYSTEM, retry, schema);
     data = res.data;
-    ({ ok, errors } = validateAll(st, annexes, data.edits.map(toEdit)));
+    ({ ok, errors } = validateAll(st, annexes, data.edits.map(toEdit), { formLabels }));
     attempts = 2;
     usage.push(res.usage);
   }
