@@ -20,7 +20,7 @@ import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet }
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
 import { draftOrdinanceEdits, validateAll } from './ordinance/draft.js';
-import { isFormEdit, buildFormAmendment, buildFormCompareRows, formCheckLines } from './ordinance/forms.js';
+import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines } from './ordinance/forms.js';
 import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
 import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
@@ -139,6 +139,7 @@ export function amendTargetText(st, edits = [], annexes = []) {
   const out = [];
   for (const e of edits) {
     if (e.type === 'annex_insert') { out.push([e.title, ...(e.rows ?? []).flat()].filter(Boolean).join(' ')); continue; }
+    if (e.type === 'form_insert') { out.push([e.title, ...(e.blocks ?? []).flatMap((b) => (b.rows ? b.rows.flat() : [b.text]))].filter(Boolean).join(' ')); continue; }
     if (isAnnexEdit(e)) {
       const a = annexes.find((x) => x.label === e.label);
       if (a) out.push([a.header, a.title, ...(a.paras ?? []), ...(a.tables ?? []).flat(2)].filter(Boolean).join(' '));
@@ -183,7 +184,7 @@ export const overwriteNote = (files) => (files?.length ? `※ 같은 이름의 �
 const editPoint = (e) => {
   if (e.type === 'annex_replace' && e.find) return `${e.row ? `${String(e.row).replace(/^〔|〕$/g, '').replace(/란$/, '')}란 ` : ''}“${e.find}”${eulReul(e.find)} ${e.replace ? `“${e.replace}”${euroRo(e.replace)} 변경` : '삭제'}`;
   if (e.type === 'name') return `제명을 “${e.newName}”${euroRo(e.newName)} 변경`;
-  if (e.type === 'annex_insert') return `${e.title ? `${String(e.title).replace(/\s*\([^()]*관련\)\s*$/, '')}(${e.label}) ` : `${e.label} `}신설`;
+  if (e.type === 'annex_insert' || e.type === 'form_insert') return `${e.title ? `${String(e.title).replace(/\s*\([^()]*관련\)\s*$/, '')}(${e.label}) ` : `${e.label} `}신설`;
   return { replace: '문구 정비', rewrite: '규정 정비', insert: '규정 신설', delete: '규정 삭제', title: '조 제목 변경' }[e.type] ?? (e.type === 'form_replace' ? '별지 서식 정비' : '별표 정비');
 };
 const pointsFromEdits = (edits) => edits.map((e) => `${(e.why ?? '').replace(/[.。]\s*$/, '') || editPoint(e)}(안 ${e.target})`);
@@ -256,6 +257,31 @@ export function annexInsertChecks(st, applied, x) {
 }
 
 /**
+ * 새로 두는 별지 서식(form_insert) 확인 — 인용한 조문이 있는지, 번호 없는 [별지 서식]이 별지 제1호서식이 되면 “별지 서식”을 인용한 곳
+ * @returns { warn, fixes, notes }
+ */
+export function formInsertChecks(st, applied, f) {
+  const warn = [], fixes = [], notes = [];
+  const units = unitsAfter(st, applied).filter((u) => u.text || u.title);
+  const textOf = (u) => `${u.title ?? ''} ${u.text ?? ''}`;
+  // 「법령」 별지 서식 인용은 이 자치법규 서식이 아니다
+  const own = (t) => String(t).replace(/「[^」]*」\s*(?:[^\s「」]*\s*)?별\s*지\s*(?:제?\s*\d+\s*호(?:\s*의\s*\d+)?\s*)?서\s*식/g, ' ');
+  const bare = /별\s*지\s*서\s*식/;
+  const m = f.label.match(/제(\d+)호(?:의(\d+))?/);
+  const re = m ? new RegExp(`별\\s*지\\s*제?\\s*${m[1]}\\s*호${m[2] ? `\\s*의\\s*${m[2]}` : '(?!\\s*의\\s*\\d)'}\\s*서\\s*식`) : bare;
+  if (!units.some((u) => re.test(own(textOf(u))))) warn.push(`새 [${f.label}]${eulReul(f.label)} 인용한 조문이 없습니다 — 근거 조문(예: “… ${f.label}의 신청서를 제출하여야 한다”)을 함께 고치거나 신설하세요`);
+  if (f.renumber) {
+    for (const u of units) {
+      if (!bare.test(own(textOf(u)))) continue;
+      fixes.push({ where: u.key, text: String(u.text ?? '').slice(0, 160), verdict: 'fix', kind: 'form', target: '별지 서식',
+        reason: '현행 [별지 서식]이 별지 제1호서식이 됩니다 — 이 조문의 “별지 서식”을 “별지 제1호서식”으로 고치세요(같은 개정안에 함께 넣음)' });
+    }
+  }
+  if (f.note) notes.push(f.note);
+  return { warn, fixes, notes };
+}
+
+/**
  * 개정안 + 절차 안내 + 입법예고문 — 파일(한글·보고서)까지 쓴다
  * @param opts { author, noticeDate, annexes: loadAnnexTables 결과 (별표 수정 지시가 있을 때) }
  */
@@ -299,6 +325,7 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
   const articleEdits = draft.edits.filter((e) => !isAnnexEdit(e) && !isFormEdit(e) && e.type !== 'name');
   // 별지 서식 글자 바꾸기(src/ordinance/forms.js) — 개정문·대비표는 조문·별표 뒤에. 서식 파일은 읽지 않아 자체 대조에는 넣지 않는다
   const formEdits = draft.edits.filter(isFormEdit);
+  const formReplaces = formEdits.filter((e) => !isFormInsert(e)); // 새로 두는 서식(form_insert)은 현행 서식 파일과 대조할 글자가 없다
   const annexEdits = draft.edits.filter(isAnnexEdit);
   const applied = applyEdits(st, articleEdits);
   // 본문에서 이름(기관 이름 등)을 남김없이 바꾼 짝 — 제명에도 그 이름이 있는데 AI가 제명 지시를 내지 않았으면 같은 바꾸기로 제명도 맞추고(확인 안내),
@@ -355,10 +382,21 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
     annexNotes.push(...r.notes);
     for (const f of r.fixes) if (!relatedFixes.some((y) => y.where === f.where && y.target === f.target)) relatedFixes.push(f);
   }
+  // 새로 두는 별지 서식도 같은 확인
+  for (const x of formEdits.filter(isFormInsert)) {
+    const r = formInsertChecks(st, applied, x);
+    warnings0.push(...r.warn);
+    annexNotes.push(...r.notes);
+    for (const f of r.fixes) if (!relatedFixes.some((y) => y.where === f.where && y.target === f.target)) relatedFixes.push(f);
+  }
   const amendLines = [...articleLines, ...buildAnnexAmendment(annexApplied), ...buildFormAmendment(formEdits)];
   const compareRows = [...articleRows, ...buildAnnexCompareRows(annexApplied), ...buildFormCompareRows(formEdits)];
   // 별지와 같이 바꾸는 별표는 새 표를 붙인다
-  const annexPages = annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows, ...(x.insert ? { added: true } : {}) }));
+  const annexPages = [
+    ...annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows, ...(x.insert ? { added: true } : {}) })),
+    // 새 별지 서식: 머리 줄 “■ 법규 이름 [별지 제3호서식] <신설 …>” + 제목 + 문단·표 (조문 → 별표 → 서식 순)
+    ...formEdits.filter(isFormInsert).sort((a, b) => formOrder(a.label) - formOrder(b.label)).map((f) => ({ label: f.label, title: f.title, form: true, lawName: st.name, blocks: f.blocks, rows: f.blocks.flatMap((b) => b.rows ?? [[b.text]]), added: true })),
+  ];
   const title = admin ? `${st.name} 일부개정규정안` : `${st.name} 일부개정${kind}안`;
   // 거부된 지시가 있거나 자체 대조에 오류가 있으면 결재에 그대로 올리면 안 된다 — 파일 이름·보고서·화면에 표시
   const warnings = [
@@ -368,7 +406,7 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
     // 정원표: 고친 칸의 소계·계·총계를 함께 고치지 않음 — 맞아야 할 값은 보고서 별표 줄에
     ...(annexChk?.summary.sums ? [`별표 합계가 맞지 않는 칸 ${annexChk.summary.sums}곳 — 고친 칸의 소계·계·총계도 함께 고치세요`] : []),
     // 서식 파일을 읽었으면 지시마다 찾은 결과로, 못 읽었으면 확인 안내 하나(src/ordinance/forms.js)
-    ...(formEdits.length ? (formCheck ? formCheckLines(formCheck).warn : [`별지 서식 ${[...new Set(formEdits.map((f) => f.label))].join(', ')}: 서식 파일은 읽지 않았습니다 — 바꿀 글자가 서식에 실제로 있는지, 같은 글자가 더 있는지 확인하세요`]) : []),
+    ...(formReplaces.length ? (formCheck ? formCheckLines(formCheck).warn : [`별지 서식 ${[...new Set(formReplaces.map((f) => f.label))].join(', ')}: 서식 파일은 읽지 않았습니다 — 바꿀 글자가 서식에 실제로 있는지, 같은 글자가 더 있는지 확인하세요`]) : []),
     ...warnings0, // 새로 두는 별표의 인용 확인
     ...(draft.warnings ?? []), // 지시를 만든 쪽이 남긴 확인 사항 (건강검진 정비안의 오기 정정 등)
   ];

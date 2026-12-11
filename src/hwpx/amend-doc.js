@@ -217,7 +217,10 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   // a.isNew: 새로 만드는 별표(일괄개정조례의 정비대상 표)는 “<개정 …>” 표시 없이 [별표]만
   // a.added: 일부개정에서 새로 두는 별표(annex_insert)는 “<신설 …>”
   const mark = (a) => (a.isNew ? `[${a.label}]` : `[${a.label}] <${a.added ? '신설' : '개정'} ${year}.  .  .>`);
-  const pages = annexPages.flatMap((a) => [para(S.blank, ''), para(S.blank, ''), para(S.addText, mark(a)), para(S.addHead, a.title || ''), tableParagraph(sec2, a.rows, a.table ?? {}), ...(a.notes?.length ? [para(S.blank, ''), ...a.notes.map((n) => para(S.addText, n))] : [])]);
+  // a.form: 새로 두는 별지 서식(form_insert) — 머리 줄 “■ 법규 이름 [별지 제3호서식] <신설 …>”, 제목, 문단과 표를 차례로
+  const formPage = (a) => [para(S.blank, ''), para(S.blank, ''), para(S.addText, `■ ${a.lawName ? `${a.lawName} ` : ''}[${a.label}] <신설 ${year}.  .  .>`), para(S.addHead, a.title || ''),
+    ...(a.blocks ?? []).map((b) => (b.type === 'table' ? tableParagraph(sec2, b.rows, {}) : para(S.addText, b.text)))];
+  const pages = annexPages.flatMap((a) => (a.form ? formPage(a) : [para(S.blank, ''), para(S.blank, ''), para(S.addText, mark(a)), para(S.addHead, a.title || ''), tableParagraph(sec2, a.rows, a.table ?? {}), ...(a.notes?.length ? [para(S.blank, ''), ...a.notes.map((n) => para(S.addText, n))] : [])]));
   return xml.slice(0, ps[0].start) + headXml + body.join('') + tail.join('') + pages.join('') + xml.slice(ps.at(-1).end);
 }
 
@@ -559,7 +562,7 @@ export function amendParts(doc) {
   const gridStyle = { char: small.id, ul: smallUl.id, center: st.center, headFill: st.headFill };
   const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, titleCharId: fit.charId, sec2 }));
   const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
-  const annexPreview = (doc.annexPages ?? []).flatMap((a) => ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]);
+  const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((b) => (b.rows ? b.rows.map((r) => r.join(' | ')) : [b.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };
 }
 

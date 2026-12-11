@@ -19,7 +19,7 @@ import { searchOwnOrdinances, getOrdinance, lawKey, maskOc } from '../law/api.js
 import { structureOrdinance } from '../ordinance/structure.js';
 import { loadAnnexTables, isAnnexEdit, isAnnexEntry, fallbackLabel, parseAnnexLabel } from '../ordinance/annex.js';
 import { validateAll } from '../ordinance/draft.js';
-import { isFormEdit, validateForms, loadFormTexts, checkForms } from '../ordinance/forms.js';
+import { isFormEdit, isFormInsert, validateForms, loadFormTexts, checkForms, existingFormLabels, parseFormLabel } from '../ordinance/forms.js';
 import { composeAmendPackage, writeAmendPackageHwpx, LAW_KINDS, lawKindOf, isAdminRule } from '../amend-cli.js';
 import { selfCheckText } from '../report/amend-html.js';
 import { safeFileName } from '../bill/text.js';
@@ -35,7 +35,7 @@ export const MAX_EDITS = 100;
 const MAX_ORD_TEXT = 300_000;
 const DEFAULT_ADDENDA = '이 조례는 공포한 날부터 시행한다.';
 
-const EDIT_TYPES = ['replace', 'rewrite', 'insert', 'delete', 'title', 'annex_replace', 'annex_rewrite', 'annex_insert', 'form_replace'];
+const EDIT_TYPES = ['replace', 'rewrite', 'insert', 'delete', 'title', 'annex_replace', 'annex_rewrite', 'annex_insert', 'form_replace', 'form_insert'];
 const EDIT_KEYS = ['type', 'target', 'row', 'find', 'replace', 'title', 'text', 'why', 'where'];
 const VERDICT = { fix: '고쳐야 함', check: '확인', ok: '그대로 둬도 됨' };
 const LEVEL = { error: '고쳐야 함', warn: '확인 필요', info: '참고' };
@@ -126,9 +126,14 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
   const given = Array.isArray(args.annex_labels) ? args.annex_labels.map((s) => parseAnnexLabel(s)).filter(Boolean).map((p) => ({ label: p.label, title: '' })) : null;
   const labels = !inserting ? null : given ?? (annexes.length ? null : (ord.annexes ?? []).filter(isAnnexEntry).map((a) => ({ label: fallbackLabel(a), title: String(a.title ?? '').replace(/^\s*[[【〔(]?\s*별\s*표[^\]】〕)]*[\]】〕)]?\s*/, '') })));
   const v = validateAll(st, annexes, edits.filter((e) => !isFormEdit(e)), { labels });
-  const fv = validateForms(edits.filter(isFormEdit));
+  // 서식 신설의 번호 규칙은 현행 서식 이름으로 본다 — 원문을 넣었으면 form_labels, 아니면 법제처 첨부(제목에 번호가 없으면 파일을 읽어)
+  const formInserting = edits.some(isFormInsert);
+  const givenForms = Array.isArray(args.form_labels) ? args.form_labels.map((s) => parseFormLabel(s)).filter(Boolean).map((p) => ({ label: p.label, title: '' })) : null;
+  const curForms = !formInserting || givenForms ? null : await existingFormLabels(ord).catch(() => ({ labels: [], unsure: true }));
+  const fv = validateForms(edits.filter(isFormEdit), { labels: givenForms ?? curForms?.labels ?? [] });
   const ok = [...v.ok, ...fv.ok], errors = [...v.errors, ...fv.errors];
-  const formCheck = fv.ok.length && ord.annexes?.length ? checkForms(fv.ok, await loadFormTexts(ord).catch(() => null)) : null;
+  const replaces = fv.ok.filter((e) => !isFormInsert(e));
+  const formCheck = replaces.length && ord.annexes?.length ? checkForms(replaces, await loadFormTexts(ord).catch(() => null)) : null;
   const rejected = errors.map((e) => ({ 지시: [e.edit.type, e.edit.target, e.edit.row].filter(Boolean).join(' '), 까닭: e.message }));
   const base = { home, st, ord, from, notes, rejected, unread: annexes.unread ?? [] };
   if (!ok.length) return { ...base, pkg: null };
@@ -138,7 +143,11 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
     addenda: lines(args.addenda).length ? lines(args.addenda) : [DEFAULT_ADDENDA],
     edits: ok, rejected: errors, trustedNames: [], provider: 'manual', model: 'MCP 수정 목록',
     // 원문만 받아 현행 별표를 모르면 “별표 없음”으로 보고 번호를 정했다고 알린다
-    warnings: inserting && from === '넣은 원문' && !given ? ['현행 별표 번호를 받지 않아 별표가 없는 것으로 보고 새 별표 번호를 정했습니다 — 현행에 별표가 있으면 annex_labels(예: ["별표 1", "별표 2"])로 알려 주세요'] : [],
+    warnings: [
+      ...(inserting && from === '넣은 원문' && !given ? ['현행 별표 번호를 받지 않아 별표가 없는 것으로 보고 새 별표 번호를 정했습니다 — 현행에 별표가 있으면 annex_labels(예: ["별표 1", "별표 2"])로 알려 주세요'] : []),
+      ...(formInserting && !givenForms && from === '넣은 원문' ? ['현행 서식 번호를 받지 않아 별지 서식이 없는 것으로 보고 새 서식 번호를 정했습니다 — 현행에 서식이 있으면 form_labels(예: ["별지 제1호서식", "별지 제2호서식"])로 알려 주세요'] : []),
+      ...(formInserting && !givenForms && from !== '넣은 원문' && curForms?.unsure ? [`현행 별지 서식 번호를 다 읽지 못했습니다(읽은 번호: ${curForms.labels.map((x) => x.label).join(', ') || '없음'}) — 새 서식 번호가 맞는지 확인하세요`] : []),
+    ],
   };
   const pkg = await composeAmendPackage(st, draft, { author, noticeDate, annexes, xref, formCheck });
   return { ...base, pkg };
@@ -329,6 +338,7 @@ const EDITS = {
     + 'replace: target 자리의 find 글자를 replace로(그 자리의 같은 글자는 모두 바뀜) · rewrite: target 자리 글 전체를 text로 · insert: 새 항·호·조를 text로(조 신설은 title도) · '
     + 'delete: target 자리 삭제 · title: 조 제목을 replace로 · 제명 바꾸기: target “제명”, type replace(find·replace) 또는 rewrite(text) · '
     + 'form_replace: 별지 서식 글자(target “별지 제1호서식”, find, replace, where 대비표에 쓸 위치 설명 예: “허가원 중 결재란”, 같은 글자를 여러 서식에서 바꾸면 서식마다 한 건씩 — 개정문은 “각각”으로 묶음. 법제처에 서식 파일이 있으면 읽어 find가 있는지 서식_확인에 보임) · '
+    + 'form_insert: 별지 서식 신설(target 새 서식 이름, title 서식 제목 예: “강사 등록 신청서”, text는 한 줄에 한 문단, 표의 행은 칸을 “ | ”로 나눠 한 줄씩 — 이어진 행은 한 표). 번호: 현행 서식이 없으면 “별지 서식”(하나뿐일 때, “별지 제1호서식” 하나는 고침), 현행 제1~n호면 “별지 제n+1호서식” 또는 가지번호 “별지 제2호의2서식”, 현행 번호 없는 [별지 서식] 하나면 “별지 제2호서식”(개정문 “별지 서식을 별지 제1호서식으로 하고, …”). 새 서식을 인용하는 조문도 함께 고친다. 개정문은 조문·별표 뒤에 “별지 제3호서식을 별지와 같이 신설한다.” · '
     + 'annex_replace: 별표 칸 글자(target “별표 1”, row 란 이름, find, replace) · annex_rewrite: 별표 새로 쓰기(title, text는 한 줄에 한 행, 칸은 “ | ”) · '
     + 'annex_insert: 별표 신설(target 새 별표 이름, title 제목 예: “강사적합성 심사기준표(제4조제2항 관련)”, text는 annex_rewrite와 같은 꼴). 번호: 현행 별표가 없으면 “별표”(하나뿐일 때, “별표 1” 하나는 “별표”로 고침), 현행 별표 1~n이면 “별표 n+1” 또는 가지번호 “별표 2의2”, 현행 번호 없는 [별표] 하나면 “별표 2”(개정문 “별표를 별표 1로 하고, …”). 새 별표를 인용하는 조문도 함께 고친다. '
     + '번호를 밀어내는 신설은 거부(가지번호 “제4호의2”·“제8조의2”를 쓴다), “그 밖에 …” 호 바로 뒤 신설도 거부(내용이 가장 가까운 호 뒤 가지번호로). '
@@ -340,8 +350,8 @@ const EDITS = {
       target: { type: 'string', description: '자리. 예) 제8조, 제8조제3호, 제4조제2항, 제12조의2, 별표 1, 제명' },
       find: { type: 'string', description: 'replace·annex_replace: 현행에 실제로 있는 글자' },
       replace: { type: 'string', description: 'replace·annex_replace: 바꿀 글자 / title: 새 조 제목' },
-      text: { type: 'string', description: 'insert·rewrite: 새 글(항·호 번호는 빼도 됨) / annex_rewrite·annex_insert: 새 표' },
-      title: { type: 'string', description: '조 신설(insert)의 조 제목 / annex_rewrite·annex_insert의 별표 제목' },
+      text: { type: 'string', description: 'insert·rewrite: 새 글(항·호 번호는 빼도 됨) / annex_rewrite·annex_insert: 새 표 / form_insert: 새 서식(문단 줄과 “ | ” 표 줄)' },
+      title: { type: 'string', description: '조 신설(insert)의 조 제목 / annex_rewrite·annex_insert의 별표 제목 / form_insert의 서식 제목' },
       row: { type: 'string', description: 'annex_replace: 란 이름(예: 생활관)' },
       where: { type: 'string', description: 'form_replace: 대비표에 쓸 서식 안 위치(선택). 예) 허가원 중 결재란' },
       why: { type: 'string', description: '고치는 까닭(주요내용에 씀, 선택)' },
@@ -352,8 +362,9 @@ const EDITS = {
 const COMMON = {
   jurisdiction: JUR,
   ordinance: { type: 'string', description: '현행 조례 이름(그대로). 예) 대전광역시인재개발원 시설사용료 징수조례. ordinance_text를 넣으면 그 조례의 이름' },
-  ordinance_text: { type: 'string', description: '현행 조례 원문(선택). 넣으면 법제처에서 찾지 않고 이 글로 만든다. 한 줄에 한 조(“제1조(목적) …”), 항·호는 줄을 나눠도 됨. 현행 별표는 고칠 수 없고(annex_replace·annex_rewrite) 새 별표 신설(annex_insert)만 된다' },
+  ordinance_text: { type: 'string', description: '현행 조례 원문(선택). 넣으면 법제처에서 찾지 않고 이 글로 만든다. 한 줄에 한 조(“제1조(목적) …”), 항·호는 줄을 나눠도 됨. 현행 별표는 고칠 수 없고(annex_replace·annex_rewrite) 새 별표 신설(annex_insert)과 새 서식 신설(form_insert)만 된다' },
   annex_labels: { type: 'array', items: { type: 'string' }, description: 'ordinance_text를 넣을 때 현행 별표 이름(선택). 예) ["별표 1", "별표 2"], 번호 없는 별표 하나면 ["별표"]. 넣으면 새 별표 번호를 검사하고, 없으면 현행 별표가 없는 것으로 본다' },
+  form_labels: { type: 'array', items: { type: 'string' }, description: 'ordinance_text를 넣을 때 현행 별지 서식 이름(선택). 예) ["별지 제1호서식", "별지 제2호서식"], 번호 없는 서식 하나면 ["별지 서식"]. 넣으면 새 서식 번호를 검사하고, 없으면 현행 서식이 없는 것으로 본다' },
   edits: EDITS,
   reason: { type: 'string', description: '개정이유(선택) — 의안 앞장·입법예고문에 쓴다' },
   main_points: { type: 'array', items: { type: 'string' }, description: '주요내용 줄(선택). 없으면 수정 목록의 why와 자리로 만든다' },
