@@ -536,3 +536,4 @@ button[aria-busy=true]{cursor:progress}
 .hb-acts{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px 0}
 .hb-acts .ghost{background:#fff;color:var(--navy);border:1px solid var(--navy)}
 .cap-now p{margin:4px 0 0;display:flex;gap:6px;flex-wrap:wrap}.cap-now .chip.warn{background:#fdf5e4;color:#7a4a00}
+@media (min-width:900px){.bar .icon.tab{display:none}}

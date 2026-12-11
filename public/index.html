@@ -34,6 +34,10 @@
 <nav class="tree" aria-label="메뉴">
   <div class="cap">업무 메뉴</div>
   <div class="grp"><ul><li><button type="button" id="treeHome" class="on">알림판</button></li></ul></div>
+  <div class="grp"><span class="gt">점검과 통계</span><ul>
+    <li><button type="button" class="tab" data-tab="checkup">조례 건강검진</button></li>
+    <li><button type="button" class="tab" data-tab="selfcheck">위임조례 자가진단</button></li>
+    <li><button type="button" class="tab" data-tab="stats">전국 현황</button></li></ul></div>
   <div class="grp"><span class="gt">조례 정비</span><ul>
     <li><button type="button" class="tab" data-tab="amend">조례 고치기</button></li>
     <li><button type="button" class="tab" data-tab="enact">조례 만들기</button></li></ul></div>
@@ -41,10 +45,6 @@
     <li><button type="button" class="tab" data-tab="review">의견조회 회신</button></li>
     <li><button type="button" class="tab" data-tab="delegation">위임사항 확인</button></li>
     <li><button type="button" class="tab" data-tab="notices">입법예고 모아보기</button></li></ul></div>
-  <div class="grp"><span class="gt">점검·통계</span><ul>
-    <li><button type="button" class="tab" data-tab="checkup">조례 건강검진</button></li>
-    <li><button type="button" class="tab" data-tab="selfcheck">위임조례 자가진단</button></li>
-    <li><button type="button" class="tab" data-tab="stats">전국 현황</button></li></ul></div>
   <div class="grp"><span class="gt">관리</span><ul>
     <li><button type="button" class="tab" data-tab="history">작업 기록</button></li>
     <li><button type="button" class="tab" data-tab="settings">설정</button></li></ul></div>
@@ -64,13 +64,13 @@
     <p class="org-note" id="orgNote"></p>
     <nav class="hb-quick" aria-label="업무 바로 가기">
       <span class="hb-quick-cap">업무 바로 가기</span>
+      <button type="button" class="tab" data-tab="checkup">조례 건강검진</button>
+      <button type="button" class="tab" data-tab="selfcheck">위임조례 자가진단</button>
+      <button type="button" class="tab" data-tab="stats">전국 현황</button>
       <button type="button" class="tab" data-tab="amend">조례 고치기</button>
       <button type="button" class="tab" data-tab="enact">조례 만들기</button>
       <button type="button" class="tab" data-tab="review">의견조회 회신</button>
       <button type="button" class="tab" data-tab="delegation">위임사항 확인</button>
-      <button type="button" class="tab" data-tab="checkup">조례 건강검진</button>
-      <button type="button" class="tab" data-tab="selfcheck">위임조례 자가진단</button>
-      <button type="button" class="tab" data-tab="stats">전국 현황</button>
       <button type="button" class="tab" data-tab="notices">입법예고 모아보기</button>
     </nav>
     <!-- 바뀐 것 — 가장 최근 건강검진(새벽 예약 검진 포함)을 7일 전 무렵 검진과 견준 것(최근 7일 누적). 달라진 곳이 있을 때만 보인다 (app.js loadChanges) -->
