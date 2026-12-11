@@ -183,8 +183,8 @@ export function buildFormCompareRows(forms) {
  * 현행 별지 서식 이름 — 서식 신설의 번호 규칙에 쓴다. 첨부 제목에 번호가 없으면(한 파일에 여러 서식) 파일을 읽어 문단 머리로 찾는다
  * @returns { labels: [{ label, title }], unsure: 번호를 다 읽지 못함 }
  */
-export async function existingFormLabels(ord, { get = getAnnex } = {}) {
-  const entries = (ord.annexes ?? []).filter(isFormEntry);
+export async function existingFormLabels(ord, { get = getAnnex, attachments = null } = {}) {
+  const entries = (await attachmentsOf(ord, attachments)).filter(isFormEntry);
   const out = new Map();
   let unsure = false, needRead = false;
   for (const a of entries) {
@@ -216,11 +216,21 @@ const labelAt = (s) => { const m = String(s ?? '').match(FORM_HEAD); return m ? 
 const squash = (s) => String(s ?? '').replace(/\s+/g, '');
 const isFormEntry = (a) => !isAnnexEntry(a) && /서\s*식|별\s*지/.test(`${a.title ?? ''} ${a.kind ?? ''}`);
 
+/** 서식 파일을 받을 곳이 있는가 — 법제처 첨부가 있거나, ELIS 훈령·예규(첨부 목록을 따로 읽는다) */
+export const hasFormSource = (ord) => !!(ord?.annexes?.length || ord?.source === 'ELIS');
+/** 첨부 목록 — 법제처 조례는 ord.annexes, ELIS 훈령·예규는 본문 화면의 첨부 목록(src/law/elis.js). attachments를 주면 그것(시험용) */
+async function attachmentsOf(ord, given) {
+  if (given) return given;
+  if (ord?.annexes?.length || ord?.source !== 'ELIS') return ord?.annexes ?? [];
+  const { directiveAttachments } = await import('../law/elis.js');
+  return directiveAttachments(ord).catch(() => []);
+}
+
 /** 조례의 별지 서식 글 → { forms: Map(라벨 → 글), pool: 번호 모르는 글, unread: [제목], files: 읽은 파일 수 } */
-export async function loadFormTexts(ord, { get = getAnnex } = {}) {
+export async function loadFormTexts(ord, { get = getAnnex, attachments = null } = {}) {
   const forms = new Map(), pool = [], unread = [];
   let files = 0;
-  for (const a of ord.annexes ?? []) {
+  for (const a of await attachmentsOf(ord, attachments)) {
     if (!isFormEntry(a)) continue;
     let blocks;
     try { blocks = a.download ? await get(a.download) : (a.text ? [{ type: 'para', text: a.text }] : null); } catch { unread.push(a.title || '별지 서식'); continue; }

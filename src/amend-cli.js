@@ -20,7 +20,7 @@ import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet }
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
 import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit } from './ordinance/draft.js';
-import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels, loadFormTexts, checkForms } from './ordinance/forms.js';
+import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels, loadFormTexts, checkForms, hasFormSource } from './ordinance/forms.js';
 import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
 import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
@@ -597,7 +597,7 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
   const wantFormText = list0 ? list0.some((e) => e?.type === 'form_replace') : asksFormEdit(intent);
   const got = new Map();
   const getOnce = (u) => { if (!got.has(u)) got.set(u, getAnnex(u)); return got.get(u); };
-  const formTexts = wantFormText && ord.annexes?.length ? await loadFormTexts(ord, { get: getOnce }).catch(() => null) : null;
+  const formTexts = wantFormText && hasFormSource(ord) ? await loadFormTexts(ord, { get: getOnce }).catch(() => null) : null;
   if (wantFormText) log(formTexts?.files ? `별지 서식 파일 ${formTexts.files}개를 읽었습니다${formTexts.unread.length ? ` — 읽지 못함: ${formTexts.unread.join(', ')}` : ''}` : '⚠ 별지 서식 파일을 읽지 못했거나 없습니다 — 서식 글자는 바꿀 글자가 실제로 있는지 확인하세요');
   const curForms = wantForm ? await existingFormLabels(ord, { get: getOnce }).catch(() => ({ labels: [], unsure: true })) : { labels: [], unsure: false };
   if (wantForm) log(`별지 서식: ${curForms.labels.map((x) => x.label).join(', ') || '없음'}${curForms.unsure ? ' (번호를 다 읽지 못함 — 새 서식 번호 확인 필요)' : ''}`);

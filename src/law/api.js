@@ -951,6 +951,13 @@ export async function getOrdinance(mst) {
  * @returns [{ type: 'para', text } | { type: 'table', rows: [[[문단…]]] }]
  */
 export async function getAnnex(url) {
+  // 훈령·예규 첨부(ELIS) — “elis:번호/이력/순번” (src/law/elis.js directiveAttachments)
+  if (String(url).startsWith('elis:')) {
+    const { getElisAttachment } = await import('./elis.js');
+    const { extractBlocks } = await import('../extract/index.js');
+    const b = await getElisAttachment(url);
+    try { return extractBlocks(b, { imageTables: true, spreadsheet: true }).blocks; } catch (e) { throw Object.assign(e, { unreadable: true }); }
+  }
   const u = new URL(url);
   if (u.hostname !== 'www.law.go.kr' || u.pathname !== '/flDownload.do' || (u.port && u.port !== '443' && u.port !== '80')) throw new Error('법제처 첨부 주소가 아닙니다');
   u.protocol = 'https:';

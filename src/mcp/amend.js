@@ -16,10 +16,11 @@ import path from 'node:path';
 import { ROOT } from '../config.js';
 import { currentRemote } from '../context.js';
 import { searchOwnOrdinances, getOrdinance, lawKey, maskOc } from '../law/api.js';
+import { searchOrgDirectives } from '../law/elis.js';
 import { structureOrdinance } from '../ordinance/structure.js';
 import { loadAnnexTables, isAnnexEdit, isAnnexEntry, fallbackLabel, parseAnnexLabel } from '../ordinance/annex.js';
 import { validateAll } from '../ordinance/draft.js';
-import { isFormEdit, isFormInsert, validateForms, loadFormTexts, checkForms, existingFormLabels, parseFormLabel } from '../ordinance/forms.js';
+import { isFormEdit, isFormInsert, validateForms, loadFormTexts, checkForms, existingFormLabels, parseFormLabel, hasFormSource } from '../ordinance/forms.js';
 import { composeAmendPackage, writeAmendPackageHwpx, LAW_KINDS, lawKindOf, isAdminRule } from '../amend-cli.js';
 import { selfCheckText } from '../report/amend-html.js';
 import { safeFileName } from '../bill/text.js';
@@ -104,6 +105,16 @@ async function ordinanceOf(args, home) {
     return { ord: await getOrdinance(pick.mst) };
   });
   if (failed) throw new ToolError(`현행 조례를 가져오지 못했습니다. ${failed} 원문을 ordinance_text로 넣어도 됩니다.`);
+  // 법제처에 없으면 훈령·예규(ELIS)에서 — 법제처 자치법규 API에는 지자체 훈령·예규가 없다. 본문과 별표·별지 첨부(서식 읽기)를 ELIS에서 받는다(2026. 12. 11.)
+  if (result.none) {
+    const flat = (s) => String(s ?? '').replace(/\s+/g, '');
+    const dirs = await searchOrgDirectives(want, home).catch(() => []);
+    const pick = dirs.find((d) => flat(d.name) === flat(want)) ?? (dirs.length === 1 ? dirs[0] : null);
+    if (pick) {
+      const ord = await getOrdinance(pick.mst).catch(() => null);
+      if (ord?.articles?.length) return { ord: str(args.kind) ? { ...ord, kind: kindOf(ord.name, str(args.kind)) } : ord, from: '자치법규정보시스템(ELIS)', notes };
+    } else if (dirs.length > 1) throw new ToolError(`이름에 “${want}”이(가) 든 훈령·예규가 ${dirs.length}건입니다. 이름을 그대로 적어 주세요: ${dirs.map((d) => d.name).join(', ')}`);
+  }
   if (result.none) throw new ToolError(`${home.org} 자치법규에서 “${want}”을(를) 찾지 못했습니다.${keyless ? ' 법제처 키가 없어 저장본만 봤습니다.' : ''} 이름을 확인하거나 원문을 ordinance_text로 넣어 주세요.`);
   if (result.cands) throw new ToolError(`이름에 “${want}”이(가) 든 자치법규가 ${result.cands.length}건입니다. 이름을 그대로 적어 주세요: ${result.cands.slice(0, 10).map((f) => f.name).join(', ')}`);
   const k = str(args.kind);
@@ -133,7 +144,7 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
   const fv = validateForms(edits.filter(isFormEdit), { labels: givenForms ?? curForms?.labels ?? [] });
   const ok = [...v.ok, ...fv.ok], errors = [...v.errors, ...fv.errors];
   const replaces = fv.ok.filter((e) => !isFormInsert(e));
-  const formCheck = replaces.length && ord.annexes?.length ? checkForms(replaces, await loadFormTexts(ord).catch(() => null)) : null;
+  const formCheck = replaces.length && hasFormSource(ord) ? checkForms(replaces, await loadFormTexts(ord).catch(() => null)) : null;
   const rejected = errors.map((e) => ({ 지시: [e.edit.type, e.edit.target, e.edit.row].filter(Boolean).join(' '), 까닭: e.message }));
   const base = { home, st, ord, from, notes, rejected, unread: annexes.unread ?? [] };
   if (!ok.length) return { ...base, pkg: null };

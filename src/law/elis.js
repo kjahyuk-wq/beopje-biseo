@@ -249,6 +249,79 @@ export async function searchOrgDirectives(query, home, { limit = 10 } = {}) {
     .map((x) => ({ mst: 'elis:' + x.alrNo, name: x.name, org: x.org, kind: x.kind, effective: x.revisedAt ?? '', department: x.department ?? '', directive: true }));
 }
 
+// ── 훈령·예규의 별표·별지 첨부(2026. 12. 11.) ────────────────────────────────────────────
+// 법제처에는 훈령·예규 첨부가 없다. ELIS 본문 화면의 첨부 목록 fnAttListDown('자치법규번호','이력번호','001')과
+// 화면과 같은 2단계 내려받기(attListDownAajx 사전 확인 → attListDown)로 한글 파일을 받는다(daejeon-law-mcp와 같은 방법).
+// 본문 캐시(body|…)는 그대로 두고 첨부 목록은 따로 캐시한다 — 저장본·지난 캐시와 열쇠가 섞이지 않게
+
+/** 본문 화면의 첨부 목록 — [{ seq, title }] (ELIS 이름표 “[서식 ] 별지 2”의 앞 구분 표시는 뗀다) */
+export function parseAttachments(html) {
+  // 화면에 같은 첨부 고리가 두 번(목록·버튼) 걸려 있다 — 순번으로 한 번만(학칙 실측, 2026. 12. 11.)
+  const out = [];
+  for (const m of String(html).matchAll(/fnAttListDown\('([^']+)','([^']*)','([^']+)'\)[^>]*>([\s\S]*?)<\/a>/g)) {
+    if (out.some((x) => x.seq === m[3])) continue;
+    out.push({ seq: m[3], title: htmlText(m[4]).replace(/\n/g, ' ').replace(/^\[[^\]]*\]\s*/, '') || '별표' });
+  }
+  return out;
+}
+
+/** ELIS 주소(ord.link)에서 자치법규번호·이력번호 */
+const idsOf = (ord) => {
+  const alrNo = String(ord?.mst ?? '').replace(/^elis:/, '');
+  const histNo = String(ord?.link ?? '').match(/histNo=(\d+)/)?.[1] ?? '';
+  return alrNo && histNo ? { alrNo, histNo } : null;
+};
+
+/**
+ * 훈령·예규의 첨부(별표·별지) — 법제처 조례의 ord.annexes와 같은 모양 [{ title, kind, download: 'elis:번호/이력/순번' }]
+ * ELIS 본문이 아니거나 목록을 못 읽으면 빈 배열
+ */
+export async function directiveAttachments(ord) {
+  const ids = idsOf(ord);
+  if (!ids || !elisEnabled()) return [];
+  const form = { alrNo: ids.alrNo, histNo: ids.histNo, menuNm: 'allAlr', curPage: '1', listCnt: '10' };
+  const list = await cached(`att|${ids.alrNo}|${ids.histNo}`, () => request('GET', '/allalr/selectAlrBdtOne', form), parseAttachments).catch(() => []);
+  return list.map((x) => ({ title: x.title, kind: /^별\s*표/.test(x.title) ? '별표' : '서식', download: `elis:${ids.alrNo}/${ids.histNo}/${x.seq}` }));
+}
+
+
+/** 첨부 파일 받기 — “elis:번호/이력/순번”. 받은 파일은 캐시(out/.cache/elis/att-*.bin), 인터넷을 쓰지 않는 설정이면 캐시만 */
+export async function getElisAttachment(ref) {
+  const m = String(ref).match(/^elis:(\d+)\/(\d+)\/(\d+)$/);
+  if (!m) throw new Error('ELIS 첨부 주소가 아닙니다');
+  const [, alrNo, histNo, seq] = m;
+  const file = path.join(CACHE_DIR, `att-${alrNo}-${histNo}-${seq}.bin`);
+  if (fs.existsSync(file)) return fs.readFileSync(file);
+  if (process.env.LAW_OFFLINE || !elisEnabled()) throw new Error('이 첨부 파일은 저장본에 없습니다 (인터넷으로 받지 않음)');
+  const run = line.then(async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await open(attempt > 0);
+      await throttle();
+      const pre = await fetch(HOST + '/allalr/attListDownAajx', {
+        method: 'POST', signal: AbortSignal.timeout(30000),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-CSRF-TOKEN': session.csrf, 'X-Requested-With': 'XMLHttpRequest', Referer: HOST + '/allalr/allAlrList', 'User-Agent': UA, Cookie: cookieHeader() },
+        body: new URLSearchParams({ _csrf: session.csrf, alrNo, histNo, attlistSn: seq }),
+      });
+      absorb(pre);
+      const ok = (await pre.text()).trim();
+      if (!pre.ok || !ok || /^(false|null)$/i.test(ok) || broken(ok) && /<html/i.test(ok)) { if (attempt) throw new Error('ELIS가 첨부 내려받기를 허용하지 않았습니다'); continue; }
+      await throttle();
+      const res = await fetch(HOST + '/allalr/attListDown?' + new URLSearchParams({ alrNo, histNo, attlistSn: seq, chkTime: chkTime() }), { headers: { Referer: HOST + '/allalr/allAlrList', 'User-Agent': UA, Cookie: cookieHeader() }, signal: AbortSignal.timeout(60000) });
+      if (!res.ok) throw new Error('ELIS 첨부 내려받기 실패: HTTP ' + res.status);
+      absorb(res);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 20 * 1024 * 1024) throw new Error('첨부 파일이 너무 큽니다');
+      if (/^\s*</.test(buf.subarray(0, 64).toString('latin1'))) throw new Error('ELIS가 파일 대신 화면을 돌려줬습니다');
+      fs.mkdirSync(CACHE_DIR, { recursive: true });
+      fs.writeFileSync(file, buf);
+      return buf;
+    }
+    throw new Error('ELIS 첨부를 받지 못했습니다');
+  });
+  line = run.catch(() => {});
+  return run;
+}
+
 /** “elis:자치법규번호” → 본문(getDirective) — 차수(histNo)는 우리 기관 목록에서 찾는다 */
 export async function getDirectiveByMst(mst, home) {
   const alrNo = String(mst).replace(/^elis:/, '');
