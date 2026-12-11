@@ -537,3 +537,27 @@ button[aria-busy=true]{cursor:progress}
 .hb-acts .ghost{background:#fff;color:var(--navy);border:1px solid var(--navy)}
 .cap-now p{margin:4px 0 0;display:flex;gap:6px;flex-wrap:wrap}.cap-now .chip.warn{background:#fdf5e4;color:#7a4a00}
 @media (min-width:900px){.bar .icon.tab{display:none}}
+/* 법이 바뀌었습니다(법령 개정 감시) — app.js renderWatch. 지난 검진 비교(hbWeek)는 그 아래 작은 머리로 */
+.watch-list{list-style:none;margin:0;padding:0}
+.watch-list[hidden],.watch-more[hidden],.watch-week[hidden],.chg-sum[hidden]{display:none}
+.watch-law{display:grid;grid-template-columns:5.4em 1fr auto;gap:2px 12px;align-items:start;padding:8px 12px;border-top:1px solid var(--line-weak)}
+.watch-law:first-child{border-top:0}
+.wl-name{font-size:14px}.wl-name a{color:var(--navy);font-weight:bold}
+.wl-eff{margin-left:8px;color:var(--sub);font-size:14px}
+.wl-what{font-size:14px;color:var(--fg)}
+.wl-ords{font-size:14px;color:var(--sub)}
+.wl-act{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:9.5em}
+.wl-act small{font-size:13px;color:var(--sub);text-align:center}
+.wl-cmp{margin-top:4px}.wl-cmp>summary{font-size:14px;color:var(--blue);cursor:pointer}
+.wl-cmp table{width:100%;margin-top:4px;border-collapse:collapse;font-size:14px;background:var(--soft)}
+.wl-cmp th,.wl-cmp td{padding:4px 8px;border-bottom:1px solid var(--line-weak);text-align:left;vertical-align:top}
+.wl-cmp th{width:30%;font-weight:normal;color:var(--fg-head)}
+.wl-diff{margin-top:2px;color:var(--sub)}.wl-diff span{display:inline-block;min-width:1.8em;color:var(--fg-head);font-weight:bold}
+.wl-note{margin:4px 0 0;font-size:13px;color:var(--sub)}
+.watch-rest{padding:8px 12px;border-top:1px solid var(--line-weak);font-size:14px;color:var(--sub)}.watch-rest b{color:var(--fg-head);margin-right:6px}.watch-rest .r{color:var(--red)}
+.watch-more{margin:0;padding:4px 12px 8px;font-size:14px}
+.chg-sum .r{color:var(--red);font-weight:bold}
+.watch-week{border-top:1px solid var(--line)}
+.hb-cap.sub{background:#fff;box-shadow:none;border-bottom:1px solid var(--line-weak)}.hb-cap.sub h3{margin:0;font-size:14px;color:var(--fg-head)}
+.watch-foot{margin:0;padding:6px 12px;border-top:1px dashed var(--line);font-size:13px;color:var(--sub)}
+@media (max-width:720px){.watch-law{grid-template-columns:1fr}.wl-act{min-width:0}}

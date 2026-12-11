@@ -33,13 +33,14 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
-import { ROOT, loadEnv } from './config.js';
+import { ROOT, loadEnv, kstToday } from './config.js';
 import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess } from './security.js';
 import { llmFromEnv, llmFrom } from './llm/index.js';
 import { searchOrgDirectives } from './law/elis.js';
 import { dotDate, lawOc, snapshotInfo, lawFallback, trackFallback, searchOwnOrdinances, listSigungu, getOrdinance, getAnnex, REGIONS, trackDataRange, warmSnapshot } from './law/api.js';
 import { structureOrdinance } from './ordinance/structure.js';
 import { getHome, resolveHome } from './home.js';
+import { readWatch, buildWatch, checkupDayOf } from './law-watch.js';
 import { loadAuthor } from './opinion/index.js';
 import { runReview } from './pipeline/review.js';
 import { aiModeLine } from './llm/replay.js';
@@ -274,10 +275,11 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
       checkup: { buckets: { 1: bc[1], 2: bc[2], 3: bc[3] }, unsure: bc.fold, ordinances: r.ordinances, citations: r.citations, laws: r.laws, high: s.high, medium: s.medium, gaps: s.gaps, gapsMust: s.gapsMust, gapsAsk: s.gapsAsk ?? 0, gapsOtherName: s.gapsOtherName ?? 0, gapsRest: s.gapsRest ?? 0, ordinancesHit: s.ordinancesHit, renamed: t.renamed, notFound: t.notFound, articles: t.missingArticle + t.deletedArticle + t.deletedPart + t.missingPart + (t.changedPart ?? 0) + (t.movedPart ?? 0), local: t.localMissing, fixable: s.fixable ?? 0, partial: !!r.home.partial, truncated: !!r.truncated, selfRefs: selfRefCount(r.selfRefs) /* 조례 안 인용(참고) — 위 숫자와 따로 */, terms: termCount(r.terms) /* 용어·충돌(규칙) — 위 숫자와 따로 */, directives: !r.directives ? null : r.directives.error ? { error: true } : { count: r.directives.count, places: r.directives.issues.length ? new Set(r.directives.issues.map(placeKey)).size : 0 } /* 훈령·예규(ELIS) — 위 숫자와 따로 */ },
     };
   } else if (job.type === 'fix') {
-    const src = jobs.get(params.from);
+    // from: 'batch' — 새벽 예약 검진(저장된 결과)으로. 알림판 ‘법이 바뀌었습니다’의 정비안 단추(src/law-watch.js)
+    const src = params.from === 'batch' ? null : jobs.get(params.from);
     const file = src && path.join(src.dir, 'output', 'checkup.json');
-    if (!file || !fs.existsSync(file)) throw new Error('건강검진 결과를 찾지 못했습니다. 검진을 먼저 하세요.');
-    const checkup = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const checkup = params.from === 'batch' ? batchResult(getHome().org) : file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    if (!checkup) throw new Error('건강검진 결과를 찾지 못했습니다. 검진을 먼저 하세요.');
     job.title = `${checkup.home.org} 조례 정비안 (${dotDate(checkup.date)} 검진)`; // 작업 제목은 사람이 읽는 꼴 — 파일 이름(아래)은 그대로
     // 의회에 한 번에 올리는 일괄개정조례안(조례·규칙 따로) + 자치법규마다 따로 만든 정비안
     const bulk = await runBulk(checkup, { outDir: path.join(outDir, '일괄개정안'), noticeDate: validDate(params.noticeDate), log });
@@ -332,6 +334,26 @@ function changesFor(org) {
   return { ...rest, dawn, source: j?.status === 'done' ? { kind: 'job', id: j.id } : { kind: 'batch', report: `/stats/report/${encodeURIComponent(org)}` } };
 }
 
+/**
+ * 법령 개정 감시(알림판 ‘법이 바뀌었습니다’) — 새벽 검진 뒤 scripts/law-watch.js가 계산해 둔 파일을 읽는다.
+ * 오늘 것이 없으면(서버를 낮에 켰거나 새벽 작업이 실패) 뒤에서 한 번 계산하고, 그동안은 { pending } — 법제처 신구법 비교를 불러 1분 안팎
+ */
+const watching = new Map(), watchErr = new Map();
+function lawWatchFor(org) {
+  const checkupDay = checkupDayOf(org);
+  if (!checkupDay) return { none: true };
+  const w = readWatch(org, { checkupDay });
+  if (w) return w;
+  const e = watchErr.get(org);
+  if (e && e.key === kstToday() + checkupDay) return { error: e.message };
+  if (!watching.has(org)) {
+    watching.set(org, buildWatch(org, { checkupDay })
+      .catch((x) => { watchErr.set(org, { key: kstToday() + checkupDay, message: x.message }); })
+      .finally(() => watching.delete(org)));
+  }
+  return { pending: true };
+}
+
 const EXAMPLE_FILES = {
   review: path.join(ROOT, 'examples', '의견조회_재한외국인처우기본법'),
   delegation: path.join(ROOT, 'examples', '위임사항통보_목록_2026-09-22.xlsx'),
@@ -384,8 +406,13 @@ async function createJob(body, owner = null) {
   if (type === 'checkup' && [...jobs.values()].some((j) => j.type === 'checkup' && j.status === 'running' && j.org === getHome().org)) throw new Error('조례 건강검진이 이미 진행 중입니다.');
   if (type === 'fix') {
     // 작업을 만들기 전에 확인 — 틀린 요청이 실패한 작업 기록·폴더를 남기지 않게
-    const src = /^[a-f0-9]+$/.test(String(p.from ?? '')) ? visibleJob(String(p.from), owner) : null;
-    if (!src || src.type !== 'checkup' || src.status !== 'done' || !fs.existsSync(path.join(src.dir, 'output', 'checkup.json'))) throw new Error('건강검진 결과를 찾지 못했습니다. 검진을 먼저 하세요.');
+    // 'batch' = 새벽 예약 검진 결과(우리 기관 것만)
+    if (p.from === 'batch') {
+      if (!batchResult(getHome().org)) throw new Error('새벽 검진 결과가 없습니다. 검진을 먼저 하세요.');
+    } else {
+      const src = /^[a-f0-9]+$/.test(String(p.from ?? '')) ? visibleJob(String(p.from), owner) : null;
+      if (!src || src.type !== 'checkup' || src.status !== 'done' || !fs.existsSync(path.join(src.dir, 'output', 'checkup.json'))) throw new Error('건강검진 결과를 찾지 못했습니다. 검진을 먼저 하세요.');
+    }
   }
   if (type === 'review' && !body.files?.length) throw new Error('의안원문 한글 파일을 올려 주세요');
   if (type === 'delegation' && !(body.files ?? []).some((f) => /\.xlsx$/i.test(String(f.path ?? f.name ?? '')))) throw new Error('위임사항 목록(엑셀 .xlsx)을 올려 주세요');
@@ -813,6 +840,8 @@ async function handle(req, res) {
     }
     // 바뀐 것 알림: 우리 기관의 가장 최근 검진을 7일 전 무렵 검진과 견준 것 (저장된 기록만 견줌, 법제처 조회 없음)
     if (req.method === 'GET' && p === '/api/changes') return send(res, 200, changesFor(getHome().org));
+    // 법령 개정 감시: 새벽에 계산해 둔 것. 없으면 뒤에서 계산을 시작하고 ‘준비 중’ (정비안·개정안은 만들지 않음)
+    if (req.method === 'GET' && p === '/api/law-watch') return send(res, 200, lawWatchFor(getHome().org));
     const fm = p.match(/^\/jobs\/([a-f0-9]+)\/(.+)$/);
     if (req.method === 'GET' && fm) {
       const file = inside(path.join(JOBS, fm[1], 'output'), fm[2]);

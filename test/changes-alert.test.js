@@ -211,7 +211,7 @@ test('화면: 알림판 ‘바뀐 것’ 칸·건강검진 화면 한 줄·왼�
   assert.match(index, /id="hbChgMore" aria-expanded="false" aria-controls="hbChgFull">자세히</);
   assert.match(index, /<p class="ck-chg" id="ckChg" hidden><\/p>/);
   assert.match(app, /fetch\('\/api\/changes'\)/);
-  assert.match(app, /box\.hidden = !changes\?\.counts\.total;/);
+  assert.match(app, /week\.hidden = !changes\?\.counts\.total;/); // 법령 개정 감시 칸 아래 ‘지난 검진과 비교’(2026. 12. 11. 합침)
   assert.match(app, /비교할 지난 검진이 없습니다/);
   assert.match(app, /class="tree-n" aria-hidden="true">\$\{fresh\}<\/span><span class="sr"> — 최근 \$\{changes\.span\}일 새로 생긴 곳 \$\{fresh\}곳<\/span>/);
   // 최근 7일 한 줄(새로 생김 · 해결 · 규칙 개선)과 펼치는 목록 — 알림판과 건강검진 화면 둘 다

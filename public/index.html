@@ -73,12 +73,20 @@
       <button type="button" class="tab" data-tab="delegation">위임사항 확인</button>
       <button type="button" class="tab" data-tab="notices">입법예고 모아보기</button>
     </nav>
-    <!-- 바뀐 것 — 가장 최근 건강검진(새벽 예약 검진 포함)을 7일 전 무렵 검진과 견준 것(최근 7일 누적). 달라진 곳이 있을 때만 보인다 (app.js loadChanges) -->
+    <!-- 법이 바뀌었습니다 — 법령 개정 감시(새벽 검진 뒤 최근 30일 시행 법령 가운데 우리가 인용한 것, app.js loadWatch)와
+         지난 검진과 비교(가장 최근 검진을 7일 전 무렵 검진과 견준 것, app.js loadChanges)를 한 칸에. 둘 중 하나라도 있으면 보인다.
+         정비안·개정안은 미리 만들지 않는다 — 단추를 눌러야 만든다(2026. 12. 11.) -->
     <section class="hb-box hb-chg" id="hbChg" aria-labelledby="hbChgT" hidden>
-      <div class="hb-cap"><h2 id="hbChgT">바뀐 것</h2><span class="hb-note" id="hbChgWhen"></span><button type="button" class="link" id="hbChgMore" aria-expanded="false" aria-controls="hbChgFull">자세히</button></div>
-      <p class="chg-sum" id="hbChgSum"></p>
-      <ul class="chg-list" id="hbChgList"></ul>
-      <div class="chg-full" id="hbChgFull" hidden></div>
+      <div class="hb-cap"><h2 id="hbChgT">법이 바뀌었습니다</h2><span class="hb-note" id="hbWatchWhen"></span></div>
+      <p class="chg-sum" id="hbWatchSum" hidden></p>
+      <ul class="watch-list" id="hbWatchList" hidden></ul>
+      <p class="watch-more" id="hbWatchMore" hidden></p>
+      <div class="watch-week" id="hbWeek" hidden>
+        <div class="hb-cap sub"><h3>지난 검진과 비교</h3><span class="hb-note" id="hbChgWhen"></span><button type="button" class="link" id="hbChgMore" aria-expanded="false" aria-controls="hbChgFull">자세히</button></div>
+        <p class="chg-sum" id="hbChgSum"></p>
+        <div class="chg-full" id="hbChgFull" hidden></div>
+      </div>
+      <p class="watch-foot">초안까지만 만듭니다. 고칠지 정하고 확정하는 일은 담당자가 합니다.</p>
     </section>
     <div class="hb-board">
       <!-- 우리 기관의 가장 최근 건강검진 — 숫자는 app.js showLastCheckup -->

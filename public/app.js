@@ -984,17 +984,103 @@ async function loadChanges() {
   ckFull.hidden = true; ckFull.innerHTML = detail;
   if (c && !c.has && c.why === 'first') line.innerHTML = `<b>바뀐 것</b><span>비교할 지난 검진이 없습니다 — 다음 검진부터 새로 생긴 곳과 해결된 곳을 알려 드립니다.</span>`;
   if (changes) line.innerHTML = `<b>최근 ${changes.span}일</b><span>${changes.counts.total ? chgLine(changes) : '달라진 곳이 없습니다'} <small>${esc(chgNote(changes))}</small></span>${detail ? '<button type="button" class="link" id="ckChgMore" aria-expanded="false" aria-controls="ckChgFull">목록</button>' : ''}${fresh ? '<button type="button" class="link" data-chg="#new">새로 생긴 것만 보기</button>' : changes.source.kind === 'batch' ? '<button type="button" class="link" data-chg="">검진 결과 보기</button>' : ''}`;
-  // 알림판 — 달라진 곳이 있을 때만
-  box.hidden = !changes?.counts.total;
-  if (box.hidden) return;
-  $('#hbChgWhen').textContent = `법제처 자료 ${upDot(changes.dataMain)} 기준`;
-  $('#hbChgSum').innerHTML = `<b>최근 ${changes.span}일</b>${chgLine(changes)}<small>${esc(upDot(changes.day))} ${changes.dawn ? '새벽 검진' : '검진'} · ${esc(chgNote(changes))}</small>`;
-  // 까닭이 된 법령별 한 줄씩(많은 순, 다섯 줄까지) — 누르면 검진 결과에서 그 줄을 고른 채로 연다. 규칙 개선으로 달라진 곳은 여기 넣지 않는다
-  const top = changes.groups.slice(0, 5), restN = changes.groups.length - top.length;
-  const since = (g) => { const d = g.items.map((x) => x.first).sort(); return chgMd(d[0]) + (d[0] !== d[d.length - 1] ? '~' : ''); };
-  $('#hbChgList').innerHTML = top.map((g) => `<li><button type="button" class="chg-row" data-chg="#new=${esc(g.items[0].id)}" title="${esc(`「${g.law}」 ${g.reason} — 검진 결과에서 보기`)}"><span class="chg-tag ${g.high ? 'r' : 'a'}">${g.high ? '고칠 것' : '확인할 것'}</span><span class="chg-day">${esc(since(g))}</span><span class="chg-law">「${esc(g.law)}」</span><span class="chg-why">${esc(g.reason)}</span><span class="chg-n">우리 자치법규 ${g.places}곳</span></button></li>`).join('')
-    + (restN > 0 ? `<li class="chg-more">그 밖에 법령 ${restN}개 — ‘자세히’에서 봅니다</li>` : '');
-  $('#hbChgFull').innerHTML = detail;
+  // 알림판 ‘법이 바뀌었습니다’ 칸 아래쪽 ‘지난 검진과 비교’ — 달라진 곳이 있을 때만. 칸 전체는 법령 개정 감시와 함께 정한다(showWatchBox)
+  const week = $('#hbWeek');
+  week.hidden = !changes?.counts.total;
+  if (!week.hidden) {
+    $('#hbChgWhen').textContent = `법제처 자료 ${upDot(changes.dataMain)} 기준`;
+    $('#hbChgSum').innerHTML = `<b>최근 ${changes.span}일</b>${chgLine(changes)}<small>${esc(upDot(changes.day))} ${changes.dawn ? '새벽 검진' : '검진'} · ${esc(chgNote(changes))}</small>`;
+    $('#hbChgFull').innerHTML = detail;
+  }
+  showWatchBox();
+}
+
+/* ── 법이 바뀌었습니다(법령 개정 감시) ─ 새벽 검진 뒤 계산해 둔 것(/api/law-watch, src/law-watch.js)
+   최근 30일에 시행된 법령 가운데 우리 자치법규가 인용한 것을 영향 큰 순으로. 서버 AI는 쓰지 않는다.
+   정비안·개정안은 미리 만들지 않는다 — 담당자가 단추를 누를 때만(2026. 12. 11. 사용자 결정) */
+let watch = null, watchTry = 0, watchAll = false, watchTimer = null;
+const WATCH_TAG = { 1: ['r', '고쳐야 함'], 2: ['a', '확인'], 3: ['', '대조'] };
+/** 칸 전체 — 감시 결과나 지난 검진 비교 가운데 하나라도 있으면 */
+function showWatchBox() { $('#hbChg').hidden = !watch?.laws?.length && $('#hbWeek').hidden; }
+async function loadWatch() {
+  const w = await fetch('/api/law-watch').then((r) => r.json()).catch(() => null);
+  // 오늘 것이 아직 없으면 서버가 뒤에서 고른다(1분 안팎) — 20초마다 몇 번만 다시 묻는다
+  if (w?.pending && !watchTimer && watchTry++ < 6) watchTimer = setTimeout(() => { watchTimer = null; loadWatch(); }, 20000);
+  watch = w?.laws ? w : null;
+  $('#hbWatchWhen').textContent = watch ? `${upDot(watch.checkupDay)} 새벽 검진 · 최근 ${watch.days}일` : w?.pending ? '바뀐 법령을 고르는 중입니다' : '';
+  renderWatch();
+}
+const shortOrd = (n) => (status?.home?.org && n.startsWith(status.home.org + ' ') ? n.slice(status.home.org.length + 1) : n);
+const watchCut = (s, n = 140) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n) + '…' : t; };
+function watchRow(L, i) {
+  const [tone, tag] = WATCH_TAG[L.level] ?? WATCH_TAG[3];
+  const ords = L.ords.slice(0, 3).map((o) => `${esc(shortOrd(o.name))}${o.at.length ? ` ${esc(o.at.slice(0, 3).join(', '))}` : ''}`).join(' / ');
+  const moreOrds = L.ords.length > 3 ? ` 외 ${L.ords.length - 3}건` : '';
+  const fixItem = L.items.find((x) => x.box === '고쳐야 할 것') ?? L.items.find((x) => x.box === '확인이 필요한 것');
+  const act = L.renamedOnly
+    ? `<button type="button" class="primary ghost" data-watch-fix>정비안 만들기</button><small>AI 없이 한글 개정안을 만듭니다</small>`
+    : fixItem ? `<button type="button" class="primary" data-watch-amend="${i}">개정안 초안 쓰기</button><small>조례 고치기에 지시를 채워 엽니다</small>` : '';
+  const cmpRows = [
+    ...L.items.map((x, k) => `<tr><th scope="row">${esc(shortOrd(x.ord))}${x.at ? ` ${esc(x.at)}` : ''}</th><td><span class="chg-tag ${x.box === '고쳐야 할 것' ? 'r' : x.box === '확인이 필요한 것' ? 'a' : ''}">${esc(x.box === '고쳐야 할 것' ? '고칠 것' : x.box === '확인이 필요한 것' ? '확인할 것' : '참고')}</span> ${esc(x.prob)} ${esc(x.todo)}${x.box !== '참고' && !L.renamedOnly ? ` <button type="button" class="link" data-watch-amend="${i}" data-item="${k}">이 조례 초안 쓰기</button>` : ''}</td></tr>`),
+    ...L.changed.map((a) => `<tr><th scope="row">법 ${esc(a.label)}</th><td><b>${esc(a.kind)}</b> ${esc(a.title)}${a.after ? `<div class="wl-diff"><span>전</span>${esc(watchCut(a.before) || '(없음)')}</div><div class="wl-diff"><span>후</span>${esc(watchCut(a.after))}</div>` : ''}</td></tr>`),
+    ...L.hits.map((h) => `<tr><th scope="row">${esc(shortOrd(h.ord))} ${esc(h.at)}</th><td>바뀐 법 ${esc(h.law)}를 인용합니다. 개정 내용과 조례 문장이 맞는지 대조하세요(우리 판단).</td></tr>`),
+  ];
+  const notes = [L.changedMore, L.changedNote, L.ordsMore].filter(Boolean).map((t) => `<p class="wl-note">${esc(t)}</p>`).join('');
+  return `<li class="watch-law"><span class="chg-tag ${tone}">${tag}</span>
+    <div class="wl-body"><div class="wl-name"><a href="${esc(L.link)}" target="_blank" rel="noopener">「${esc(L.name)}」</a><span class="wl-eff">${esc(upDot(L.eff))} 시행${L.kind ? ` · ${esc(L.kind)}` : ''}</span></div>
+      <div class="wl-what">${esc(L.what)}</div>
+      <div class="wl-ords">${ords}${moreOrds}</div>
+      ${cmpRows.length || notes ? `<details class="wl-cmp"><summary>바뀐 조문과 우리 조문 맞대 보기</summary><table>${cmpRows.join('')}</table>${notes}</details>` : ''}</div>
+    <div class="wl-act">${act}</div></li>`;
+}
+function renderWatch() {
+  const has = !!watch?.laws?.length;
+  $('#hbWatchSum').hidden = !has && !watch?.note;
+  $('#hbWatchList').hidden = !has;
+  if (watch) {
+    $('#hbWatchSum').innerHTML = watch.note ? esc(watch.note)
+      : `최근 ${watch.days}일에 시행된 법령 ${watch.inForce}개 가운데 우리 자치법규가 인용한 것이 ${watch.cited}개입니다. 그중 <span class="r">고칠 곳이 있는 법령은 ${watch.toFix}개</span>입니다.${watch.stale ? `<small>${esc(watch.stale)}</small>` : ''}`;
+  }
+  if (has) {
+    const shown = watchAll ? watch.laws : watch.laws.slice(0, 5);
+    $('#hbWatchList').innerHTML = shown.map((L) => watchRow(L, watch.laws.indexOf(L))).join('')
+      + (watchAll && watch.rest.length ? `<li class="watch-rest"><b>그 밖에 우리가 인용한 법령</b> ${watch.rest.map((x) => `「${esc(x.name)}」 ${esc(upDot(x.eff))}${x.items ? ` <span class="r">검진 ${x.items}건</span>` : ''}`).join(', ')}</li>` : '');
+    const more = watch.laws.length - 5 + (watch.rest.length ? 1 : 0);
+    $('#hbWatchMore').hidden = more <= 0;
+    $('#hbWatchMore').innerHTML = watchAll ? '<button type="button" class="link" id="watchAll">접기</button>'
+      : `<button type="button" class="link" id="watchAll">법령 ${watch.laws.length - 5 > 0 ? `${watch.laws.length - 5}개 더` : ''}${watch.rest.length ? `${watch.laws.length - 5 > 0 ? ', ' : ''}나머지 ${watch.rest.length}개 이름` : ''} 보기</button>`;
+  } else $('#hbWatchMore').hidden = true;
+  showWatchBox();
+}
+$('#hbWatchMore').addEventListener('click', (e) => { if (e.target.closest('#watchAll')) { watchAll = !watchAll; renderWatch(); } });
+$('#hbWatchList').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-watch-fix]')) {
+    // 새벽 검진 결과로 정비안을 만든다 — 바뀐 법령 이름·약칭 등 문구만 고치면 되는 곳 전부(AI 없음)
+    openPanel('checkup');
+    startJob('조례 정비안', { type: 'fix', params: { from: 'batch' } });
+    return;
+  }
+  const b = e.target.closest('[data-watch-amend]');
+  if (!b) return;
+  const L = watch.laws[+b.dataset.watchAmend];
+  const item = b.dataset.item != null ? L.items[+b.dataset.item] : (L.items.find((x) => x.box === '고쳐야 할 것') ?? L.items.find((x) => x.box === '확인이 필요한 것'));
+  if (item) watchAmend(L, item);
+});
+/** 조례 고치기를 그 조례와 지시로 채워 연다 — 시작은 담당자가 누른다 */
+async function watchAmend(L, item) {
+  $('.tab[data-tab=amend]').click();
+  const intent = `「${L.name}」 개정(${upDot(L.eff)} 시행)에 맞춰 ${item.at ? `${item.at}의 ` : ''}인용을 고쳐 주세요. 건강검진 결과: ${item.prob} ${item.todo}`;
+  const got = await fetch(`/api/ordinances?q=${encodeURIComponent(item.ord)}`).then((r) => r.json()).catch(() => null);
+  const hit = Array.isArray(got) ? got.find((x) => x.name === item.ord) : null;
+  $('#intent').value = intent;
+  if (!hit) { $('#ordQ').value = item.ord; fieldError($('#ordQ'), `${item.ord}을(를) 바로 찾지 못했습니다. 이름으로 찾아 고르세요`); return; }
+  fieldError($('#ordQ'), '');
+  chosen = hit;
+  $('#ordChosen').hidden = false;
+  $('#ordChosen').innerHTML = `${esc(hit.name)} <button type="button" aria-label="선택 취소">×</button>`;
+  $('#ordChosen button').onclick = unchoose;
+  showOrdinance(hit.mst);
+  $('#intent').focus();
 }
 /** ‘바뀐 것’의 줄 → 검진 결과를 연다. 화면에서 돌린 검진이면 이 화면 안에서, 새벽 예약 검진이면 저장된 결과 보고서를 새 창으로 (전국 현황의 ‘보고서 열기’와 같게) */
 async function openChange(hash) {
@@ -1555,6 +1641,8 @@ function finish(j, title) {
     // 정비안을 만든 건강검진으로 — 예전 결과(from 없음)는 이 정비안보다 먼저 끝난 가장 최근 건강검진
     $('#backToCheckup')?.addEventListener('click', async () => {
       let from = r.from;
+      // 새벽 검진으로 만든 정비안(알림판 ‘법이 바뀌었습니다’) — 저장된 검진 보고서를 새 창으로
+      if (from === 'batch') { window.open(`/stats/report/${encodeURIComponent(status.home.org)}`, '_blank', 'noopener'); return; }
       if (!from) {
         const list = await fetch('/api/jobs').then((res) => res.json()).catch(() => []);
         const jobs = Array.isArray(list) ? list : list.jobs ?? [];
@@ -1624,6 +1712,7 @@ const kindOf = (j) => (j.type !== 'enact' ? j.type : /위임조례 자가진단/
 const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}. ${d.getDate()}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 async function loadHistory() {
   loadChanges(); // 검진이 끝났거나 기관을 바꿨으면 ‘바뀐 것’도 다시
+  loadWatch(); // 법령 개정 감시도(저장된 파일만 읽음)
   const list = await fetch('/api/jobs').then((r) => r.json()).catch(() => []);
   const q = $('#histQ').value.trim();
   const type = $('#histType').value;
