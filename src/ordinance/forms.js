@@ -13,7 +13,7 @@
  */
 import { eulReul, euroRo, iGa, finalConsonant } from './josa.js';
 import { getAnnex } from '../law/api.js';
-import { isAnnexEntry } from './annex.js';
+import { isAnnexEntry, attachmentsOf, hasAttachmentSource } from './annex.js';
 
 const eunNeun = (w) => (finalConsonant(w) ? '은' : '는');
 
@@ -216,15 +216,8 @@ const labelAt = (s) => { const m = String(s ?? '').match(FORM_HEAD); return m ? 
 const squash = (s) => String(s ?? '').replace(/\s+/g, '');
 const isFormEntry = (a) => !isAnnexEntry(a) && /서\s*식|별\s*지/.test(`${a.title ?? ''} ${a.kind ?? ''}`);
 
-/** 서식 파일을 받을 곳이 있는가 — 법제처 첨부가 있거나, ELIS 훈령·예규(첨부 목록을 따로 읽는다) */
-export const hasFormSource = (ord) => !!(ord?.annexes?.length || ord?.source === 'ELIS');
-/** 첨부 목록 — 법제처 조례는 ord.annexes, ELIS 훈령·예규는 본문 화면의 첨부 목록(src/law/elis.js). attachments를 주면 그것(시험용) */
-async function attachmentsOf(ord, given) {
-  if (given) return given;
-  if (ord?.annexes?.length || ord?.source !== 'ELIS') return ord?.annexes ?? [];
-  const { directiveAttachments } = await import('../law/elis.js');
-  return directiveAttachments(ord).catch(() => []);
-}
+/** 서식 파일을 받을 곳이 있는가 — 법제처 첨부가 있거나, ELIS 훈령·예규(src/ordinance/annex.js attachmentsOf) */
+export const hasFormSource = hasAttachmentSource;
 
 /** 조례의 별지 서식 글 → { forms: Map(라벨 → 글), pool: 번호 모르는 글, unread: [제목], files: 읽은 파일 수 } */
 export async function loadFormTexts(ord, { get = getAnnex, attachments = null } = {}) {

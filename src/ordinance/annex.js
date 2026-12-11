@@ -46,10 +46,24 @@ export const isAnnexEntry = (a) => {
 };
 
 // opts.blocksOf(a): 저장해 둔 별표 글(문단·표 블록)이 있으면 그것을 — 없으면 null을 돌려 예전처럼 받는다 (src/checkup/byeolpyo-scan.js)
-export async function loadAnnexTables(ord, { blocksOf = null } = {}) {
+/** 별표·서식 파일을 받을 곳이 있는가 — 법제처 첨부가 있거나, ELIS 훈령·예규(첨부 목록을 따로 읽는다) */
+export const hasAttachmentSource = (ord) => !!(ord?.annexes?.length || ord?.source === 'ELIS');
+/**
+ * 첨부 목록 — 법제처 조례는 ord.annexes, ELIS 훈령·예규는 본문 화면의 첨부 목록(src/law/elis.js directiveAttachments, 2026. 12. 11.).
+ * given을 주면 그것(시험용)
+ */
+export async function attachmentsOf(ord, given = null) {
+  if (given) return given;
+  if (ord?.annexes?.length || ord?.source !== 'ELIS') return ord?.annexes ?? [];
+  const { directiveAttachments } = await import('../law/elis.js');
+  return directiveAttachments(ord).catch(() => []);
+}
+
+export async function loadAnnexTables(ord, { blocksOf = null, attachments = null } = {}) {
   const out = [];
   const unread = []; // 받았는데 읽지 못한 별표 — “별표 2(까닭)”
-  for (const a of ord.annexes ?? []) {
+  // ELIS 훈령·예규는 첨부 “별표” 파일 하나에 별표 1·2·3이 모두 들어 있다 — 아래에서 문단 머리 [별표 N]으로 나눈다
+  for (const a of await attachmentsOf(ord, attachments)) {
     if (!isAnnexEntry(a)) continue;
     let blocks;
     try { blocks = blocksOf?.(a) ?? (a.download ? await getAnnex(a.download) : (a.text ? [{ type: 'para', text: a.text }] : [])); } catch (e) {

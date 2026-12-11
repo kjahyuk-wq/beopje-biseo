@@ -38,3 +38,22 @@ test('ELIS 훈령: 첨부 “별지” 파일을 읽어 서식마다 나누고, 
   assert.deepEqual(labels.labels.map((x) => x.label), ['별지 제1호서식', '별지 제2호서식']);
   assert.equal(labels.unsure, false);
 });
+
+test('ELIS 훈령 별표: 첨부 “별표” 파일 하나에 든 별표 1·2를 문단 머리로 나눠 표로 읽는다(서식 파일은 받지 않음)', async () => {
+  const { loadAnnexTables, hasAttachmentSource } = await import('../src/ordinance/annex.js');
+  const ord = { mst: 'elis:30000014001009', source: 'ELIS', link: 'https://www.elis.go.kr/allalr/selectAlrBdtOne?alrNo=30000014001009&histNo=016&menuNm=allAlr', annexes: [] };
+  assert.equal(hasAttachmentSource(ord), true);
+  const attachments = [
+    { title: '별표', kind: '별표', download: 'elis:30000014001009/016/001' },
+    { title: '별지', kind: '서식', download: 'elis:30000014001009/016/002' },
+  ];
+  const seen = [];
+  const blocksOf = (a) => { seen.push(a.download); return [
+    { type: 'para', text: '[별표 1] <개정 2019.12.20.>' }, { type: 'para', text: '감점 기준표(제11조제1항 관련)' }, { type: 'table', rows: [['구분', '감점'], ['지각', '0.4점']] },
+    { type: 'para', text: '[별표 2] <개정 2019.12.20.>' }, { type: 'para', text: '가점기준(제11조제3항 관련)' }, { type: 'table', rows: [['구분', '가점'], ['학생장', '1.5']] },
+  ]; };
+  const t = await loadAnnexTables(ord, { attachments, blocksOf });
+  assert.deepEqual(seen, ['elis:30000014001009/016/001']);
+  assert.deepEqual(t.map((a) => [a.label, a.title]), [['별표 1', '감점 기준표(제11조제1항 관련)'], ['별표 2', '가점기준(제11조제3항 관련)']]);
+  assert.deepEqual(t[1].tables[0][1], ['학생장', '1.5']);
+});

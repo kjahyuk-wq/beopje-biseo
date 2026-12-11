@@ -18,7 +18,7 @@ import { currentRemote } from '../context.js';
 import { searchOwnOrdinances, getOrdinance, lawKey, maskOc } from '../law/api.js';
 import { searchOrgDirectives } from '../law/elis.js';
 import { structureOrdinance } from '../ordinance/structure.js';
-import { loadAnnexTables, isAnnexEdit, isAnnexEntry, fallbackLabel, parseAnnexLabel } from '../ordinance/annex.js';
+import { loadAnnexTables, isAnnexEdit, isAnnexEntry, fallbackLabel, parseAnnexLabel, hasAttachmentSource } from '../ordinance/annex.js';
 import { validateAll } from '../ordinance/draft.js';
 import { isFormEdit, isFormInsert, validateForms, loadFormTexts, checkForms, existingFormLabels, parseFormLabel, hasFormSource } from '../ordinance/forms.js';
 import { composeAmendPackage, writeAmendPackageHwpx, LAW_KINDS, lawKindOf, isAdminRule } from '../amend-cli.js';
@@ -130,7 +130,8 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
   const { ord, from, notes } = await ordinanceOf(args, home);
   const st = structureOrdinance(ord);
   // 별표는 별표를 고치는 지시가 있을 때만 받는다(한글 첨부를 표로 읽는 데 시간이 걸린다)
-  const annexes = edits.some(isAnnexEdit) && ord.annexes?.length ? await loadAnnexTables(ord).catch(() => []) : [];
+  // 훈령·예규(ELIS)는 본문 화면의 첨부에서 받는다(hasAttachmentSource)
+  const annexes = edits.some(isAnnexEdit) && hasAttachmentSource(ord) ? await loadAnnexTables(ord).catch(() => []) : [];
   // 별지 서식 지시는 따로 검증한다(src/ordinance/forms.js). 법제처 원문이면 서식 파일을 받아 바꿀 글자가 있는지 본다
   // 별표 신설의 번호 규칙은 현행 별표 이름으로 본다 — 원문을 넣었으면 annex_labels, 아니면 읽은 별표(못 읽었으면 첨부 목록)
   const inserting = edits.some((e) => e.type === 'annex_insert');
@@ -155,6 +156,7 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
     edits: ok, rejected: errors, trustedNames: [], provider: 'manual', model: 'MCP 수정 목록',
     // 원문만 받아 현행 별표를 모르면 “별표 없음”으로 보고 번호를 정했다고 알린다
     warnings: [
+      ...(inserting && ord.source === 'ELIS' && !annexes.length && !given ? ['현행 별표를 ELIS에서 읽지 못해 별표가 없는 것으로 보고 새 별표 번호를 정했습니다 — 현행에 별표가 있으면 annex_labels(예: ["별표 1", "별표 2"])로 알려 주세요'] : []),
       ...(inserting && from === '넣은 원문' && !given ? ['현행 별표 번호를 받지 않아 별표가 없는 것으로 보고 새 별표 번호를 정했습니다 — 현행에 별표가 있으면 annex_labels(예: ["별표 1", "별표 2"])로 알려 주세요'] : []),
       ...(formInserting && !givenForms && from === '넣은 원문' ? ['현행 서식 번호를 받지 않아 별지 서식이 없는 것으로 보고 새 서식 번호를 정했습니다 — 현행에 서식이 있으면 form_labels(예: ["별지 제1호서식", "별지 제2호서식"])로 알려 주세요'] : []),
       ...(formInserting && !givenForms && from !== '넣은 원문' && curForms?.unsure ? [`현행 별지 서식 번호를 다 읽지 못했습니다(읽은 번호: ${curForms.labels.map((x) => x.label).join(', ') || '없음'}) — 새 서식 번호가 맞는지 확인하세요`] : []),
