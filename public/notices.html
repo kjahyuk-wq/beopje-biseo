@@ -17,31 +17,32 @@ button,input,select{font:inherit;color:inherit}
 main{padding:14px 18px 48px;max-width:900px;margin:0 auto}
 h1{display:flex;align-items:center;gap:8px;font-size:19px;color:var(--navy);margin:0 0 4px;padding:0 0 8px;border-bottom:1px solid var(--line)}
 h1::before{content:"";flex:none;width:9px;height:9px;border-radius:2px;background:var(--accent)}
-.sub{color:var(--sub);font-size:12.5px;margin:0 0 12px}
+.sub{color:var(--sub);font-size:14px;margin:0 0 12px}
 .filters{display:grid;grid-template-columns:130px 150px minmax(0,1fr);gap:8px;margin:0 0 8px}
 select,input[type=search]{min-height:34px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:#fff}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-.chips button{appearance:none;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--fg-head);font-size:13px;cursor:pointer}
+.chips button{appearance:none;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--fg-head);font-size:14px;cursor:pointer}
 .chips button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
-.same{margin:0 0 8px;padding:8px 12px;border:1px solid var(--line);background:var(--head);font-size:13px}
-.same button{margin-left:6px;min-height:26px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer;font-size:12.5px}
-.count{font-size:13px;color:var(--fg-head);margin:0 0 4px}
+.same{margin:0 0 8px;padding:8px 12px;border:1px solid var(--line);background:var(--head);font-size:14px}
+.same button{margin-left:6px;min-height:26px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:#fff;cursor:pointer;font-size:14px}
+.count{font-size:14px;color:var(--fg-head);margin:0 0 4px}
 ul.list{list-style:none;margin:0;padding:0;border-top:2px solid var(--navy)}
 ul.list li{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--line-weak)}
-.dd{flex:none;min-width:52px;text-align:center;font-size:12.5px;padding:2px 6px;border-radius:4px;background:var(--gray-bg);color:var(--fg-head)}
+.dd{flex:none;min-width:52px;text-align:center;font-size:14px;padding:2px 6px;border-radius:4px;background:var(--gray-bg);color:var(--fg-head)}
 .dd.r{background:var(--red-bg);color:var(--red)}.dd.o{background:var(--orange-bg);color:var(--orange)}
 .t a{color:var(--fg);text-decoration:none}.t a:hover{text-decoration:underline;color:var(--accent)}
-.m{font-size:12.5px;color:var(--sub)}
+.m{font-size:14px;color:var(--sub)}
 .est{font-size:11.5px;color:var(--sub);border:1px solid var(--line);border-radius:3px;padding:0 4px;margin-left:2px}
 .sbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 0;padding:10px 12px;border:1px solid var(--line);background:var(--head)}
-.sbar span{font-size:13px;color:var(--fg-head);margin-right:auto}
-.sbar button,.sbar a{appearance:none;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:#fff;font-size:13px;cursor:pointer;color:var(--fg);text-decoration:none;display:inline-flex;align-items:center}
-.note{font-size:12.5px;color:var(--sub);margin:12px 0 0}
+.sbar span{font-size:14px;color:var(--fg-head);margin-right:auto}
+.sbar button,.sbar a{appearance:none;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:#fff;font-size:14px;cursor:pointer;color:var(--fg);text-decoration:none;display:inline-flex;align-items:center}
+.note{font-size:14px;color:var(--sub);margin:12px 0 0}
 .empty{padding:24px 4px;color:var(--sub)}
 .embed h1,.embed .foot{display:none}
 .embed main{padding-top:0}
-.foot{margin:28px 0 0;font-size:12px;color:var(--sub);text-align:center}
-@media (max-width:640px){.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:span 2}}
+.foot{margin:28px 0 0;font-size:14px;color:var(--sub);text-align:center}
+.fl{display:flex;flex-direction:column;gap:2px;font-size:14px;color:var(--fg-head)}.fl select,.fl input{width:100%}
+@media (max-width:640px){.filters{grid-template-columns:1fr 1fr}.filters .fl:last-child{grid-column:span 2}}
 </style>
 </head>
 <body>
@@ -50,13 +51,14 @@ ul.list li{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-
 <h1>입법예고 모아보기</h1>
 <p class="sub" id="updated">전국 지자체의 조례·규칙 입법예고를 매일 새벽 모읍니다. 자료: 자치법규정보시스템(ELIS)</p>
 <div class="filters" role="search">
-  <select id="sido" aria-label="시·도"><option value="">전국</option></select>
-  <select id="sigungu" aria-label="시·군·구"><option value="">전체</option></select>
-  <input type="search" id="q" placeholder="관심 낱말 (예: 주차, 청년, 반려견)" aria-label="관심 낱말" autocomplete="off">
+  <label class="fl">시·도<select id="sido"><option value="">전국</option></select></label>
+  <label class="fl">시·군·구<select id="sigungu"><option value="">전체</option></select></label>
+  <label class="fl">관심 낱말<input type="search" id="q" placeholder="예: 주차, 청년, 반려견" autocomplete="off"></label>
 </div>
 <div class="chips" role="group" aria-label="거르기">
   <button type="button" data-status="open" aria-pressed="true">의견 받는 중</button>
   <button type="button" data-status="closed" aria-pressed="false">마감 지난 것</button>
+  <button type="button" data-kind="" aria-pressed="true">조례·규칙 모두</button>
   <button type="button" data-kind="조례" aria-pressed="false">조례만</button>
   <button type="button" data-kind="규칙" aria-pressed="false">규칙만</button>
 </div>
@@ -66,11 +68,11 @@ ul.list li{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-
 <p class="empty" id="empty" hidden>조건에 맞는 입법예고가 없습니다.</p>
 <div class="sbar">
   <span>이 조건으로 새 예고가 나오면 받아 보기</span>
-  <button type="button" id="rss">구독 주소 복사(RSS)</button>
-  <a id="ics" href="/notices.ics" download>마감일 달력에 넣기</a>
+  <button type="button" id="rss">새 예고 구독 주소 복사</button>
+  <a id="ics" href="/notices.ics" download>마감일을 내 달력에 넣기</a>
 </div>
-<p class="note">의견 마감일은 본문과 붙임 한글 파일에서 찾습니다. <span class="est">추정</span>이 붙은 것은 날짜를 찾지 못해 공고일에 20일을 더한 날입니다(「행정절차법」 제43조, 자치법규 입법예고기간 20일 이상). 실제 마감일은 원문 붙임에서 확인하세요.</p>
-<p class="note">구독 주소는 휴대폰 뉴스 앱(RSS 구독)이나 메일 프로그램에 붙여 넣으면 새 예고가 올라올 때 받아 볼 수 있습니다. 연락처는 받지 않습니다.</p>
+<p class="note"><span class="est">추정</span> 마감일은 원문에서 날짜를 찾지 못해 공고일에 20일을 더한 날입니다. 실제 마감일은 원문에서 확인하세요.</p>
+<details class="note"><summary>자세히</summary><p>의견 마감일은 본문과 붙임 한글 파일에서 찾습니다. 20일은 「행정절차법」 제43조의 자치법규 입법예고기간(20일 이상)입니다.</p><p>구독 주소는 휴대폰 뉴스 앱(RSS)이나 메일 프로그램에 붙여 넣으면 새 예고가 올라올 때 받아 볼 수 있습니다. 연락처는 받지 않습니다.</p></details>
 <p class="foot">법제비서 · 구자혁(2026)</p>
 </main>
 <script src="/notices.js"></script>

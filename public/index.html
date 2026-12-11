@@ -83,8 +83,10 @@
     <div class="hb-board">
       <!-- 우리 기관의 가장 최근 건강검진 — 숫자는 app.js showLastCheckup -->
       <section class="hb-box" aria-labelledby="hbCkT">
-        <div class="hb-cap"><h2 id="hbCkT">우리 기관 건강검진</h2><span class="hb-note" id="hbCkWhen"></span><button type="button" class="link" id="hbCkOpen" hidden>결과 열기</button></div>
+        <div class="hb-cap"><h2 id="hbCkT">우리 기관 건강검진</h2><span class="hb-note" id="hbCkWhen"></span></div>
         <div class="hb-sum" id="checkupStat" hidden></div>
+        <!-- 결과 보기와 새 검진을 한 칸에서(화면 교차 검수 2026. 12. 11.) -->
+        <div class="hb-acts" id="hbCkActs" hidden><button type="button" class="primary" id="hbCkOpen">지난 결과 보기</button><button type="button" class="primary ghost" id="hbCkNew">새로 검진하기</button></div>
         <p class="hb-blank" id="hbCkEmpty" hidden>아직 건강검진한 기록이 없습니다.<br><button type="button" class="link tab" data-tab="checkup">조례 건강검진 열기</button></p>
         <p class="hb-line" id="hbCkFix" hidden></p>
         <p class="hb-line" id="hbSelf" hidden></p>
@@ -342,6 +344,8 @@
   <section class="panel" data-panel="settings" hidden>
     <a class="help" href="/manual/settings.html" target="_blank" rel="noopener" data-help="settings" aria-label="설정 도움말(새 창)" title="설정 도움말(새 창)">?</a>
     <h2>설정</h2>
+    <!-- 지금 할 수 있는 일 — 기술 정보 대신 업무 말로(화면 교차 검수 2026. 12. 11.), app.js loadStatus -->
+    <div class="group cap-now"><h3>지금 할 수 있는 일</h3><p id="capList"></p></div>
     <!-- 검진 범위와 개선 계획 — 2026. 11. 28. 표본 측정(7개 기관, 표본 300건 원문 대조) 결과. 숫자를 바꾸면 건강검진 화면 한 줄(.ck-acc)과 매뉴얼도 함께 -->
     <details class="more group ck-scope" id="ckScope">
       <summary>검진 범위와 개선 계획 <small>조례 건강검진 정확도 98.9%</small></summary>
@@ -377,7 +381,7 @@
       <div class="home-pick">
         <select id="hSido" aria-label="시·도"></select>
         <select id="hSigungu" aria-label="시·군·구"><option value="">본청</option></select>
-        <button class="primary" type="submit">저장</button>
+        <button class="primary" type="submit">우리 기관 저장</button>
       </div>
       <p id="homeSaved" class="muted"></p>
     </form>
@@ -399,32 +403,32 @@
           <div class="field wide"><label for="aAddress">의견 제출할 곳 주소</label><input id="aAddress" name="address" autocomplete="street-address"></div>
         </div>
       </details>
-      <div class="actions"><button class="primary" type="submit">저장</button><span id="authorSaved" class="muted"></span></div>
+      <div class="actions"><button class="primary" type="submit">담당자 저장</button><span id="authorSaved" class="muted"></span></div>
     </form>
     <!-- 내 AI 키: 이 브라우저에만 두고, AI를 쓰는 작업을 시작할 때만 서버로 보낸다 (서버는 저장하지 않음 — src/llm/personal.js) -->
     <form id="aiForm" class="group" autocomplete="off">
-      <h3>내 AI 키 <small>— 초안 쓰기(개정안·제정안·AI 검토의견)를 내 키로 합니다</small> <span class="saved-tag" id="aiState" hidden>연결됨</span></h3>
+      <h3>내 AI 키 <small>(선택) 넣으면 개정안, 제정안, 검토의견 초안을 AI가 씁니다</small> <span class="saved-tag" id="aiState" hidden>연결됨</span></h3>
       <p class="muted" id="aiWhy"></p>
       <div class="radio-row" id="aiProvRow" hidden>
         <label><input type="radio" name="aiProv" value="anthropic" checked> Claude (Anthropic)</label>
         <label><input type="radio" name="aiProv" value="openai"> 운영자가 허락한 다른 AI 서버 <small class="muted">(OpenAI 호환 — 국산·기관 모델)</small></label>
       </div>
       <div class="grid2">
-        <div class="field wide"><label for="aiKey">API 키</label><input id="aiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="키를 복사해 여기에 붙여 넣기"><small class="muted" id="aiKeyNote"></small></div>
+        <div class="field wide"><label for="aiKey">AI 사용 열쇠(API 키)</label><input id="aiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="키를 복사해 여기에 붙여 넣기"><small class="muted" id="aiKeyNote"></small></div>
         <div class="field"><label for="aiModel">모델 이름 <small>(비우면 기본)</small></label><input id="aiModel" type="text" autocomplete="off" spellcheck="false"></div>
         <div class="field" id="aiBaseWrap" hidden><label for="aiBase">AI 서버 주소</label><select id="aiBase"></select></div>
       </div>
-      <div class="actions"><button class="primary" type="submit">저장</button><button type="button" id="aiTest">연결 확인</button><button type="button" class="link" id="aiClear">지우기</button><span class="muted" id="aiMsg" role="status"></span></div>
+      <div class="actions"><button class="primary" type="submit">열쇠 저장</button><button type="button" id="aiTest">연결 확인</button><button type="button" class="link" id="aiClear">지우기</button><span class="muted" id="aiMsg" role="status"></span></div>
       <ul class="ai-rules">
         <li title="AI를 쓰는 작업(개정안·제정안 초안, 의견조회의 AI 검토)을 시작할 때만 서버로 보내 그 작업에만 씁니다.">키는 <b>이 PC의 이 브라우저에만 저장</b>됩니다. 서버에는 저장하지 않습니다(AI 작업 때만 보냄).</li>
         <li>키를 남에게 알려 주거나 메신저·문서에 붙여 넣지 마세요. 함께 쓰는 PC에서는 쓰고 나서 ‘지우기’를 누르세요.</li>
-        <li>AI 회사 콘솔에서 <b>월 사용 한도</b>를 정해 두세요. 요금은 키 주인이 냅니다.</li>
+        <li>AI 회사 누리집의 내 계정에서 <b>월 사용 한도</b>를 정해 두세요. 요금은 키 주인이 냅니다.</li>
         <li><b>공개된 내용만</b> 넣으세요. 비공개 의안과 개인정보는 넣지 않습니다.</li>
         <li><a class="link" href="/manual/aikey.html" target="_blank" rel="noopener">키 만드는 방법과 연결 순서 보기(새 창)</a></li>
       </ul>
     </form>
     <details class="more group">
-      <summary>연결 상태</summary>
+      <summary>운영자용 정보 <small>(연결 상태, AI 모델, 서버 설정)</small></summary>
       <dl class="kv" id="statusDetail"></dl>
       <p class="muted">서버의 키는 서버 <code>.env</code>, AI 모델과 서버 AI 끄기는 아래 기관 설정(또는 <code>.env</code>)에서 운영자가 바꿉니다.</p>
     </details>

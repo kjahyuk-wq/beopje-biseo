@@ -124,15 +124,21 @@ async function loadStatus() {
   const replay = status.llm?.provider === 'replay' && !status.aiOff && !mine, snap = !status.lawOc && !!status.lawSnapshot;
   $('#aiBadge').hidden = !mine;
   const problems = [
-    snap && replay ? '법제처 저장본·저장된 AI 답으로 시연 중' : !status.lawOc && (snap ? '법제처 저장본으로 시연 중' : '법제처 인증키 없음'),
-    status.lawFallback?.count > 0 && '법제처 연결 안 됨 — 지난 자료로 답함',
+    snap && replay ? '시연 중(법제처 저장본과 저장된 AI 답)' : !status.lawOc && (snap ? '법제처 저장본으로 시연 중' : '법제처 인증키 없음'),
+    status.lawFallback?.count > 0 && '법제처 연결 안 됨(지난 자료로 답함)',
     !status.llm && !mine && !status.aiOff ? 'AI 미설정' : replay && !snap && '저장된 AI 답으로 시연 중',
   ].filter(Boolean);
   pill.hidden = !problems.length;
-  pill.textContent = problems.join(' · ');
+  // 설정 맨 위 ‘지금 할 수 있는 일’ — 규칙 기능은 늘 되고, AI 초안은 키에 따라
+  const can = (ok, t) => `<span class="chip ${ok ? 'ok' : 'warn'}">${esc(t)}</span>`;
+  $('#capList').innerHTML = [can(true, '조례 검진과 정비안'), can(true, '입법예고 모아보기'),
+    mine || (status.llm && status.llm.provider !== 'replay' && !status.aiOff) ? can(true, 'AI 초안 쓰기') : can(false, replay ? 'AI 초안은 예시만' : 'AI 초안은 내 AI 키를 넣으면')].join(' ');
+  pill.textContent = problems.join(', ');
+  // 휴대폰 폭에서는 짧은 한 마디만(점 하나만 남지 않게)
+  pill.dataset.short = problems.length > 1 ? '확인 필요' : /시연/.test(problems[0] ?? '') ? '시연 중' : /연결 안 됨/.test(problems[0] ?? '') ? '연결 안 됨' : /인증키/.test(problems[0] ?? '') ? '키 없음' : 'AI 미설정';
   // 건강검진 걸리는 시간 — 법제처에서 새로 받는 날은 대전 본청 21분 남짓(2026. 11. 23. 잼), 저장본·같은 날 다시는 20~30초 (시연 점검 2026. 11. 21.)
   $('#checkupTime').textContent = snap ? '저장본으로 검진 — 30초 안팎' : '그날 처음은 10분 안팎(이 PC에서 처음이면 20분쯤) · 다시 하면 30초 안팎';
-  pill.title = `${problems.join(' · ')} — 설정 › 연결 상태에서 자세히 볼 수 있습니다`;
+  pill.title = `${problems.join(', ')}. 설정의 연결 상태에서 자세히 볼 수 있습니다`;
   pill.setAttribute('aria-label', pill.title);
   $('#statusDetail').innerHTML = `
     <dt>AI 모델</dt><dd>${mine ? `<span class="chip ok"><i aria-hidden="true">✓</i> 내 키로 사용 중</span> ${esc(`${myAi.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${myAi.model || status.byok?.defaultModel || '기본 모델'}`)}${status.aiOff ? ' <small class="muted">(서버 AI는 꺼짐)</small>' : ''}` : off ? `<span class="chip blue">서버 AI 꺼짐</span> 규칙 기능과 예시는 그대로 됩니다.${AI_GO}` : status.llm?.provider === 'replay' ? `<span class="chip red"><i aria-hidden="true">!</i> AI 키 없음 · 예시만 됨</span>${more(`${esc(upDots(status.llm.model))}으로 동작합니다. 예시 입력(examples/README.md)의 개정·제정·검토의견만 되고, 새 입력에는 AI 키가 필요합니다.`)}` : status.llm ? esc(`${status.llm.provider} · ${status.llm.model}`) : `<span class="chip red"><i aria-hidden="true">!</i> AI 미설정</span> 규칙 기능만 됩니다${status.llmError ? more(esc(status.llmError)) : ''}`}</dd>
@@ -885,7 +891,7 @@ async function showLastCheckup(list) {
   // 알림판 ‘우리 기관 건강검진’ 칸 — 검진 날짜·결과 열기·숫자, 없으면 빈 칸 안내
   const empty = $('#hbCkEmpty'), fix = $('#hbCkFix');
   $('#hbCkWhen').textContent = runningCheckupId ? '검진 진행 중' : last ? `${new Date(last.started).toLocaleDateString('ko-KR')} 검진` : '';
-  $('#hbCkOpen').hidden = !last;
+  $('#hbCkActs').hidden = !last;
   // 위임조례 자가진단(조례 전체)을 한 적이 있으면 가장 최근 것을 한 줄로
   const self = list.find((j) => j.type === 'enact' && j.status === 'done' && status && j.title === `${status.home.org} 위임조례 자가진단(조례 전체)`);
   $('#hbSelf').hidden = !self;
@@ -908,6 +914,7 @@ async function showLastCheckup(list) {
   if (c.fixable) fix.innerHTML = `<b>정비안</b><span>문구만 고치면 되는 곳 최대 ${num(c.fixable)}곳은 결과 화면에서 한글 개정안으로 만듭니다</span>`;
 }
 $('#hbCkOpen').addEventListener('click', () => { if (lastCheckupId) openJob(lastCheckupId); });
+$('#hbCkNew').addEventListener('click', () => { openPanel('checkup'); $('[data-panel=checkup] button.primary')?.focus(); });
 $('#hbSelf').addEventListener('click', (e) => { const b = e.target.closest('button[data-id]'); if (b) openJob(b.dataset.id); });
 $('#lastCheckup').addEventListener('click', () => { if (lastCheckupId) openJob(lastCheckupId); });
 /* ── 바뀐 것 알림 ─ 최근 7일 누적: 가장 최근 검진(새벽 예약 검진 포함)을 7일 전 무렵 검진과 견준 것 (/api/changes, 서버가 저장된 기록만 견줌)

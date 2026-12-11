@@ -160,7 +160,9 @@ h1::before{content:none}
 .tools3 .sp{flex:1 1 0}
 .tools3 .count{color:#1d2633;font-weight:700}
 .linkbtn{appearance:none;border:0;background:none;padding:2px 0;color:var(--k-blue);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
-.scope{margin:8px 0 0;font-size:13px;color:var(--k-sub)}
+.scope{margin:8px 0 0;font-size:14px;color:var(--k-sub)}
+.scope-fold{margin:8px 0 0;font-size:14px}.scope-fold summary{cursor:pointer;color:var(--k-sub)}
+.dept-tip{font-size:14px;color:var(--k-sub)}
 .scope+.scope{margin-top:2px}
 .filter-note{font-size:13px}
 .guide{margin:26px 0 0;padding:10px 14px;border:1px solid var(--k-line);border-radius:6px;background:#fff;font-size:13px;color:#3a4453}
@@ -363,13 +365,15 @@ ${fresh ? `<p class="new-line"><b>${fresh.span ? `최근 ${fresh.span}일(${h(do
 ${items.length ? `<div class="tools3" role="search">
 <input type="search" id="q" placeholder="조례 이름, 조 번호, 낱말로 찾기" aria-label="찾기 (자치법규 이름, 조, 법령 이름, 조례 문장)" autocomplete="off" spellcheck="false">
 ${freshN ? '<label><input type="checkbox" id="newOnly"> 새로 생긴 것만</label>' : ''}
-${depts.length > 1 ? `<label>부서 <select id="dept" aria-label="담당 부서"><option value="">전체</option>${depts.map((v) => `<option>${h(v)}</option>`).join('')}${anyNoDept ? '<option value="__none__">부서 정보 없음</option>' : ''}</select></label>` : ''}
+${depts.length > 1 ? `<label>부서 <select id="dept" aria-label="담당 부서"><option value="">전체</option>${depts.map((v) => `<option>${h(v)}</option>`).join('')}${anyNoDept ? '<option value="__none__">부서 정보 없음</option>' : ''}</select></label><small class="dept-tip">${deptFew ? '부서 등록이 적어 대부분 빠집니다' : '부서 정보가 없는 항목은 빠집니다'}</small>` : ''}
 <span class="count" id="shown" aria-live="polite"></span><span class="sp"></span>
 ${deptHref ? `<a class="linkbtn" href="${h(deptHref)}" download title="고칠 곳·확인할 곳을 소관 부서별로 나눈 엑셀 — 부서에 나눠 보내고 처리 결과를 받을 때">부서별 배정표(엑셀)</a>` : ''}
 <button class="linkbtn" id="openAll" type="button">모두 펼치기</button><button class="linkbtn" id="closeAll" type="button">모두 접기</button>
 </div>` : ''}
+<details class="scope-fold"><summary>이 보고서 읽는 법</summary>
 <p class="scope">자치법규 <b>${r.ordinances.toLocaleString()}</b>건, 법령 인용 <b>${r.citations.toLocaleString()}</b>곳을 ${r.dataSnapshot ? `법제처 저장본(${h(dot(r.dataSnapshot))})의 법령` : '법제처 현행 법령'}과 맞대 봤습니다. 정해 둔 기준으로 찾은 결과라 다시 돌려도 같습니다.</p>
 ${dirLine ? `<p class="scope">${dirLine}</p>` : ''}${deptLine ? `<p class="scope" id="deptNote"${deptFew ? ` title="${h(DEPT_FEW_MORE)}"` : ''}>${h(deptLine)}</p>` : ''}
+</details>
 <p class="empty-note" id="none" aria-live="polite" hidden>이 조건에 맞는 항목이 없습니다.</p>
 <div id="buckets">${bucketsHtml(buckets, { tags, counts })}</div>
 ${DONE_SECTION}

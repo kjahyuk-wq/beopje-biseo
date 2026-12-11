@@ -38,12 +38,14 @@
     }
     $('updated').textContent = data.updated
       ? `전국 지자체의 조례·규칙 입법예고를 매일 새벽 모읍니다. 마지막으로 모은 때: ${new Date(data.updated).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })} · 자료: 자치법규정보시스템(ELIS)`
-      : '아직 입법예고를 모으지 않았습니다. 서버가 처음 켜지면 몇 분 안에 모읍니다.';
+      : '전국 지자체의 조례·규칙 입법예고를 매일 새벽 모읍니다.';
     const list = data.list ?? [];
     $('same').hidden = !st.same;
     if (st.same) $('sameName').textContent = st.same;
-    $('count').textContent = `${list.length.toLocaleString()}건${data.more ? ' (앞의 300건만 보입니다 — 조건을 좁혀 보세요)' : ''}`;
+    $('count').textContent = `${list.length.toLocaleString()}건${data.more ? ' (앞의 300건만 보입니다. 조건을 좁혀 보세요)' : ''}`;
     $('empty').hidden = list.length > 0;
+    $('empty').textContent = data.updated ? '조건에 맞는 입법예고가 없습니다. 조건을 넓혀 보세요.' : '아직 모은 입법예고가 없습니다. 서버가 처음 켜지면 몇 분 안에 모읍니다.';
+    $('ics').hidden = !list.length;
     $('list').innerHTML = list.map((x) => {
       const none = x.dday == null; // 공고일이 비어 마감일을 셀 수 없는 줄
       const cls = none || x.dday < 0 ? '' : x.dday <= 3 ? ' r' : x.dday <= 9 ? ' o' : '';
@@ -70,7 +72,7 @@
     const url = `${location.origin}/notices.rss${p.toString() ? `?${p}` : ''}`;
     try { await navigator.clipboard.writeText(url); $('rss').textContent = '복사했습니다'; }
     catch { window.prompt('이 주소를 복사해 구독 앱에 붙여 넣으세요', url); }
-    setTimeout(() => { $('rss').textContent = '구독 주소 복사(RSS)'; }, 2000);
+    setTimeout(() => { $('rss').textContent = '새 예고 구독 주소 복사'; }, 2000);
   });
   $('sameOff').addEventListener('click', () => { st.same = ''; load(); });
   chips();
