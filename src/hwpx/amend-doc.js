@@ -367,12 +367,17 @@ export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws =
   return { blocks: fitCover(B, council), lines: B.map((b) => b.text) };
 }
 
-/** 주요내용 한 줄을 “…함(안 제N조).” 꼴로 — 이미 “함·임·음·됨·다”로 끝나면 덧붙이지 않는다 */
+/**
+ * 주요내용 한 줄을 “…함(안 제N조).” 꼴로 — 이미 “다”나 명사형 어미 ㅁ(함·임·음·됨·옮김·바꿈·둠 …)으로 끝나면 덧붙이지 않는다
+ * (“옮김함”처럼 겹치던 일, 2026. 12. 11.) ㅁ으로 끝나는 보통 명사(시험·보험·사람·이름 …)는 예외로 “함”을 붙인다
+ */
+const NOUN_M = /(?:시험|보험|체험|경험|사람|이름|처음|요점|거점|기점|중점)$/;
+const endsM = (s) => { const c = s.charCodeAt(s.length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 === 16; };
 export function hamPoint(p) {
   let s = String(p ?? '').trim().replace(/[.。]\s*$/, '');
   const ref = s.match(/\s*(\((?:안|현행)\s[^()]*(?:\([^()]*\)[^()]*)*\))$/);
   if (ref) s = s.slice(0, ref.index).replace(/[.。]\s*$/, '');
-  if (s && !/(?:함|임|음|됨|다)$/.test(s)) s += '함';
+  if (s && !/다$/.test(s) && !(endsM(s) && !NOUN_M.test(s))) s += '함';
   return `${s}${ref ? ref[1] : ''}.`;
 }
 

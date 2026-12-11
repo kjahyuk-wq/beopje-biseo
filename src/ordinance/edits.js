@@ -17,7 +17,9 @@ import { locKey, parseRel, levelOf } from '../bill/location.js';
 import { parseArticle } from './structure.js';
 import { finalConsonant, iGa, eulReul } from './josa.js';
 
-const loose = (s) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[·‧∙・]/g, 'ㆍ');
+// 겹따옴표·홑따옴표는 같은 글자로 본다 — 개정문은 인용 안의 “원장”을 ‘원장’으로 바꿔 적으므로, 개정문에서 옮겨 적은 find(이하 ‘원장’이라 한다)도
+// 현행의 (이하 “원장”이라 한다)에 맞게(2026. 12. 11.). 개정문에는 늘 현행에 실제로 적힌 글자(actual)를 쓴다
+const loose = (s) => s.replace(/[“”‘’']/g, '"').replace(/[·‧∙・]/g, 'ㆍ');
 
 /** a가 나오는 곳 모두 (띄어쓰기·가운뎃점 모양 무시) [{ index, len }] */
 export function findAll(text, a) {
@@ -214,7 +216,7 @@ export function validateEdits(st, edits) {
   const pendingText = new Map(); // 같은 단위에 여러 replace가 올 때 앞선 치환을 반영해 검사
   const newKeys = new Set();
   let nameEdit = null; // 제명 지시는 하나로 모은다 (여러 replace면 차례로 반영)
-  for (const e of edits) {
+  for (let e of edits) {
     const fail = (message) => errors.push({ edit: e, message });
     if (isNameTarget(e.target)) {
       const r = nameEditOf(st, e, nameEdit?.newName ?? st.name);
@@ -301,6 +303,8 @@ export function validateEdits(st, edits) {
       // 개정문은 조례에 실제로 적힌 글자를 인용해야 한다 — AI가 “·”로 써도 조례가 “ㆍ”면 “ㆍ”로, 띄어쓰기도 조례대로
       const h = findAll(cur, e.find)[0];
       const actual = cur.slice(h.index, h.index + h.len);
+      // find를 개정문 꼴(인용 안 “원장” → ‘원장’)로 옮겨 적었으면 replace도 그 꼴이다 — 조문에 들어갈 글이므로 겹따옴표로 되돌린다
+      if (/[‘’]/.test(e.find) && !/[‘’]/.test(actual) && /[“”]/.test(actual) && e.replace) e = { ...e, replace: e.replace.replace(/‘/g, '“').replace(/’/g, '”') };
       // 바꾼 말 뒤에 붙은 조사가 받침과 맞는지: “경비를” → “비용를”이 되지 않게
       const bad = josaMismatch(cur, findAll(cur, e.find), e.replace ?? '');
       if (bad) { fail(`${key}: “${e.replace}” 뒤에 붙는 조사 “${bad.josa}”이(가) 맞지 않습니다(“${e.replace}${bad.josa}”) — find와 replace에 조사까지 넣으세요(예: “${actual}${bad.josa}” → “${e.replace}${bad.want}”)`); continue; }

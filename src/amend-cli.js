@@ -433,7 +433,7 @@ export async function composeAmendPackage(st, draft, { author = loadAuthor(), no
   const abbrText = daejeon || admin ? [...(st.articles ?? []).flatMap((a) => (a.units ?? []).map((u) => u.text)), ...(cited.texts ?? [])].join('\n') : '';
   // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
   //   (본청 서식이 아니면 관계법령 발췌를 쓰지 않으므로 조회하지 않는다 — 빈 목록. 훈령·예규는 개정안 끝에 싣는다)
-  const related = await relatedOrNames(daejeon || admin ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw });
+  const related = await relatedOrNames(daejeon || admin ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw, changed: cited.changed ?? null });
   return { st, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexNotes, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
 }
 
@@ -493,12 +493,13 @@ export async function coverLawsFor(st, applied, edits = [], { annexLabels = [], 
   // 별표 이름은 이스케이프한 뒤 빈칸만 \s*로 — 같은 번호가 둘이면 “별표 1(2)”가 되는데 그대로 넣으면 “별표 12”에 걸린다
   const annexRe = annexLabels.length ? new RegExp(`(?:${annexLabels.map((l) => escRe(l).replace(/\s+/g, '\\s*')).join('|')})(?![\\d의])`) : null;
   const basis = (a) => (a.jo === 1 && !a.joSub) || /목적|근거|위임/.test(a.title ?? '') || (annexRe && annexRe.test(textOf(a).join(' ')));
-  const texts = [];
+  const texts = [], changedTexts = [];
   for (const a of st.articles ?? []) {
-    if (changed.has(key(a))) { texts.push(...changed.get(key(a))); changed.delete(key(a)); } else if (basis(a)) texts.push(...textOf(a));
+    if (changed.has(key(a))) { texts.push(...changed.get(key(a))); changedTexts.push(...changed.get(key(a))); changed.delete(key(a)); } else if (basis(a)) texts.push(...textOf(a));
   }
-  for (const t of changed.values()) texts.push(...t); // 새로 넣은 조
-  if (collect) collect.texts = [...texts];
+  for (const t of changed.values()) { texts.push(...t); changedTexts.push(...t); } // 새로 넣은 조
+  // changed: 이번에 실제로 고치거나 새로 넣은 글 — 관계법령 발췌에서 “이번 개정과 관계없어 보임”을 가린다(src/notice/related.js)
+  if (collect) { collect.texts = [...texts]; collect.changed = changedTexts; }
   // 바꾸는 옛 이름: find에 있고 replace에는 없는 이름 — 건강검진 정비안(trusted)에서만 뺀다.
   // 그 밖의 개정(AI 등)은 고친 뒤 글에 그 이름이 남아 있으면(제1조 등이 여전히 인용) 관계법령이므로 빼지 않는다 (18차 N5)
   const names = (s) => [...String(s ?? '').matchAll(/「([^「」]{2,80})」/g)].map((m) => m[1]);

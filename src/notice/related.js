@@ -84,10 +84,11 @@ export const relatedOrNames = (names, texts, o) => Promise.resolve().then(() => 
 /**
  * @param names 관계법령 이름(의안 쪽 “가. 관계법령”과 같은 목록)
  * @param texts 인용을 찾을 글(고친 조문·목적·근거 조문)
- * @param o { abbrText: 약칭(이하 “법”이라 한다)을 찾을 글 — 보통 조례 전체, lookup: 법령 조회 함수(시험용), given: 이미 받은 조문 [{ law, label, title, text }] }
+ * @param o { abbrText: 약칭(이하 “법”이라 한다)을 찾을 글 — 보통 조례 전체, lookup: 법령 조회 함수(시험용), given: 이미 받은 조문 [{ law, label, title, text }],
+ *   changed: 이번에 고치거나 새로 넣은 글(일부개정) — 인용 조문이 없고 이 글에도 법령이 나오지 않으면 “이번 개정과 관계없어 보임”으로 낮춘다(빼지는 않는다) }
  * @returns [{ name, articles: [{ label, lines: [..] }], note: 확인 표시 줄(없으면 null) }]
  */
-export async function relatedLaws(names, texts = [], { abbrText = null, lookup = null, given = [] } = {}) {
+export async function relatedLaws(names, texts = [], { abbrText = null, lookup = null, given = [], changed = null } = {}) {
   const body = texts.filter(Boolean).join('\n');
   const abbrs = lawAbbrs(abbrText ?? body);
   const find = lookup ?? ((n) => getLaw(n));
@@ -96,7 +97,11 @@ export async function relatedLaws(names, texts = [], { abbrText = null, lookup =
     const mine = given.filter((g) => key(g.law) === key(name));
     const { labels: tailLabels, hangs: hangsOf } = citedParts(body, name, abbrs);
     const labels = [...new Set([...citedArticles(body, name, abbrs), ...tailLabels, ...mine.map((g) => g.label)])].sort((a, b) => labelNum(a) - labelNum(b));
-    if (!labels.length) { out.push({ name, articles: [], note: '인용한 조문을 찾지 못했습니다 — 관계 조문을 붙이세요(확인 필요)' }); continue; }
+    if (!labels.length) {
+      // 목적·근거 조문에 이름만 나오고 이번에 고친 글은 이 법령을 인용하지 않음 — 놓치지 않게 남기되 낮춰 보인다(2026. 12. 11.)
+      if (changed && !mentions(changed.filter(Boolean).join('\n'), name, abbrs)) { out.push({ name, articles: [], unrelated: true, note: '이번에 고친 조문은 이 법령을 인용하지 않습니다 — 이번 개정과 관계없어 보입니다. 관계법령에서 빼도 되는지 확인하세요' }); continue; }
+      out.push({ name, articles: [], note: '인용한 조문을 찾지 못했습니다 — 관계 조문을 붙이세요(확인 필요)' }); continue;
+    }
     let law = null;
     if (labels.some((l) => !mine.some((g) => g.label === l))) { try { law = await find(name); } catch { law = null; } }
     const articles = [], missing = [];
@@ -111,6 +116,14 @@ export async function relatedLaws(names, texts = [], { abbrText = null, lookup =
     out.push({ name, articles, note: notes.join(' / ') || null });
   }
   return out;
+}
+
+/** 글에 이 법령이 나오는지 — 「이름」(빈칸 무시) 또는 그 법령의 약칭(이하 “법”이라 한다) */
+function mentions(text, name, abbrs) {
+  if ([...String(text).matchAll(/「([^「」]+)」/g)].some((m) => key(m[1]) === key(name))) return true;
+  // 약칭 뒤에는 조사만 올 수 있다 — “법에 따라”는 맞고 “법령”·“법인”은 아니다
+  const JOSA = '(?:은|는|이|가|을|를|의|에|에서|와|과|도|로|으로|만|상)?(?![가-힣])';
+  return [...abbrs].some(([ab, full]) => key(full) === key(name) && new RegExp(`(?<![가-힣])${ab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${JOSA}`).test(text));
 }
 
 /** 조문을 싣지 않고 법령 이름만 — 일괄개정안처럼 인용 조문을 특정하기 어려울 때 */
