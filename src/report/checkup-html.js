@@ -19,6 +19,7 @@ import { rightsCount } from '../checkup/rights.js';
 import { OPINION_SLOT, OPINION_CSS, DONE_SECTION, opinionJs } from './opinion-overlay.js';
 import { checkupItems, bucketCounts, bucketGroups, sourceCount, groupIssues, aliasText, TAGS, FIX_PLAIN } from './checkup-items.js';
 import { bucketsHtml, summaryHtml, ITEMS_CSS, itemsJs } from './checkup-items-view.js';
+import { ITEMS_PANEL_CSS, itemsPanelJs } from './checkup-items-panel.js';
 
 export { FIX_PLAIN };
 const ext = (url, text) => `<a href="${h(url)}" target="_blank" rel="noopener">${text}</a>`;
@@ -354,7 +355,7 @@ ${r.gaps.length ? `<h3>법령이 조례로 정하라고 한 일</h3><p>법령이
 ${d ? `<h3>훈령·예규</h3><p>법제처 자치법규 자료에는 지자체 훈령·예규가 들어 있지 않아, 자치법규정보시스템(ELIS)에서 ${d.error ? '읽으려 했으나 읽지 못했습니다' : d.count ? `${Object.entries(d.kinds ?? {}).map(([k, n]) => `${h(k)} ${n}건`).join('·')}을 읽어` : '찾아봤으나 우리 기관의 현행 훈령·예규가 없어'}${d.error ? '.' : ' 조례와 같은 기준으로 인용을 맞대 봤습니다.'} 훈령·예규는 입법예고 대상이 아니라 소관 부서가 직접 고치므로 정비안에는 넣지 않았습니다.</p><p>${d.error ? dirAdvice(d.error) : '항목마다 원문(ELIS)을 열어 확인하고, 그 훈령·예규를 다음에 고칠 때 함께 바로잡으세요. “고시”나 “지침”을 찾지 못한 것은 국가정보원 보안 지침처럼 법제처에 공개되지 않은 지침일 수 있습니다.'}</p>${d.hidden?.length ? `<p class="sub">ELIS가 본문을 보여 주지 않는 것 ${d.hidden.length}건(비공개 문서로 보여 인용을 보지 못함): ${d.hidden.map(h).join(' / ')}</p>` : ''}${d.errors?.length ? `<p class="sub">본문을 읽지 못한 것 ${d.errors.length}건: ${d.errors.map(h).join(' / ')}</p>` : ''}${d.lookupErrors?.length ? `<details class="fold"><summary>훈령·예규가 인용한 법령 가운데 조회하지 못한 것 ${d.lookupErrors.length}종 — 그만큼 덜 봤습니다</summary><ul class="sub">${d.lookupErrors.map((e) => `<li>${h(e)}</li>`).join('')}</ul></details>` : ''}` : ''}
 </details>`;
 
-  const body = `<style>${ITEMS_CSS}${REPORT_CSS}${OPINION_CSS}</style><script>document.documentElement.classList.add('ck')</script>${OPINION_SLOT}<p class="eyebrow">${h(r.home.org)} · ${dateNote}</p>
+  const body = `<style>${ITEMS_CSS}${REPORT_CSS}${OPINION_CSS}${ITEMS_PANEL_CSS}</style><script>document.documentElement.classList.add('ck')</script>${OPINION_SLOT}<p class="eyebrow">${h(r.home.org)} · ${dateNote}</p>
 <h1>조례 건강검진</h1>
 ${callout(notes, '자료 안내')}
 ${summaryHtml(counts, buckets)}
@@ -381,6 +382,7 @@ ${guide}
 ${r.errors.length ? `<details class="fold"><summary>조회하지 못한 것 ${r.errors.length}건</summary><ul class="sub">${r.errors.map((e) => `<li>${h(e)}</li>`).join('')}</ul></details>` : ''}
 <footer title="이름·조 번호로 맞댄 결과입니다.">고치기 전에 법령 연혁에서 옮겨 간 조문을 확인하세요. 판단하지 않은 것: 우리 훈령·예규 인용, 다른 지자체 자치법규 인용</footer>`;
   // 의견·해제 겹치기가 맨 먼저 — 숫자 세기가 항목을 읽기 전에 해제된 항목을 ‘검토 끝낸 것’으로 옮긴다 (src/report/opinion-overlay.js)
-  const script = `${opinionJs()}${itemsJs(tags)}(${reportScript.toString()})();`;
+  // 표와 오른쪽 패널(checkup-items-panel.js)은 거르기 스크립트보다 앞에 둔다 — 줄 표시는 거르기가 바꾸는 hidden 을 그대로 따른다
+  const script = `${opinionJs()}${itemsJs(tags)}${itemsPanelJs()}(${reportScript.toString()})();`;
   return page('조례 건강검진', body, script);
 }

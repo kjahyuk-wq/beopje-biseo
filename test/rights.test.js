@@ -627,3 +627,109 @@ test('근거 후보에서 뺌 ⑦ 정의 조항에서 이름만 빌린 법률, �
   assert.equal(reportCounts(html)[1], 0);
   assert.equal(reportItems(html).find((i) => i.where.startsWith('제6조')).b, 4);
 });
+
+// 2026. 12. 12. 조례가 설치ㆍ운영하는 공공시설 자체가 주어인 문장은 시가 하는 일 — 주민 의무로 잡지 않는다(전국 저장본 57건: 통합관제센터ㆍ공공승마장ㆍ복지관)
+test('공공시설이 주어인 문장: 그 시설을 둔 조례이면 의무로 잡지 않고, 남의 시설ㆍ다른 조례면 그대로', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const types = (s, ordName) => limitsIn(s, { ordName }).map((x) => x.type);
+  assert.deepEqual(types('통합관제센터의 장소와 시설은 향후 확장성을 고려하여 구축하여야 한다', '가나시 영상정보처리기기 설치 및 통합관제센터 운영 조례'), []);
+  assert.deepEqual(types('승마장 시설은 특별한 사유가 없으면 주민에게 개방하여야 한다', '가나군 공공승마장 관리ㆍ운영 조례'), []);
+  assert.deepEqual(types('공동주택의 시설은 관리주체가 점검하여야 한다', '가나시 공동주택관리 조례'), ['duty']);
+  assert.deepEqual(types('통합관제센터의 장소와 시설은 향후 확장성을 고려하여 구축하여야 한다', '가나시 개인정보 보호 조례'), ['duty']);
+});
+
+// 2026. 12. 12. 권리 선언 “차별받지 않아야 한다”는 의무가 아니다(고령친화도시 조례 기본이념 64건). 남에게 차별하지 말라는 금지는 그대로
+test('“노인은 … 차별받지 않아야 한다”는 의무로 잡지 않는다', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const types = (s) => limitsIn(s, { ordName: '가나시 고령친화도시 조성에 관한 조례' }).map((x) => x.type);
+  assert.deepEqual(types('노인은 사회경제적ㆍ신체적 조건 때문에 차별받지 않아야 한다'), []);
+  assert.deepEqual(types('노인은 존경받고 안정된 생활을 보장받아야 하며, 성별 조건 때문에 차별을 받지 않아야 한다'), []);
+  assert.deepEqual(types('사업주는 노인을 이유로 고용에서 차별하여서는 아니 된다'), ['ban']);
+});
+
+// 2026. 12. 12. 주어 규칙 3차: 위촉ㆍ내부 사람과 지방자치단체 시설이 주어인 문장
+test('선정 대리인ㆍ요금 수납 관리인ㆍ민간운영자ㆍ전세자ㆍ이ㆍ통장 인계ㆍ시설 개방은 주민 의무로 잡지 않는다', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const resident = (s, ordName = '가나시 조례') => limitsIn(s, { ordName }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(resident('선정 대리인은 임기가 종료하더라도 임기 중 맡은 사건의 대리 업무를 계속 수행하여야 한다', '가나시 시세 기본 조례'), []);
+  assert.deepEqual(resident('제1항의 요금을 수납한 관리인은 전표를 읍ㆍ면장으로부터 발부받아 이용자에게 교부하고 다음날까지 세입조치하여야 한다'), []);
+  assert.deepEqual(resident('이장이 그 직을 상실하였을 때에는 전임자는 7일 이내에 후임자에게 사무를 인계하여야 한다'), []);
+  assert.deepEqual(resident('체육시설은 특별한 사유가 없는 한 지역 주민이 이용할 수 있도록 개방하여야 한다', '가나시 체육시설 관리 및 운영 조례'), []);
+  // 사유 시설ㆍ학교를 열게 하는 문장은 그대로
+  assert.notDeepEqual(resident('공동주택의 주민공동시설은 입주자 외의 주민에게 개방하여야 한다', '가나시 공동주택 관리 조례'), []);
+  // 남이 선정한 대리인은 여전히 따로 본다(납세자의 대리인을 일반 규칙으로 거르지 않음)
+  assert.notDeepEqual(resident('납세자는 대리인을 선임한 경우 위임장을 제출하여야 한다'), []);
+});
+
+// 2026. 12. 12. 인용 법령 없는 미해결 항목 정리(4차): 행정 쪽 사람ㆍ행정청 자기 사업ㆍ선언 문장
+test('행정청 자기 사업 제한ㆍ위원 제척ㆍ시민 책임 선언ㆍ점검요원은 주민 의무로 잡지 않고, 포상금 신고자ㆍ관제센터 출입은 그대로', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const res = (s, ordName = '가나시 조례') => limitsIn(s, { ordName }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(res('다만, 시장은 재정여건을 고려하여 해당 연도의 지급대상을 제한할 수 있다', '가나시 청년기본소득 지급 조례'), []);
+  assert.deepEqual(res('군수는 조명시설의 무분별한 설치를 억제하기 위하여 다음 각 호의 장소에는 설치를 제한할 수 있다', '가나군 가로등 및 보안등 설치ㆍ관리 조례'), []);
+  assert.deepEqual(res('시민은 지역사회 구성원으로서 책임과 역할을 다하여야 한다'), []);
+  assert.deepEqual(res('점검요원은 점검을 마친 날부터 7일 이내에 점검결과보고서를 시장에게 제출하여야 한다'), []);
+  assert.deepEqual(res('구청장은 지도ㆍ감독 결과 시정이 필요한 경우 적절한 조치를 명할 수 있다', '가나구 스포츠클럽 육성 및 지원에 관한 조례'), []);
+  // 포상금을 받으려는 신고자의 요건은 기존 판정(관계)대로, 관제센터 출입 승인은 공공시설 절차로 남긴다
+  assert.notDeepEqual(limitsIn('신고자는 본인의 인적사항과 신고취지를 기재하여야 한다', { ordName: '가나시 부조리 행위 신고 포상금 지급 조례' }), []);
+  assert.notDeepEqual(res('업무담당자 외에 통합관제센터를 방문ㆍ출입하고자 하는 자는 군수의 사전 승인을 받아야 한다'), []);
+  // 시설 소유자에게 하는 시정 명령은 지원 조례라도 남긴다
+  assert.notDeepEqual(res('구청장은 점검 결과 체육시설 소유자에게 시정을 명할 수 있다', '가나구 체육시설 안전 지원 조례'), []);
+});
+
+test('선량한 이용자로서의 의무ㆍ폭염 행동요령은 선언, 물가대책위 안건 제출 기관의 제안설명은 참고', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const res = (s, ordName = '가나시 조례') => limitsIn(s, { ordName }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(res('주민은 자치센터의 시설 등을 이용할 수 있으며, 선량한 이용자로서의 의무를 다하여야 한다'), []);
+  assert.deepEqual(res('시민은 폭염특보가 발령한 경우 시에서 제공하는 폭염행동요령에 따라 행동하여야 한다'), []);
+  assert.deepEqual(res('심의안건을 제출한 기관ㆍ단체는 그 대표 또는 대리인이 위원회에 출석하여 제출안건에 대한 제안설명을 하여야 한다', '가나구 물가대책위원회 설치 및 운영에 관한 조례'), []);
+  // 구체적 행위를 정한 이용자 의무는 그대로
+  assert.notDeepEqual(res('토지의 소유자는 도로를 훼손한 경우 원상복구하여야 한다'), []);
+});
+
+test('종량제봉투 판매인 준수사항은 참고(대행 관계), 전용수거용기 판매인은 그대로', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const res = (s, ordName) => limitsIn(s, { ordName }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(res('판매인은 종량제봉투의 판매가격을 판매소에 게시하여야 한다', '가나구 폐기물 관리 조례'), []);
+  assert.notDeepEqual(res('전용수거용기의 판매인은 구청장에게 신고하여야 한다', '가나구 폐기물 관리 조례'), []);
+});
+
+test('지정 해제 뒤 지정서 반납ㆍ축제 추진주체ㆍ농업인대학 입학 등록ㆍ시험 의뢰인ㆍ융자 조기상환은 주민 의무로 잡지 않는다', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const res = (s, ordName) => limitsIn(s, { ordName }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(res('지정이 해제된 때에는 소유자는 지정서를 시장에게 지체 없이 반납하여야 한다', '가나시 향토문화유산 보호 조례'), []);
+  assert.deepEqual(res('축제 추진주체는 축제 종료 후 30일 이내에 결과보고서를 제출하여야 한다', '가나시 축제 육성 및 지원 조례'), []);
+  assert.deepEqual(res('분석을 의뢰하려는 자는 의뢰서와 시료를 제출하여야 한다', '가나군 농업기술센터 토양 분석 조례'), []);
+  // 향토유산 소유자의 보존 의무는 그대로(법률 근거 확인 필요)
+  assert.notDeepEqual(res('향토문화유산의 소유자는 원형을 보존하여야 한다', '가나시 향토문화유산 보호 조례'), []);
+});
+
+test('지원금ㆍ보조금 신청서ㆍ청구서 제출은 받는 쪽의 절차라 의무로 잡지 않는다', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const res = (s) => limitsIn(s, { ordName: '가나군 행복택시 운행 지원 조례' }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(res('운행자는 탑승비용 지원신청서를 작성하여 매월 군수에게 제출하여야 한다'), []);
+  assert.notDeepEqual(res('운행자는 운행일지를 작성하여 매월 군수에게 제출하여야 한다'), []);
+});
+
+test('2026. 12. 13. 묶음 규칙: 부과권자ㆍ담배소매인 조사 기관ㆍ금연지도원ㆍ공영주차장 관리자ㆍ시설 주어 행정 의무ㆍ되려는 사람 신청서ㆍ분쟁조정 신청ㆍ집합건물 감독 중지ㆍ감사반원', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const res = (s, ordName) => limitsIn(s, { ordName }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(res('부과권자는 과태료를 부과하려는 경우에는 당사자에게 미리 통지하여야 한다', '가나시 수도 급수 조례'), []);
+  assert.deepEqual(res('금연지도원은 직무를 수행할 때 증표를 지니고 관계인에게 보여주어야 한다', '가나시 금연환경 조성 조례'), []);
+  assert.deepEqual(res('공영주차장 관리자는 주차장을 항상 청결하게 유지하여야 한다', '가나시 주차장 설치 및 관리 조례'), []);
+  assert.deepEqual(res('가축분뇨 공공처리시설은 시장이 직접 관리ㆍ운영하여야 한다', '가나시 가축분뇨 관리 조례'), []);
+  assert.deepEqual(res('가맹점이 되려는 자는 가맹점 등록신청서를 작성하여 시장에게 제출해야 한다', '가나시 가나사랑상품권 조례'), []);
+  assert.deepEqual(res('분쟁의 조정을 원하는 자는 조정신청서를 위원회에 제출하여야 한다', '가나시 공동주택 관리 조례'), []);
+  assert.deepEqual(res('감사반원은 감사 결과를 반장에게 보고하여야 한다', '가나시 공동주택 관리 조례'), []);
+  // 동의 요건을 더한 분쟁조정 신청, 시설 소유자의 의무는 그대로
+  assert.notDeepEqual(res('분쟁의 조정을 원하는 자는 입주자 2분의 1 이상의 동의를 받아 조정신청서를 제출하여야 한다', '가나시 공동주택 관리 조례'), []);
+  assert.notDeepEqual(res('사업자는 운행일지를 작성하여 매월 시장에게 제출하여야 한다', '가나시 대중교통 조례'), []);
+});
+
+test('흡연자의 간접흡연 피해 방지 당부는 의무로 잡지 않고, 금연구역 흡연 금지는 남긴다', async () => {
+  const { limitsIn } = await import('../src/checkup/rights.js');
+  const res = (s) => limitsIn(s, { ordName: '가나시 금연환경 조성 및 간접흡연 피해방지 조례' }).filter((x) => !x.staff).map((x) => x.type);
+  assert.deepEqual(res('흡연자는 다른 사람에게 간접흡연의 피해를 입히지 않도록 하여야 한다'), []);
+  assert.deepEqual(res('흡연자는 다른 사람에게 간접흡연의 피해가 없도록 하여야 한다'), []);
+  assert.notDeepEqual(res('흡연자는 금연구역에서 흡연하여서는 아니 된다'), []);
+});

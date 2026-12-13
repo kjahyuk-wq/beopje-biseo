@@ -872,6 +872,9 @@ export function delegations(law, home) {
   const wide = wideHeads(law);
   for (const a of law.articles) {
     const sentences = a.text.split(/(?<=다\.)\s*|\n/).map((x) => x.trim()).filter(Boolean);
+    // 한 조에서 같은 일을 다시 맡기면 첫 항에 묶고, 서로 다른 일만 항으로 나눈다.
+    const targets = new Set();
+    const byHang = new Map();
     for (const s of delegationSentences(a.text)) {
       if (!MUST.test(s)) continue;
       // 조례가 필요한 문장만 (앞 호 글자가 붙어 오는 것을 뗀다)
@@ -1029,8 +1032,26 @@ export function delegations(law, home) {
       const substitutable = /다른\s*위원회[^.]{0,80}?(?:기능|역할|업무)[^.]{0,40}?(?:수행|대신|대행)/.test(a.text);
       // 대상이 있을 때만 필요한 위임 — 등급은 두고 어떤 대상을 맡을 때 필요한지 안내한다 (도로법 제52조③ “그 밖의 도로에 관하여는 해당 도로관리청이 속해 있는 …”)
       const only = optional ? null : onlyForTargets(a.text, sentence);
-      out.push({ jo: a.jo, joSub: a.joSub, label: a.label, title: a.title, sentence: sentence.slice(0, 300), optional, residual, ...(selfMay ? { selfMay } : {}), ...(optional && mayInst ? { mayInst } : {}), ...(only ? { onlyFor: only } : {}), terms, lawRefs, ...(substitutable ? { substitutable } : {}), ...(ask ? { ask } : {}) });
-      break;
+      // 앞 항을 가리키는 말과 조사만 걷어 낸다. “기준 및 절차”는 한 문장 그대로 한 건이다.
+      const mark = hang.match(/[①-⑳]/)?.[0];
+      const number = mark ? mark.codePointAt(0) - 0x245f : 0;
+      const target = compact(clauseOf(sentence)).split('조례로')[0]
+        .replace(/^[①-⑳]/, '').replace(/^제\d+항에따른/, '').replace(/(?:해당)?(?:지방자치단체의|시ㆍ도의|시ㆍ군ㆍ구의)$/, '').replace(/[은는]$/, '');
+      if (byHang.has(number) || targets.has(target)) continue;
+      targets.add(target);
+      const item = { jo: a.jo, joSub: a.joSub, label: a.label, title: a.title, sentence: sentence.slice(0, 300), optional, residual, ...(selfMay ? { selfMay } : {}), ...(optional && mayInst ? { mayInst } : {}), ...(only ? { onlyFor: only } : {}), terms, lawRefs, ...(substitutable ? { substitutable } : {}), ...(ask ? { ask } : {}) };
+      byHang.set(number, item);
+    }
+    // 조 안에서 구분할 항 번호가 있어야 기존 보고서와 의견 이력의 열쇠도 서로 달라진다.
+    // 첫 항은 조 라벨을 그대로 둔다 — 의견 이력(gapItemId)과 전국 공통 공백 표가 ‘법령|조’로 이어져 있어서다(2026. 12. 12. 리더 검토)
+    let first = true;
+    for (const [number, item] of byHang) {
+      if (number && byHang.size > 1) {
+        item.hang = number;
+        if (!first) item.label += `제${number}항`;
+      }
+      first = false;
+      out.push(item);
     }
   }
   return out;
@@ -2176,17 +2197,31 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
     const citedLocs = citing.flatMap((x) => x.c.locs);
     for (const d of delegations(r.law, home)) {
       const ck = `${r.law.name}|${d.label}`;
-      const plan = d.residual ? null : searchPlan(d.terms ?? topicTerms(d.title, d.sentence), d.sentence, { articleText: r.law.articles?.find((a) => a.label === d.label)?.text, df });
+      const plan = d.residual ? null : searchPlan(d.terms ?? topicTerms(d.title, d.sentence), d.sentence, { articleText: r.law.articles?.find((a) => a.jo === d.jo && (a.joSub || 0) === (d.joSub || 0))?.text, df });
       const jk = `${d.jo}-${d.joSub || 0}`;
       // 꾸밈말로 적은 대상(“사실상 노무에 종사하는 공무원의 범위”)은 낱말로 찾을 수 없어 인용만 본다 — 위임한 항을 집어 인용한 것만
       // (“제58조제1항 단서에 따라 노동운동이 허용되는 공무원”, “「지방공무원법」 제58조에 따른 공무원을 말한다”는 그 범위를 정한 것이 아니다)
-      if (citedJo.has(jk) && (!plan?.hangOnly || citesHang(citedLocs, d, plan.hangOnly))) { covered.add(ck); continue; }
+      // 위임한 항을 집어 인용한 것은 다른 항의 공백까지 가리지 않는다.
+      const requiredHang = plan?.hangOnly || d.hang;
+      if (requiredHang && citesHang(citedLocs, d, requiredHang)) { covered.add(ck); continue; }
+      const sameArticle = (l) => l.jo === d.jo && (l.joSub || 0) === (d.joSub || 0);
+      if (!requiredHang && citedJo.has(jk) && (d.optional || citedLocs.some((l) => sameArticle(l) && l.hang && !l.inRange))) {
+        covered.add(ck);
+        continue;
+      }
       if (gaps.some((g) => g.law === r.law.name && g.label === d.label)) continue;
       // 주제어가 우리 자치법규(제명·조문 어디든)에 이미 나오면 조 번호만 안 적었을 가능성이 커서 공백으로 보지 않는다
       // (자치법규 목록을 시험으로 일부만 읽었으면 판단하지 않는다)
       if (limit) continue;
       let terms = d.terms ?? topicTerms(d.title, d.sentence), plainOnly = false, otherAsk = null, otherName = null;
-      if (terms.length) {
+      // 조 번호만 적었다면 인용한 조례 안에 대상도 있어야 한다. 다른 조례의 같은 말로 넘기지 않는다.
+      const articleCites = !plan?.hangOnly && !d.optional && citedJo.has(jk)
+        ? citing.filter(({ c }) => c.locs.some((l) => sameArticle(l) && !l.hang) || spacedSubJos(c.context, c.locs).includes(jk))
+        : [];
+      const ref = articleCites[0];
+      // 같은 제도의 기준과 절차는 제도 이름만으로 구분할 수 없다. 서로 다른 항에만 대상 낱말을 더 본다.
+      const detail = d.hang && compact(d.sentence).match(/(기준|절차|방법|범위|요건|대상|비율|한도|기간|이율|상환|기한|정원)[은는].*조례로/)?.[1];
+      if (ref || detail || terms.length) {
         // 법령이 그 기관을 다른 기관과 통합해 새 기관을 둘 수 있게 했으면 새 기관이 있어도 정한 것
         // (건강가정기본법 제35조의2 “센터와 … 다문화가족지원센터를 통합하여 가족센터를 설치ㆍ운영할 수 있다” → 가족센터 조례가 있으면 건강가정지원센터도)
         // 법령 이름이 바뀌었으면 옛 이름의 낱말로도 — 「성별영향분석평가법」→「성별영향평가법」: 관악구는 “성별영향분석평가위원회”로 둔다
@@ -2199,9 +2234,30 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         const keys = [...new Map([...look, ...successors(r.law.name, look)].flatMap((w) => termVariants(w).flatMap((v) => [v, ...renamed(v)])
           .map((v) => [nameKey(v), /평생학습관$/.test(w) && /평생학습센터$/.test(v)]))).entries()];
         const hit = (t) => keys.some(([k, hall]) => coveredBy(t, k, hall));
+        const matches = (t) => (!detail || t.includes(detail)) && (!plan?.with || t.includes(plan.with))
+          && (hit(t) || (!keys.length && detail && !plan?.bare));
+        if (ref) {
+          // 조 제목과 위임한 항의 대상이 다를 수 있다(119구조대와 119시민수상구조대).
+          const subject = d.sentence.match(/([가-힣0-9]{4,})의\s*(?:운영|설치|구성|관리)/)?.[1];
+          const found = articleCites.some(({ ord }) => {
+            const title = nameKey(ord.name);
+            if (plan?.bare) return title.includes(plan.bare) && title.includes(plan.act);
+            // 찾을 낱말이 없는 위임은 문장의 대상(“공무원의 복무에 필요한 사항” → 복무)이 인용한 조례 제명에 들었는지로 본다
+            // (지방공무원법 제59조 “위임규정” ← 「대전광역시의회 지방공무원 복무 조례」 오탐, 2026. 12. 12. 리더 검토)
+            const about = !keys.length && !detail ? d.sentence.match(/([가-힣]{2,})에\s*(?:필요한|관한|관하여)/)?.[1] : null;
+            if (about && title.includes(about)) return true;
+            const articles = artsOf.get(ord.mst) ?? [];
+            if (subject && !detail && title.includes(subject)) return true;
+            // “비용”처럼 앞 항을 받는 말은 제목의 구체적인 대상이 조례 제명에도 쓰였는지 본다.
+            if (plan?.with && !detail && look.some((w) => w.length >= 4 && title.includes(w))) return true;
+            return matches(title) || articles.some(matches);
+          });
+          if (found) { covered.add(ck); continue; }
+          d.ask = `「${ref.ord.name}」 ${ref.c.article.label}에서 인용했습니다. 이 조례에 위임한 내용까지 정했는지 확인하세요.`;
+        }
         // “제1항에 따른 수수료”처럼 흔한 말을 받는 위임은 제목 낱말(건축허가)과 그 말이 한 조 안에 함께 있어야 — 공무원 행동강령의 “건축허가”는 아니다
-        if (plan?.with ? allArts().some((t) => t.includes(plan.with) && hit(t)) : texts.some(hit)) { covered.add(ck); continue; }
-        if (plan?.bare && [...ownNames.keys()].some((n) => n.includes(plan.bare) && n.includes(plan.act))) { covered.add(ck); continue; }
+        if (!ref && (plan?.with || detail ? allArts().some(matches) : texts.some(hit))) { covered.add(ck); continue; }
+        if (!ref && plan?.bare && [...ownNames.keys()].some((n) => n.includes(plan.bare) && n.includes(plan.act))) { covered.add(ck); continue; }
         // 위임 문장이 조례로 넘긴 대상으로도 — “지방의회나 그 위원회에 출석하여 답변할 수 있는 관계 공무원은 조례로 정한다”(지방자치법 제51조③)
         // → 우리 조례에 “관계공무원”과 “출석”·“답변”이 함께 있으면 정한 것 (서울 중구의회 기본 조례 제49조③). 조 제목(“행정사무처리상황의 보고와 질의응답”)만으로는 못 찾는다
         const subj = d.sentence.match(/([가-힣\s]{4,80}?)(?:은|는)\s*(?:해당\s*)?(?:지방자치단체의\s*)?조례로\s*정/)?.[1]?.trim() ?? '';
@@ -2259,7 +2315,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       // 기관·시설 이름이 아니라 기구 설치기준·사업범위·정원처럼 그 법령의 사무 자체를 정하라는 위임은,
       // 그 법령을 근거로 삼은 자치법규가 있으면 거기서 정한 것으로 본다 (「행정기구 및 정원 조례」가 실·국을 정함).
       // 고유한 기관 이름(소방체험관·○○센터)이 잡히면 꼬리와 상관없이 후보로 남긴다
-      if (implementing && (plainOnly || terms.every((w) => ABSTRACT.test(w)))) continue;
+      // 목적 조에 법 이름을 쓴 것만으로 각 항의 기준과 절차까지 정했다고 볼 수 없다.
+      if (!ref && !d.hang && implementing && (plainOnly || terms.every((w) => ABSTRACT.test(w)))) continue;
       // 학교·교육감 사무는 교육청 조례 몫
       if (/교육감|학교|유치원|교육비특별회계|교육지원청|하급교육행정기관/.test(d.sentence + d.title)) continue;
       // 시행령이 “둔다”고 해도, 근거로 든 본법 조항이 “필요한 경우 … 구성ㆍ운영할 수 있다”면 조건부 — 상위법이 우선
@@ -2275,7 +2332,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       // 자치구 몫의 공백이 아니다. 우리 구에 같은 이름의 자치법규가 없을 때만, 위원회·센터처럼 기관을 두는 위임은 구마다 두므로 보지 않는다.
       // 의무 위임만 — 조건부(“…하려는 경우”, “할 수 있다”)는 구가 그 일을 맡을 때의 이야기라 상위 시 조례로 가리지 않는다
       // 위임 문장이 “해당 ○○청이 속해 있는 지방자치단체의 조례”로 정하라 했고 그 일을 구청장도 맡으면, 구 몫은 상위 시 조례로 가리지 않는다
-      if (parentOrg && !d.optional && !baseMay && !terms.some((w) => INSTITUTION_END.test(w)) && !authorityOwnOrdinance(d.sentence, familyOf(r.law.name).texts) && await parentCites(r.law.name, d)) { covered.add(ck); continue; }
+      // 상위 시의 조 번호만으로 구의 개별 위임이 이행됐는지 알 수 없다.
+      if (!ref && !d.hang && parentOrg && !d.optional && !baseMay && !terms.some((w) => INSTITUTION_END.test(w)) && !authorityOwnOrdinance(d.sentence, familyOf(r.law.name).texts) && await parentCites(r.law.name, d)) { covered.add(ck); continue; }
       // 다른 이름으로 이미 두었을 수 있는 기구 — 공백 목록에서 빼지 않고 ‘확인할 것’으로만 낮춘다
       // (진짜 공백을 가리면 영영 못 찾는다 — 아무리 확실해 보여도 어느 조례를 보고 낮췄는지 적어 사람이 판단하게 한다)
       //   ① 이름의 핵심어(유산위원회·학습센터)가 든 기구를 그 법령을 목적 조에서 근거로 삼은 조례가 두고 있음 (basis: 'purpose')

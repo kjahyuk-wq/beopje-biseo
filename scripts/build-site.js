@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkupItems, bucketCounts, bucketGroups, TAGS } from '../src/report/checkup-items.js';
 import { ITEMS_CSS } from '../src/report/checkup-items-view.js';
+import { ITEMS_PANEL_CSS, itemsPanelJs } from '../src/report/checkup-items-panel.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'scripts', 'site');
@@ -239,8 +240,9 @@ export function buildSite({ results, outDir, accuracy = readAccuracy(), meta = n
   ].map(([k, v]) => `<li><b>${esc(k)}</b> ${esc(v)}</li>`).join('');
   const n = (v) => v.toLocaleString('ko-KR');
   const fill = {
-    CSS: ITEMS_CSS + fs.readFileSync(path.join(SRC, 'style.css'), 'utf8'),
-    JS: viewScript() + fs.readFileSync(path.join(SRC, 'app.js'), 'utf8'),
+    CSS: ITEMS_CSS + fs.readFileSync(path.join(SRC, 'style.css'), 'utf8') + ITEMS_PANEL_CSS,
+    // 표와 오른쪽 패널(보고서와 같은 것) — 먼저 차려 두고, 기관 화면을 그릴 때마다 app.js 가 window.ckPanel.refresh() 를 부른다
+    JS: viewScript() + itemsPanelJs() + fs.readFileSync(path.join(SRC, 'app.js'), 'utf8'),
     BOOT: json(boot),
     ROBOTS: index ? '' : '<meta name="robots" content="noindex">',
     OG_URL: url ? `<meta property="og:url" content="${esc(url)}"><link rel="canonical" href="${esc(url)}">` : '',

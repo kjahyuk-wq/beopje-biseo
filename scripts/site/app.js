@@ -60,6 +60,7 @@ ${CKV.summaryHtml(c, buckets)}
 <p class="first3">${c.total ? (c[1].n ? '먼저 빨간 칸부터 보세요.' : '고쳐야 할 것은 나오지 않았습니다.') : '손볼 곳은 나오지 않았습니다.'}<small>실제로 고칠지는 담당 부서가 원문을 보고 판단합니다.</small></p>
 ${any ? `<div class="tools3" role="search"><input type="search" id="oq" placeholder="조례 이름, 조 번호, 낱말로 찾기" aria-label="찾기 (자치법규 이름, 조, 법령 이름, 조례 문장)" autocomplete="off" spellcheck="false"><span class="count" id="shown" aria-live="polite"></span></div>` : ''}
 <div id="buckets">${CKV.bucketsHtml(buckets, { tags: B.tags, counts: c })}</div>`;
+    window.ckPanel?.refresh(); // 항목을 새로 그렸으니 표 머리 줄과 패널을 다시 맞춘다(src/report/checkup-items-panel.js)
     if (any) { let t; $('#oq').addEventListener('input', () => { clearTimeout(t); t = setTimeout(filter, 150); }); }
     $('#copy').addEventListener('click', async (e) => {
       const b = e.currentTarget, url = location.href;

@@ -235,8 +235,12 @@ test('칸 안 차례와 접힘: 불이익이 따르는 조항(1단)이 ‘자동
   }
   assert.ok(its.filter((x) => x.b === 3).every((x) => !x.open));
   assert.ok(html.includes(`<p class="o-also">이 조례는 ‘고쳐야 할 것’에도 ${mine(1)}건, ‘참고’에도 ${mine(3)}건 있습니다.</p>`));
-  // 오른쪽 상세 패널과 표 모양은 없다
-  assert.doesNotMatch(html, /class="glist|id="dp"|dp-handle|class="ghead"/);
+  // 표와 오른쪽 상세 패널(2026. 12. 11. 사용자 결정, checkup-items-panel.js)은 스크립트가 넓은 화면에서만 만든다 —
+  // HTML에는 항목 카드가 그대로 있어 인쇄·좁은 화면·스크립트 없음에서 빠지는 내용이 없다. 자가진단 표(glist)는 쓰지 않는다
+  assert.doesNotMatch(html, /class="glist|id="dp"|class="ghead"/);
+  assert.match(html, /html\.ckt \.ord \.it\{/);
+  assert.match(html, /function panelScript\(\)/);
+  assert.match(html, /@media print\{\.dp,\.dp-handle,\.it-head\{display:none!important\}\}/);
 });
 
 test('거르기·해제: 화면 스크립트가 찾기·부서·새로 생긴 것만으로 세 칸 숫자를 다시 세고, 해제된 항목은 ‘검토 끝낸 것’으로 옮긴 뒤 숫자에서 빠진다', () => {

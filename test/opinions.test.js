@@ -299,9 +299,21 @@ before(async () => {
   throw new Error(`서버가 켜지지 않았습니다\n${logs}`);
 });
 after(async () => { child?.kill(); await new Promise((r) => (child ? child.once('exit', r) : r())); });
-const get = async (p, headers = {}) => { const r = await fetch(base + p, { headers }); return { code: r.status, type: r.headers.get('content-type'), text: await r.text() }; };
+async function request(method, p, options = {}) {
+  try {
+    const r = await fetch(base + p, { ...options, method });
+    return { code: r.status, type: r.headers.get('content-type'), text: await r.text() };
+  } catch (error) {
+    const code = error.cause?.code ?? error.code ?? error.message;
+    throw new Error(`${method} ${p.split('?')[0]}: 연결 실패 (${code})`, { cause: error });
+  }
+}
+const get = (p, headers = {}) => request('GET', p, { headers });
 const json = async (p, headers) => { const r = await get(p, headers); return { code: r.code, ...JSON.parse(r.text) }; };
-const post = async (p, body, headers = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }); return { code: r.status, ...(await r.json()) }; };
+const post = async (p, body, headers = {}) => {
+  const r = await request('POST', p, { headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  return { code: r.code, ...JSON.parse(r.text) };
+};
 
 test('서버: 의견 보내기 → 총괄 해제 → 보고서·숫자에 반영 → 기록·내려받기, 권한 없는 결정과 고치기·지우기는 막힌다', async () => {
   const empty = await json('/api/opinions');
@@ -316,7 +328,8 @@ test('서버: 의견 보내기 → 총괄 해제 → 보고서·숫자에 반영
   assert.equal((await post('/api/opinions', op('n0000000000'))).code, 400);
   assert.equal((await post('/api/opinions', op(ID.guide, '가'.repeat(201)))).code, 400);
   assert.equal((await post('/api/opinions', JSON.stringify({ ...op(ID.guide), pad: 'x'.repeat(5000) }))).code, 400, '본문 4KB 제한');
-  assert.equal((await post('/api/opinions', op(ID.gap), { origin: 'https://evil.example' })).code, 403, '다른 사이트에서 온 요청은 받지 않는다');
+  // 다른 출처는 본문을 읽기 전에 거절한다. 출처 차단 시험에는 본문을 보내지 않는다.
+  assert.equal((await post('/api/opinions', undefined, { origin: 'https://evil.example' })).code, 403, '다른 사이트에서 온 요청은 받지 않는다');
   // 결정은 관리자 세션만
   assert.equal((await post('/api/opinions/decide', { item: ID.guide, action: 'approve', why: '확인함' })).code, 401);
   assert.equal((await post('/api/opinions/decide', { item: ID.guide, action: 'approve', why: '확인함' }, { 'x-admin-token': 'f'.repeat(48) })).code, 401);
@@ -354,8 +367,8 @@ test('서버: 의견 보내기 → 총괄 해제 → 보고서·숫자에 반영
   assert.deepEqual((await json(`/api/opinions/summary?job=${JOB}`)).minus, {});
   // 고치기·지우기 주소는 없다
   for (const m of ['DELETE', 'PUT', 'PATCH']) {
-    const r = await fetch(`${base}/api/opinions/log`, { method: m, headers: { 'content-type': 'application/json', ...T } });
-    assert.ok([404, 405].includes(r.status), `${m} ${r.status}`);
+    const r = await request(m, '/api/opinions/log', { headers: { 'content-type': 'application/json', ...T } });
+    assert.ok([404, 405].includes(r.code), `${m} ${r.code}`);
   }
   assert.equal((await post('/api/opinions/edit', { seq: 1 }, T)).code, 404);
   // 이력 파일은 out/ 아래(시험은 임시 폴더) 한 곳, 접속 주소는 없다

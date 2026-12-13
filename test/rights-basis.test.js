@@ -150,3 +150,59 @@ test('부담금 줄(charge): 법이 정한 부담금 부과·납부는 금전 �
   const hide = { title: '원인자 등의 의무', sentences: ['수도시설을 손괴한 자는 시장에게 신고하여야 하며, 이를 은폐하여서는 아니 된다'] };
   assert.equal(manualBasis(hide, { ordName: '가나시 상수도 원인자부담금 징수 조례', allText: '「수도법」', money: false }), null, '손괴 신고·은폐 금지는 법에 없다');
 });
+
+test('자연재해대책법 제15조ㆍ제27조: 위험개선지구 안 행위 제한과 건축물관리자 제설ㆍ제빙은 법률이 조례에 맡긴 것(2026. 12. 12.)', () => {
+  const law = '「자연재해대책법」 제15조';
+  const zone = { title: '자연재해위험개선지구 관리의 일반원칙', sentences: ['자연재해위험개선지구 안에서는 자연재해의 피해 증가 및 확산을 유발하는 건축 행위 및 토지의 형질변경 등을 할 수 없다'] };
+  assert.equal(manualBasis(zone, { ordName: '가나시 자연재해위험개선지구 안에서의 행위제한에 관한 조례', allText: law })?.id, 'natdis-15-3');
+  assert.equal(manualBasis(zone, { ordName: '가나군 자연재해 위험지구에서의 행위제한에 관한 조례', allText: law })?.id, 'natdis-15-3', '조례 이름의 띄어쓰기');
+  const flood = { title: '침수위험지구에서의 행위제한', sentences: ['침수위험지구에서는 건축행위 및 토지의 형질변경을 할 수 없다'] };
+  assert.equal(manualBasis(flood, { ordName: '가나시 자연재해위험지구 안에서의 행위제한에 관한 조례', allText: law })?.id, 'natdis-15-3', '침수위험지구는 시행령 제8조제1항제1호의 한 갈래');
+  assert.equal(manualBasis(zone, { ordName: '가나시 자연재해위험개선지구 안에서의 행위제한에 관한 조례', allText: '' }), null, '법을 인용하지 않으면 맞추지 않는다');
+  assert.equal(manualBasis({ ...zone, sentences: ['누구든지 ' + zone.sentences[0]] }, { ordName: '가나군 자연재해위험개선지구 안에서의 행위제한에 관한 조례', allText: law, anyone: true }), null, '‘누구든지’는 이 줄로 내리지 않는다');
+  const snow = { title: '제설ㆍ제빙작업의 시기', sentences: ['건축물관리자는 제설ㆍ제빙작업을 눈이 그친 때부터 3시간 이내에 완료하여야 한다'] };
+  assert.equal(manualBasis(snow, { ordName: '가나시 건축물관리자의 제설 및 제빙 책임에 관한 조례', allText: '「자연재해대책법」 제27조' })?.id, 'natdis-27-2');
+  assert.equal(manualBasis({ title: '과태료', sentences: ['제설 의무를 위반한 건축물관리자에게는 과태료를 부과한다'] }, { ordName: '가나시 건축물관리자의 제설 및 제빙 책임에 관한 조례', allText: '「자연재해대책법」', money: true }), null);
+});
+
+test('교통약자법 제16조제12항: 특별교통수단 운전자 준수사항은 조례에 맡긴 운영 사항, 교육 이수ㆍ택시는 내리지 않는다(2026. 12. 12.)', () => {
+  const opt = { ordName: '가나시 교통약자의 이동편의 증진에 관한 조례', allText: '「교통약자의 이동편의 증진법」 제16조' };
+  const drv = { title: '특별교통수단등 운전자의 준수사항', sentences: ['특별교통수단등의 운전자는 휠체어 이용자의 안전을 위하여 출발 전 휠체어 고정장치의 체결 및 안전띠의 착용을 도와주어야 한다'] };
+  assert.equal(manualBasis(drv, opt)?.id, 'mobility-16-12');
+  const edu = { title: '교육', sentences: ['특별교통수단을 운행하는 운전자 및 택시운수종사자는 교통약자서비스 교육을 연 1회 이수해야 한다'] };
+  assert.equal(manualBasis(edu, opt), null);
+  assert.equal(manualBasis(drv, { ...opt, allText: '' }), null);
+});
+
+test('장사법 제8조제4항ㆍ제23조제1항: 공설장사시설 사용신고ㆍ변경신고는 낮추고, 허가ㆍ사설ㆍ개인묘지ㆍ형태변경은 남긴다(2026. 12. 12.)', () => {
+  const opt = { ordName: '가나시 장사시설의 설치 및 관리 조례', allText: '「장사 등에 관한 법률」 제13조' };
+  const use = { title: '사용신고', sentences: ['공설장사시설을 사용하고자 하는 자는 시장에게 신고하여야 한다'] };
+  assert.equal(manualBasis(use, opt)?.id, 'funeral-8-4');
+  const change = { title: '연고자의 신고의무', sentences: ['공설장사시설의 연고자는 다음 각 호에 해당하는 사유가 발생하였을 때에는 지체 없이 시장에게 신고하여야 한다'] };
+  assert.equal(manualBasis(change, opt)?.id, 'funeral-8-4');
+  assert.equal(manualBasis({ title: '유골의 안치', sentences: ['봉안당에 유골을 안치하고자 하는 자는 시장의 허가를 받아야 한다'] }, opt), null, '법은 신고 — 허가로 바꾼 것은 남긴다');
+  assert.equal(manualBasis({ title: '사설화장시설 등의 설치기준', sentences: ['사설봉안시설의 설치ㆍ사용 신고를 하려는 자는 다음 기준을 갖추어 신고하여야 한다'] }, opt), null);
+  assert.equal(manualBasis({ title: '분묘등의 형태변경', sentences: ['분묘의 형태를 변경하고자 하는 자는 시장에게 변경신고를 하여야 한다'] }, opt), null);
+  assert.equal(manualBasis(use, { ...opt, ordName: '가나시 주차장 조례' }), null);
+});
+
+// 2026. 12. 12. 추가한 25줄: 줄마다 첫 핵심어 묶음으로 만든 문장이 그 줄(또는 앞서 맞는 다른 줄)로 내려가고, 법을 인용하지 않으면 내려가지 않는다
+test('2026. 12. 12. 추가 줄: 핵심어 문장은 맞고, 법 인용이 없으면 맞지 않는다', () => {
+  const t = loadRightsBasis();
+  const added = t.entries.filter((e) => e.checked === '2026-12-12' && !['natdis-15-3', 'natdis-27-2', 'mobility-16-12', 'funeral-8-4'].includes(e.id));
+  assert.ok(added.length >= 25);
+  for (const e of added) {
+    const ordName = (e.seen?.[0] ?? '').replace(/\s*제\d+조.*$/, '') || '가나시 조례';
+    const g = { title: '', sentences: [`${e.keys[0].join(' ')} 하여야 한다`] };
+    const opt = { ordName, allText: `「${(e.cite ?? [e.law])[0]}」`, money: e.kind === 'fine' };
+    assert.ok(manualBasis(g, opt), `${e.id}: 핵심어 문장이 맞지 않는다 (${ordName})`);
+    assert.equal(manualBasis(g, { ...opt, allText: '' })?.id === e.id && !e.ordNameAlone, false, `${e.id}: 인용 없이 맞았다`);
+  }
+});
+
+test('2026. 12. 12. 걸러 낸 문형: 법을 넘는 것은 내리지 않는다', () => {
+  const sw = { ordName: '가나군 소규모수도시설 관리 조례', allText: '「수도법」' };
+  assert.equal(manualBasis({ title: '시설의 관리', sentences: ['관리자는 분기마다 시설을 점검하고 개ㆍ보수하여야 한다'] }, sw), null, '주민 관리자의 점검ㆍ보수는 넣지 않았다');
+  assert.equal(manualBasis({ title: '정수처분', sentences: ['시장은 수도요금을 체납한 자에 대하여 급수를 정지할 수 있다'] }, { ordName: '가나시 수도 급수 조례', allText: '「수도법」' }), null, '시행령 제53조의3 밖의 급수정지');
+  assert.equal(manualBasis({ title: '경관지구 안의 건축제한', sentences: ['경관지구 안에서는 건축물 외벽에 실외기를 설치할 수 없다'] }, { ordName: '가나시 도시계획 조례', allText: '「국토의 계획 및 이용에 관한 법률」' }), null);
+});

@@ -193,3 +193,11 @@ test('결과 사이트: 다시 만들면 없어진 기관의 조각을 지운다
   assert.deepEqual(fs.readdirSync(path.join(outDir, 'data')), [`${orgId('가상도')}.json`]);
   fs.rmSync(outDir, { recursive: true, force: true });
 });
+
+test('결과 사이트: 보고서와 같은 표와 오른쪽 패널 — 먼저 차려 두고 기관 화면을 그릴 때마다 다시 맞춘다', () => {
+  const { html } = build();
+  assert.match(html, /function panelScript\(\)/);
+  assert.match(html, /html\.ckt \.ord \.it\{/);
+  // 패널 스크립트가 사이트 스크립트보다 앞에, 사이트는 그린 뒤 refresh 를 부른다
+  assert.ok(html.indexOf('function panelScript()') < html.indexOf('window.ckPanel?.refresh()'));
+});
