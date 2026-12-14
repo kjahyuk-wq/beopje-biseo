@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadEnv } from './config.js';
 import { llmFromEnv } from './llm/index.js';
-import { aiStartLine, aiSourceTag } from './llm/replay.js';
+import { aiStartLine, aiSourceTag, isAiDraft, AI_NOTE_HWPX } from './llm/replay.js';
 import { collectReferences, tocMatrix, defaultRegions } from './enact/reference.js';
 import { getHome } from './home.js';
 import { findLocalRules } from './procedure/local-rules.js';
@@ -100,14 +100,17 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
     // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
     related = await relatedOrNames(names, lines, { given, lookup: lookup ?? (async (n) => have.get(n.replace(/\s+/g, '')) ?? null) });
   }
-  return { title, kind, review, procedure, notice, cover, billDoc, sheet, related, annexNotes: annex.notes };
+  return { title, kind, review, procedure, notice, cover, billDoc, sheet, related, annexNotes: annex.notes, aiDraft: isAiDraft(draft) };
 }
 
 /** composeEnactPackage 결과 → 한글 파일 둘(안, 입법예고문) */
 export function writeEnactPackageHwpx(pkg, billFile, noticeFile) {
-  writeEnactHwpx(billFile, { ...pkg.billDoc, cover: pkg.cover });
-  if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'enact', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related });
-  else writeNoticeHwpx(noticeFile, pkg.notice);
+  // AI가 쓴 초안이면 개정안과 같이 빨간 굵은 표시 줄 한 줄(2026. 12. 14.) — MCP처럼 사용자 쪽 AI가 준 조문(provider 없음)에는 붙이지 않는다
+  const aiNote = pkg.aiDraft ? AI_NOTE_HWPX : null;
+  const cover = aiNote && pkg.cover ? { ...pkg.cover, blocks: [{ style: 'warn', text: aiNote }, ...pkg.cover.blocks], lines: [aiNote, ...pkg.cover.lines] } : pkg.cover;
+  writeEnactHwpx(billFile, { ...pkg.billDoc, cover });
+  if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'enact', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related, aiNote });
+  else writeNoticeHwpx(noticeFile, aiNote ? { ...pkg.notice, blocks: [{ style: 'warn', text: aiNote }, ...(pkg.notice.blocks ?? [])], lines: [aiNote, ...(pkg.notice.lines ?? [])] } : pkg.notice);
 }
 
 /**

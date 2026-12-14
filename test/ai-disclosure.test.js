@@ -17,6 +17,7 @@ const { ordinanceFromText } = await import('../src/mcp/amend.js');
 const { structureOrdinance } = await import('../src/ordinance/structure.js');
 const { validateAll } = await import('../src/ordinance/draft.js');
 const { composeAmendPackage, writeAmendPackageHwpx } = await import('../src/amend-cli.js');
+const { composeEnactPackage, writeEnactPackageHwpx } = await import('../src/enact-cli.js');
 const { renderAmendReport } = await import('../src/report/amend-html.js');
 const { readZipEntries } = await import('../src/extract/zip.js');
 const { resolveHome } = await import('../src/home.js');
@@ -39,6 +40,14 @@ async function pkgWith(provider) {
   return composeAmendPackage(st, draft, { author: {}, xref: false });
 }
 const hwpxText = (file) => { const zip = readZipEntries(fs.readFileSync(file)); return [...zip.keys()].filter((k) => /section\d+\.xml$/.test(k)).map((k) => [...zip.get(k)().toString('utf8').matchAll(/<hp:t>([^<]*)<\/hp:t>/g)].map((m) => m[1]).join('')).join('\n'); };
+// AI 초안 표시 줄의 글자 모양 — 빨간(#C00000) 굵은 글자인지 (2026. 12. 14.)
+const noteIsRed = (file) => {
+  const zip = readZipEntries(fs.readFileSync(file)); const header = zip.get('Contents/header.xml')().toString('utf8');
+  const secs = [...zip.keys()].filter((k) => /section\d+\.xml$/.test(k)).map((k) => zip.get(k)().toString('utf8')).join('');
+  const id = secs.match(/<hp:run charPrIDRef="(\d+)"><hp:t>※ AI가 쓴 초안입니다/)?.[1];
+  const pr = id && header.match(new RegExp(`<hh:charPr id="${id}"[\\s\\S]*?</hh:charPr>`))?.[0];
+  return !!pr && /textColor="#C00000"/.test(pr) && /<hh:bold\/>/.test(pr);
+};
 const report = (pkg) => renderAmendReport({ ...pkg, files: { hwpx: 'a.hwpx' } });
 
 test('AI가 쓴 결과인지: 서버 AI·내 키·저장된 AI 답이면 참, 수정 지시 파일·MCP(manual)는 거짓', () => {
@@ -56,12 +65,28 @@ test('개정안: AI가 쓴 초안이면 보고서와 한글 파일(개정안·�
   writeAmendPackageHwpx(ai, path.join(OUT, 'ai.hwpx'), path.join(OUT, 'ai-notice.hwpx'));
   assert.ok(hwpxText(path.join(OUT, 'ai.hwpx')).includes(AI_NOTE_HWPX));
   assert.ok(hwpxText(path.join(OUT, 'ai-notice.hwpx')).includes(AI_NOTE_HWPX));
+  assert.ok(noteIsRed(path.join(OUT, 'ai.hwpx')), '개정안 앞장 표시 줄은 빨간 굵은 글자');
 
   const rule = await pkgWith('manual');
   assert.doesNotMatch(report(rule), /class="ai-note"/);
   writeAmendPackageHwpx(rule, path.join(OUT, 'rule.hwpx'), path.join(OUT, 'rule-notice.hwpx'));
   assert.ok(!hwpxText(path.join(OUT, 'rule.hwpx')).includes(AI_NOTE));
   assert.ok(!hwpxText(path.join(OUT, 'rule-notice.hwpx')).includes(AI_NOTE));
+});
+
+test('제정안: AI가 쓴 초안이면 한글 파일(제정안·입법예고문)에 빨간 굵은 AI 초안 표시, 사용자 쪽 AI가 준 조문(MCP)은 붙이지 않는다', async () => {
+  const lines = ['제1조(목적) 이 조례는 시험에 필요한 사항을 정함을 목적으로 한다.'];
+  const mk = (provider) => composeEnactPackage({ draft: { title: '대전광역시 시험 조례', articles: [{ title: '목적', text: lines[0] }], addenda: ['이 조례는 공포한 날부터 시행한다.'], reason: '시험', mainPoints: ['시험'], provider }, lines, home: resolveHome('대전광역시 중구'), author: {}, refsLaws: [], existing: [] });
+  const ai = await mk('anthropic');
+  writeEnactPackageHwpx(ai, path.join(OUT, 'en-ai.hwpx'), path.join(OUT, 'en-ai-notice.hwpx'));
+  assert.ok(hwpxText(path.join(OUT, 'en-ai.hwpx')).includes(AI_NOTE_HWPX));
+  assert.ok(hwpxText(path.join(OUT, 'en-ai-notice.hwpx')).includes(AI_NOTE_HWPX));
+  assert.ok(noteIsRed(path.join(OUT, 'en-ai.hwpx')));
+  assert.ok(noteIsRed(path.join(OUT, 'en-ai-notice.hwpx')));
+  const mcp = await mk(undefined);
+  writeEnactPackageHwpx(mcp, path.join(OUT, 'en-mcp.hwpx'), path.join(OUT, 'en-mcp-notice.hwpx'));
+  assert.ok(!hwpxText(path.join(OUT, 'en-mcp.hwpx')).includes(AI_NOTE));
+  assert.ok(!hwpxText(path.join(OUT, 'en-mcp-notice.hwpx')).includes(AI_NOTE));
 });
 
 test('관리자 기관 기본값: 운영 기관·책임 부서·문의처를 받고, 비우면 null', () => {

@@ -182,7 +182,7 @@ function formRows(blocks) {
   return rows.map((r) => { if (!r.para) return r; const x = [r[0]]; x.spans = [cols]; return x; });
 }
 
-function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null, nameLine = null, formPara = null }) {
+function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null, nameLine = null, formPara = null, warnChar = null }) {
   const ps = topParagraphs(xml);
   const find = (re) => ps.find((p) => re.test(textOf(p.xml)));
   const headP = find(/일부를 다음과 같이 개정한다/);
@@ -217,9 +217,9 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   // 개정안: 첫 줄 “○○ 일부를 다음과 같이 개정한다.” + 지시문·본문 / 제정안(firstIsHead=false): 조문 줄과 들여 쓴 항·호 줄
   const [first, ...rest] = amendLines;
   const lineP = (l) => (/^\s/.test(l) ? para(S.body, l) : para(S.inst, l));
-  // 입법예고문(blocks): 본문 줄 · 들여 쓴 줄 · 가운데 줄(날짜·시장) · 빈 줄
+  // 입법예고문(blocks): 본문 줄 · 들여 쓴 줄 · 가운데 줄(날짜·시장) · 빈 줄 · warn: AI 초안 표시 줄(빨간 굵은 글자)
   // head: 앞장 “1. 제안이유” 같은 제목 — 다음 문단과 함께 두기(headPara)
-  const B = { text: S.inst, indent: S.body, center: S.addHead, blank: S.blank, head: headPara ? { ...S.inst, open: S.inst.open.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${headPara}"`) } : S.inst };
+  const B = { text: S.inst, indent: S.body, center: S.addHead, blank: S.blank, warn: warnChar ? { ...S.inst, char: warnChar } : S.inst, head: headPara ? { ...S.inst, open: S.inst.open.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${headPara}"`) } : S.inst };
   // b.pageBreak: 이 문단부터 새 쪽(앞장 “3. 참고사항”을 통째로 넘길 때 — fitCover)
   const brk = (s) => ({ ...s, open: s.open.replace(/pageBreak="0"/, 'pageBreak="1"') });
   const body = blocks ? blocks.map((b) => b.xml ?? para(b.pageBreak ? brk(B[b.style] ?? S.inst) : B[b.style] ?? S.inst, b.text))
@@ -511,6 +511,9 @@ function prepare(title) {
   // 별지 머리 줄(“■ 법규 이름 [별지 제1호서식] <신설 …>”)은 작은 글자 9pt로 한 줄에 — 법제처 서식 관행
   const lastRun = [...sec1.matchAll(/<hp:run charPrIDRef="(\d+)"/g)].at(-1)?.[1];
   if (lastRun) { const c = cloneStyle(header, 'charPr', 'charProperties', lastRun, (x) => x.replace(/height="\d+"/, 'height="900"')); header = c.header; formPara.headChar = c.id; }
+  // AI 초안 표시 줄 — 지시문 글자를 복제해 빨간(#C00000) 굵은 글자로
+  const instChar = topParagraphs(sec1).find((p, i, ps) => i > 0 && /일부를 다음과 같이 개정한다/.test(textOf(ps[i - 1].xml)))?.xml.match(/charPrIDRef="(\d+)"/)?.[1];
+  if (instChar) { const c = cloneStyle(header, 'charPr', 'charProperties', instChar, (x) => x.replace(/textColor="#[0-9A-Fa-f]{6}"/, 'textColor="#C00000"').replace(/(?<!<hh:bold\/>)<hh:underline/, '<hh:bold/><hh:underline')); header = c.header; pkg.warnChar = c.id; }
   pkg.set('Contents/header.xml', header);
   return { pkg, fit, formPara };
 }
@@ -543,7 +546,7 @@ function coverSection(pkg, doc, titleCharId) {
     out = [...blocks.slice(0, at).filter((b) => b.style !== 'meta'), { xml: table }, ...blocks.slice(at).filter((b) => b.style !== 'meta')];
   }
   pkg.set('Contents/header.xml', header);
-  return continuousPages(buildSection1(sec1, { title: doc.title, numberLine: '', titleCharId, blocks: out, headPara: kwn.id }));
+  return continuousPages(buildSection1(sec1, { title: doc.title, numberLine: '', titleCharId, blocks: out, headPara: kwn.id, warnChar: pkg.warnChar }));
 }
 const coverPreview = (doc) => (doc.cover ? [doc.title, ...doc.cover.lines, ''] : []);
 
@@ -711,6 +714,6 @@ export function writeNoticeHwpx(outFile, doc) {
     if (prev && /^\s*\(전화[^()]*\)\s*$/.test(b.text ?? '') && prev.text) { blocks[blocks.length - 1] = { ...prev, text: `${prev.text.replace(/\s+$/, '')}${b.text.trim()}` }; continue; }
     blocks.push(b);
   }
-  const sec = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, titleCharId: fit.charId, blocks }));
+  const sec = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, titleCharId: fit.charId, blocks, warnChar: pkg.warnChar }));
   finalize(pkg, [sec], doc.title, doc.lines, outFile);
 }
