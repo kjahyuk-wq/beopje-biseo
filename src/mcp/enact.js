@@ -49,7 +49,9 @@ export function enactDraftOf(args) {
   const newName = lawNameOf(args.new_name);
   if (newName && !/(조례|규칙)$/.test(newName)) throw new ToolError(`새 이름 “${newName}”이 조례나 규칙 이름이 아닙니다.`);
   const draft0 = tidyEnactDraft({ title: name, articles: read.articles.map((a) => ({ ...a, basis: [] })), addenda, reason: str(args.reason), mainPoints: lines(args.main_points) });
-  const draft = newName && newName !== name ? { ...draft0, newTitle: newName } : draft0;
+  const draft1 = newName && newName !== name ? { ...draft0, newTitle: newName } : draft0;
+  const objs = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').map((x) => ({ label: str(x.label), title: str(x.title), text: typeof x.text === 'string' ? x.text : '' })) : []);
+  const draft = { ...draft1, annexes: objs(args.annexes), forms: objs(args.forms) };
   const parsed = draft.articles.map((a) => parseArticle({ text: `${joName(a)}(${a.title}) ${a.text}` }));
   return { draft, lines: enactLines(draft, parsed) };
 }
@@ -102,12 +104,13 @@ async function enactmentHwpx(args) {
     안_제목: pkg.title,
     조수: draft.articles.length,
     부칙: draft.addenda,
+    ...(pkg.billDoc.annexPages?.length ? { 별표_별지: pkg.billDoc.annexPages.map((p) => `${p.label} ${p.title}`) } : {}),
     ...(cost ? cost.out : {}),
     ...(alert ? { 알림: alert } : {}),
     담당자_칸: author.dept ? '입법예고문의 담당 부서 칸에 넣은 부서를 썼습니다. 전화·팩스·전자우편은 빈칸(000)입니다.' : '담당 부서를 넣지 않아 입법예고문의 담당자 칸은 빈칸(○○)입니다.',
     ...(givenDate && !noticeDate ? { 날짜_알림: `공고일 “${givenDate}”을(를) 읽지 못해 비워 두었습니다. YYYY-MM-DD로 적어 주세요.` } : {}),
     다음: '조문 점검은 start_draft_check에 같은 글을 넣어 받으세요. 이 도구는 글을 서식에 옮기기만 합니다.',
-    ...noteOf([...new Set([...notes, ...(cost?.notes ?? [])])]),
+    ...noteOf([...new Set([...notes, ...(pkg.annexNotes ?? []), ...(cost?.notes ?? [])])]),
     주의: '만든 파일은 초안입니다. 한글에서 열어 조문과 예고문 내용을 확인한 뒤 쓰세요. 법률 자문이 아닙니다.',
   }, made);
 }
@@ -132,6 +135,8 @@ const SCHEMA = {
     notice_date: { type: 'string', description: '입법예고 공고일(선택, YYYY-MM-DD). 없으면 날짜 칸을 비워 둔다' },
     author: AUTHOR,
     return_file: RETURN_FILE,
+    annexes: { type: 'array', description: '별표 내용(선택). 조문이 인용한 별표인데 여기 없으면 제목과 빈 칸만 둔 쪽을 만든다', items: { type: 'object', properties: { label: { type: 'string', description: '예) 별표 1' }, title: { type: 'string', description: '예) 시설별 사용료(제5조 관련). “(제N조 관련)”이 없으면 처음 인용한 조를 붙인다' }, text: { type: 'string', description: '한 줄에 한 행, 칸은 “ | ”(첫 줄은 머리행). 표 뒤 칸 없는 줄(비고, 1. …)은 표 아래 문단' } }, required: ['label'] } },
+    forms: { type: 'array', description: '별지 서식 내용(선택). 조문이 인용한 서식인데 여기 없으면 빈 쪽을 만든다', items: { type: 'object', properties: { label: { type: 'string', description: '예) 별지 제1호서식' }, title: { type: 'string', description: '예) 사용허가 신청서' }, text: { type: 'string', description: '표 줄은 칸을 “ | ”로, 그 밖의 줄은 문단(“위와 같이 신청합니다.”, “○○시장 귀하”)' } }, required: ['label'] } },
     cost_docs: { type: 'string', enum: COST_DOCS, description: '붙임 서류도 함께 만들기(선택). 비용추계서, 미첨부 사유서, 둘 다. 의안명과 제정이유만 채우고 서식은 확인 필요로 표시' },
   },
   required: ['jurisdiction', 'text'],

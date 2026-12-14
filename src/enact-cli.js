@@ -18,6 +18,7 @@ import { findLocalRules } from './procedure/local-rules.js';
 import { loadOrgProcedure } from './procedure/org-rules.js';
 import { draftEnactment } from './enact/draft.js';
 import { checkEnactment } from './enact/check.js';
+import { enactAnnexPages } from './enact/annex-pages.js';
 import { writeEnactHwpx, writeNoticeHwpx, billCover, upperLawNames } from './hwpx/amend-doc.js';
 import { loadAuthor } from './opinion/index.js';
 import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
@@ -79,11 +80,14 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
   // 한글 파일 맨 앞 “의안 앞장”(심의회 의안 꼴) — 제정이유·주요내용은 입법예고문과 같은 값, 관계법령은 근거로 받은 상위법과 조문이 인용한 법령
   const coverLaws = [...refsLaws.map((l) => l.name), ...upperLawNames(lines)];
   const cover = billCover({ mode, reason: draft.reason, mainPoints: draft.mainPoints, cost: procedure.flags.cost, submitter: submitterOf(home.org, notice), council: !!notice?.council, period: { start: notice.start, end: notice.deadline } /* 24차 L15 */, laws: coverLaws, note: review ? `같은 주제의 현행 조례 있음(${existing.map((n) => `「${n}」`).join(', ')}) — 제정이 아니라 개정·전부개정인지 확인` : '' });
+  const annex = enactAnnexPages(lines, { annexes: draft.annexes, forms: draft.forms, lawName: draft.newTitle || draft.title });
   const billDoc = {
     title, numberLine: `${(home.ordPrefix ?? home.org).replace(/\s+/g, '')}${kind} 제        호`,
     lines: full ? [`${draft.title} 전부를 다음과 같이 개정한다.`, ...lines] : lines, addenda: draft.addenda,
     // 개정문 다음 줄에 제명(새 이름이 있으면 새 이름) — 시·군 전부개정안 서식
     ...(full ? { firstIsHead: true, nameLine: draft.newTitle || draft.title } : {}),
+    // 조문이 인용한 별표ㆍ별지 쪽 — 내용을 받지 않은 것은 빈 쪽으로 두고 알린다(src/enact/annex-pages.js)
+    annexPages: annex.pages,
   };
   let sheet = null, related = [];
   // 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안 + 관계법령)으로 한 파일에 — 나머지 기관은 공통 틀 그대로
@@ -96,7 +100,7 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
     // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
     related = await relatedOrNames(names, lines, { given, lookup: lookup ?? (async (n) => have.get(n.replace(/\s+/g, '')) ?? null) });
   }
-  return { title, kind, review, procedure, notice, cover, billDoc, sheet, related };
+  return { title, kind, review, procedure, notice, cover, billDoc, sheet, related, annexNotes: annex.notes };
 }
 
 /** composeEnactPackage 결과 → 한글 파일 둘(안, 입법예고문) */

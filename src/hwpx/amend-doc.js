@@ -218,9 +218,18 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   // a.added: 일부개정에서 새로 두는 별표(annex_insert)는 “<신설 …>”
   const mark = (a) => (a.isNew ? `[${a.label}]` : `[${a.label}] <${a.added ? '신설' : '개정'} ${year}.  .  .>`);
   // a.form: 새로 두는 별지 서식(form_insert) — 머리 줄 “■ 법규 이름 [별지 제3호서식] <신설 …>”, 제목, 문단과 표를 차례로
-  const formPage = (a) => [para(S.blank, ''), para(S.blank, ''), para(S.addText, `■ ${a.lawName ? `${a.lawName} ` : ''}[${a.label}] <신설 ${year}.  .  .>`), para(S.addHead, a.title || ''),
+  // 별표ㆍ별지는 쪽을 바꿔 시작한다(법제처 「법령 입안ㆍ심사 기준」 별표ㆍ서식 편집 관행, 2026. 12. 14.)
+  const formPage = (a) => [para(brk(S.addText), `■ ${a.lawName ? `${a.lawName} ` : ''}[${a.label}]${a.enact ? '' : ` <신설 ${year}.  .  .>`}`), para(S.addHead, a.title || ''),
     ...(a.blocks ?? []).map((b) => (b.type === 'table' ? tableParagraph(sec2, b.rows, {}) : para(S.addText, b.text)))];
-  const pages = annexPages.flatMap((a) => (a.form ? formPage(a) : [para(S.blank, ''), para(S.blank, ''), para(S.addText, mark(a)), para(S.addHead, a.title || ''), tableParagraph(sec2, a.rows, a.table ?? {}), ...(a.notes?.length ? [para(S.blank, ''), ...a.notes.map((n) => para(S.addText, n))] : [])]));
+  // 표 끝의 한 칸짜리 줄(“비고”, “1. …”)은 표 아래 문단으로 — 표 안 행으로 넣으면 첫 칸에 갇힌다
+  const splitNotes = (a) => {
+    const rows = a.rows ?? [], cols = Math.max(0, ...rows.map((r) => r.length));
+    let k = rows.length;
+    while ((a.added || a.enact) && cols > 1 && k > 1 && rows[k - 1].length === 1) k--; // 새로 쓴 표만 — 현행 별표의 가로 합친 행은 그대로
+    const tail = rows.slice(k).map((r) => (Array.isArray(r[0]) ? r[0].join(' ') : String(r[0] ?? '')));
+    return { rows: rows.slice(0, k), notes: [...tail, ...(a.notes ?? [])] };
+  };
+  const pages = annexPages.flatMap((a) => { if (a.form) return formPage(a); const { rows, notes } = splitNotes(a); return [para(brk(S.addText), mark(a)), para(S.addHead, a.title || ''), tableParagraph(sec2, rows, a.table ?? {}), ...(notes.length ? notes.map((n) => para(S.addText, n)) : [])]; });
   return xml.slice(0, ps[0].start) + headXml + body.join('') + tail.join('') + pages.join('') + xml.slice(ps.at(-1).end);
 }
 
@@ -584,9 +593,11 @@ export function writeEnactHwpx(outFile, doc) {
 /** 제정안의 안 구역 (대전광역시 본청 입법예고문이 그대로 싣는다) */
 export function enactParts(doc) {
   const { pkg, fit } = prepare(doc.title);
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, titleCharId: fit.charId, firstIsHead: !!doc.firstIsHead, nameLine: doc.firstIsHead ? doc.nameLine ?? null : null }));
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, titleCharId: fit.charId, firstIsHead: !!doc.firstIsHead, nameLine: doc.firstIsHead ? doc.nameLine ?? null : null, annexPages: doc.annexPages ?? [], sec2: pkg.get('Contents/section2.xml') }));
   const shown = doc.firstIsHead && doc.nameLine ? [doc.lines[0], doc.nameLine, ...doc.lines.slice(1)] : doc.lines;
-  return { pkg, fit, sections: [bill], preview: [doc.numberLine, doc.title, '', ...shown, '', '부      칙', ...doc.addenda] };
+  // 별표ㆍ별지 쪽(제정은 <신설> 표시 없이 — src/enact/annex-pages.js)
+  const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((x) => (x.rows ? x.rows.map((r) => r.join(' | ')) : [x.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));
+  return { pkg, fit, sections: [bill], preview: [doc.numberLine, doc.title, '', ...shown, '', '부      칙', ...doc.addenda, ...annexPreview] };
 }
 
 /**
