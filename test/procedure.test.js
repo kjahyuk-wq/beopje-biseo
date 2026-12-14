@@ -530,3 +530,15 @@ test('절차: 사용료를 덜 받게 되는 개정(구민 요금 대상 확대,
   }
   assert.equal(step(procedureFor({ kind: '조례', mode: 'amend', text: '70퍼센트', summary: '수수료를 인상' }), 'cost').need, 'skip');
 });
+
+test('절차 단계 없이 회기 일정만 받은 기관(대전 중구)은 회기 표만 — 마감은 지어내지 않는다(2026. 12. 14.)', async () => {
+  const { loadOrgProcedure } = await import('../src/procedure/org-rules.js');
+  const { procedureSection } = await import('../src/report/procedure-html.js');
+  const p = procedureFor({ kind: '조례', mode: 'amend', org: '대전광역시 중구', text: '제1조', orgRules: loadOrgProcedure('대전광역시 중구'), today: '2026-12-14' });
+  assert.equal(p.orgSource, null); // 단계는 일반 절차 그대로
+  assert.equal(p.schedule.sessions.rows.length, 6);
+  const html = procedureSection(p);
+  assert.match(html, /의회 회기 일정/);
+  assert.match(html, /제278회 임시회/);
+  assert.doesNotMatch(html, /시의회 회기별 마감/);
+});

@@ -68,6 +68,9 @@ function sessionTable(ss) {
   if (!ss?.rows?.length) return '';
   const d = (s) => (s ? s.split('-').map((x, i) => (i ? +x : x.slice(2))).join('. ') + '.' : '');
   const heads = ss.rows[0].steps;
+  // 기관 절차 단계를 모르면(회기 일정만 받은 기관) 회기ㆍ기간ㆍ처리 사안만 — 마감을 지어내지 않는다
+  if (!heads.length) return `<h3>의회 회기 일정</h3><div class="scroll"><table class="sched"><thead><tr><th>회기</th><th>기간</th><th>주요 처리 사안</th></tr></thead><tbody>${ss.rows.map((r) => `<tr><td><b>${h(r.name)}</b></td><td>${h(d(r.start))}~${h(d(r.end))}${r.days ? `<br><small>${h(r.days)}</small>` : ''}</td><td>${h((r.agenda ?? []).join(', '))}</td></tr>`).join('')}</tbody></table></div>
+<p class="sub">조례안은 회기 시작 전에 의회에 내야 합니다. 단계별 마감(입법예고ㆍ심의회 등 ‘의회 ○일 전’)은 법제 담당 부서의 절차 안내를 받아 기관 절차에 넣으면 회기마다 셈해 드립니다.${ss.source ? ` 출처: ${h(ss.source)}.` : ''} 일정은 사정에 따라 바뀔 수 있습니다.</p>`;
   const rows = ss.rows.map((r) => `<tr class="${r === ss.next ? 'next' : r.steps[0]?.passed ? 'late' : ''}"><td><b>${h(r.name)}</b>${r === ss.next ? ' <span class="pick">맞출 수 있는 가장 이른 회기</span>' : ''}<br><small>${h(d(r.start))}~${h(d(r.end))}</small>${r.submit ? `<br><small>${h(r.submit)}</small>` : ''}</td>${r.steps.map((s) => `<td>${s.passed ? '<s>' : ''}${h(d(s.due))}${s.passed ? '</s>' : ''}</td>`).join('')}</tr>`).join('');
   return `<h3>시의회 회기별 마감(의회 기준 계산)</h3><div class="scroll"><table class="sched"><thead><tr><th>회기</th>${heads.map((s) => `<th>${h(s.title)}<br><small>의회 ${s.council}일 전</small></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
 <p class="sub">회기 시작일에서 단계마다 정한 ‘의회 ○일 전’을 뺀 날입니다. 줄 그은 날은 지났습니다. 조례규칙심의회 일정표가 나온 회기는 위 일정표가 우선합니다.${ss.source ? ` 출처: ${h(ss.source)}.` : ''} 일정은 의정 여건에 따라 바뀔 수 있습니다.</p>`;

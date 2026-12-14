@@ -8,7 +8,7 @@
  * 조문에 실제로 있는 기준(예고기간, 비용추계 제외 기준, 심의회 개최 주기 등)만 넘긴다. 못 찾으면 “확인 필요”.
  */
 import { resolveHome } from '../home.js';
-import { applyOrgStages, planSchedule } from './org-rules.js';
+import { applyOrgStages, planSchedule, planSessions } from './org-rules.js';
 import { finalConsonant } from '../ordinance/josa.js';
 
 const gwaWa = (w) => (finalConsonant(w) ? '과' : '와');
@@ -234,7 +234,8 @@ export function procedureFor({ kind = '조례', mode = 'amend', org = '대전광
   // 기관 절차 파일(config/procedure)이 있으면 그 단계·기한·심의회 일정으로 바꾼다
   const staged = orgRules?.stages?.length ? orgRules : null; // 법제심사 부서만 정한 기관은 일반 절차 그대로
   const finalSteps = staged ? applyOrgStages(steps, staged, { isOrd, exemptHint, today }) : steps;
-  const schedule = staged?.schedule?.rows?.length ? planSchedule(staged, today) : null;
+  // 절차 단계 없이 의회 회기 일정만 받은 기관(대전 중구 2027 회기운영계획 등)은 회기 표만 보인다 — 단계별 마감은 기관 절차를 알아야 셈한다
+  const schedule = staged?.schedule?.rows?.length ? planSchedule(staged, today) : orgRules?.schedule?.sessions?.rows?.length ? { year: orgRules.schedule.year ?? null, rows: [], next: null, sessions: planSessions(orgRules, today) } : null;
   return { steps: finalSteps, org: home.org, level: home.level, kind: isOrd ? '조례' : '규칙', flags: { subjects, regulation: reg ?? null, penalty: pen ?? null, cost: cost ?? null, exemptHint }, sources, missing, looked: !!local, orgSource: staged?.source ?? null, orgNote: staged?.note ?? null, schedule };
 }
 
