@@ -234,7 +234,8 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   // 별표ㆍ별지는 쪽을 바꿔 시작한다(법제처 「법령 입안ㆍ심사 기준」 별표ㆍ서식 편집 관행, 2026. 12. 14.)
   // 서식 본문은 테두리 하나 안에 — 표 줄은 그대로 행으로, 표 사이ㆍ뒤의 문단(“위와 같이 신청합니다.”, 날짜, 서명, “○○시장 귀하”)은 가로로 합친 한 칸에.
   //   날짜(“년 월 일”)와 서명(“(서명 또는 인)”) 줄은 오른쪽(법제처 서식 관행, 2026. 12. 14.)
-  const formPage = (a) => [para(brk(S.addText), `■ ${a.lawName ? `${a.lawName} ` : ''}[${a.label}]${a.enact ? '' : ` <신설 ${year}.  .  .>`}`), para(S.addHead, a.title || ''),
+  const formHead = formPara?.headChar ? { ...brk(S.addText), char: formPara.headChar } : brk(S.addText);
+  const formPage = (a) => [para(formHead, `■ ${a.lawName ? `${a.lawName} ` : ''}[${a.label}]${a.enact ? '' : ` <신설 ${year}.  .  .>`}`), para(S.addHead, a.title || ''),
     tableParagraph(sec2, formRows(a.blocks ?? []), { noHeader: true, linePara: (l) => (formPara ? (FORM_RIGHT.test(l) ? formPara.right : formPara.left) : null) })];
   // 표 끝의 한 칸짜리 줄(“비고”, “1. …”)은 표 아래 문단으로 — 표 안 행으로 넣으면 첫 칸에 갇힌다
   const splitNotes = (a) => {
@@ -507,6 +508,9 @@ function prepare(title) {
     const c = cloneStyle(header, 'paraPr', 'paraProperties', dataPara, (x) => x.replace(/<hh:align horizontal="\w+"/, `<hh:align horizontal="${h}"`).replace(/(<hc:(?:intent|left|right) value=")-?\d+"/g, '$10"'));
     header = c.header; formPara[k] = c.id;
   }
+  // 별지 머리 줄(“■ 법규 이름 [별지 제1호서식] <신설 …>”)은 작은 글자 9pt로 한 줄에 — 법제처 서식 관행
+  const lastRun = [...sec1.matchAll(/<hp:run charPrIDRef="(\d+)"/g)].at(-1)?.[1];
+  if (lastRun) { const c = cloneStyle(header, 'charPr', 'charProperties', lastRun, (x) => x.replace(/height="\d+"/, 'height="900"')); header = c.header; formPara.headChar = c.id; }
   pkg.set('Contents/header.xml', header);
   return { pkg, fit, formPara };
 }

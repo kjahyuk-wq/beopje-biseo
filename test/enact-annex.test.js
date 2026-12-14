@@ -74,5 +74,8 @@ test('별지 서식: 표와 뒤 문단을 테두리 하나(한 표) 안에, 날�
     assert.equal(alignOf(paraOf('년 월 일')), 'RIGHT');
     assert.equal(alignOf(paraOf('신청인 (서명 또는 인)')), 'RIGHT');
     assert.equal(alignOf(paraOf('대전광역시장 귀하')), 'LEFT');
+    // 머리 줄은 9pt 작은 글자(한 줄에)
+    const headRun = form.slice(0, 0) || sec.slice(sec.lastIndexOf('<hp:run', sec.indexOf('[별지 제1호서식]')), sec.indexOf('[별지 제1호서식]')).match(/charPrIDRef="(\d+)"/)[1];
+    assert.match(header.match(new RegExp(`<hh:charPr id="${headRun}"[^>]*>`))[0], /height="900"/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
