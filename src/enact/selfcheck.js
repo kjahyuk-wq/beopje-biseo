@@ -152,6 +152,8 @@ function softRedelegation(s, a, hit = null, articles = []) {
   const others = sentencesOf(a.text).filter((x) => x !== s && !/^제\s*\d+\s*조/.test(x.replace(/\s+/g, '')) && x.replace(/\s+/g, '').length >= 15);
   const PUBLIC = /요금|사용료|수수료|부담금|과태료|이용료|감면|자격|허가|신고|제한|의무|대상자|지급\s*기준|선정\s*기준/;
   const INNER = /관리관|담당관|공무원의?\s*지정|사무\s*분장|사무의?\s*분담|직제|기구|정원|서식|대장|내부|과ㆍ부|담당관ㆍ과/;
+  // “위원회 운영에 필요한 사항은 위원회의 의결을 거쳐 위원장이 정한다” — 회의 진행 같은 위원회 안의 일(대전 자료 점검, 2026. 12. 14.)
+  if (/(?:위원회|협의회|심의회)[^.]{0,25}?운영[^.]{0,12}?필요한/.test(lead) && /위원장이\s*(?:따로\s*)?정/.test(s)) return { why: '위원회 안의 운영 세칙', how: '회의 진행 같은 위원회 안의 일이면 대체로 괜찮습니다. 위원 자격이나 수당처럼 조례에 둘 사항을 넘긴 것이 아닌지만 보세요.' };
   if (INNER.test(lead) && !PUBLIC.test(lead)) return { why: '시청 내부 사무', how: '시청 내부 사무라 대체로 괜찮습니다. 주민에게 미치는 요금이나 의무, 자격 기준을 규칙에 넘긴 것이 아닌지만 보세요.' };
   const titleWords = String(a.title ?? '').split(/[^가-힣]+/).filter((w) => w.length >= 3);
   const core = titleWords.some((w) => compact(lead).includes(w));
@@ -326,15 +328,24 @@ export function selfCheck(draft, refs) {
 
   // 3. 포괄적 재위임 — 위임받은 조의 “…에 필요한 사항은 규칙으로 정한다”
   const REDELEG = /사항은\s*(?:[가-힣ㆍ]+\s*){0,2}?규칙으로\s*정(?:한다|할\s*수\s*있다)/;
+  // “…사항은” 말고도 위임받은 것을 통째로 넘기는 꼴 — 법제처 의견제시 사례(2026. 12. 14. 대조, 31건 중 0건을 찾던 것)
+  //   “명칭과 관할구역은 규칙으로 정한다”(13-0413), “수수료는 규칙으로 정하여 부과한다”(22-0394), “규칙으로 정하는 건축물을 말한다”(14-0035),
+  //   “자문단의 구성ㆍ운영 등에 필요한 사항은 구청장이 따로 정한다”(16-0261), “지정방식과 절차 등은 시장이 따로 정한다”(12-0281ㆍ15-0017),
+  //   “감면율은 군수가 정한다”(24-0311), “세부 액수는 수탁기관이 … 운영규정으로 정한다”(26-0099), “시장ㆍ군수가 고시하는 … 기준”(25-0200)
+  const REDELEG_MORE = /(?:은|는)\s(?:[^.]{0,40}?\s)?(?:규칙|훈령|고시|[가-힣]*규정)으로\s*정(?:한다|할\s*수\s*있다|하여|하고)|규칙으로\s*정하는\s*[가-힣]+(?:을|를)\s*말한다|(?:은|는)\s(?:[^.]{0,40}?\s)?(?:시장|군수|구청장|도지사|교육감|[가-힣]{1,8}장)(?:이|가)\s*(?:따로\s*|별도로\s*)?정(?:한다|하여\s*고시한다|할\s*수\s*있다)|(?:시장|군수|구청장|도지사)(?:[ㆍ·](?:시장|군수|구청장))*(?:이|가)\s*(?:정하여\s*)?고시하는\s[^.]{0,30}?기준/;
   for (const a of articles) {
     for (const s of sentencesOf(a.text)) {
-      if (!REDELEG.test(s) || /이\s*조례(?:의)?\s*시행/.test(s)) continue;
+      if (!(REDELEG.test(s) || REDELEG_MORE.test(s)) || /이\s*조례(?:의)?\s*시행/.test(s)) continue;
       const mine = matterWords(s);
+      const toWhom = /(?:규칙|훈령|고시|규정)으로\s*정/.test(s) ? '규칙' : '시장 등에게';
       const overlap = (d) => d.delegation.some((x) => { const w = matterWords(x); return w.length && mine.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length); });
       // 이 조가 그 위임 조항을 인용했거나, 넘긴 사항 낱말이 위임 문장과 절반 이상 겹치면 위임받은 사항을 다시 넘긴 것.
       // 이미 있는 자치법규는 그 문장이 든 항(또는 그 문장이 “제1항에 따른”으로 가리킨 항)이 인용했을 때만 짝짓는다 — 같은 조 다른 항의 인용으로 짝짓던 것(재점검 원인 F: 서울 금연 조례 제7조③ ↔ ④의 「주택법」)
       const scope = existing ? hangScope(a.text, s) : a.text;
-      const hit = deleg.find((d) => citedIn(scope, d.law, abbrs).has(d.label) || overlap(d));
+      // 새 꼴(“감면율은 군수가 정한다”)은 넘긴 것의 이름이 위임 문장 낱말과 닮았으면(“주차요금”↔“주차요금 감면”) 짝짓는다 — 법제처 의견제시 24-0311ㆍ13-0413(2026. 12. 14.)
+      const more = !REDELEG.test(s);
+      const near = (d) => more && d.delegation.some((x) => { const w = matterWords(x); const m = mine.filter((v) => v.length >= 2 && w.some((y) => y.includes(v) || v.includes(y))); return m.length >= 2 || (m.length >= 1 && w.length <= 3); });
+      const hit = deleg.find((d) => citedIn(scope, d.law, abbrs).has(d.label) || overlap(d) || near(d));
       const wideAll = !hit && existing ? deleg.filter((d) => citedIn(a.text, d.law, abbrs).has(d.label)) : [];
       // 다른 항이 인용했어도 그 항과 같은 일(넘긴 사항 낱말이 그 항에 나옴 — “포상금”)이면 짝짓는다(대전 도시 및 주거환경정비 조례 제60조④)
       const sameThing = (d) => hangChunks(a.text).some((c) => citedIn(c, d.law, abbrs).has(d.label) && mine.some((w) => w.length >= 2 && compact(c).includes(w)));
@@ -355,9 +366,9 @@ export function selfCheck(draft, refs) {
         res['3'].found.push({ article: joName(a), lv: 3, why: soft0?.why ?? '짝지은 위임 조항과 같은 일인지 분명하지 않음', detail: `“${clip(s)}” — 상위법(「${old.law}」 ${old.label})이 조례에 맡긴 일과 같은 일인지 분명하지 않습니다. ${soft0?.how ?? '같은 일이 아니면 그대로 두어도 됩니다. 같은 일이면 기준·절차의 골자가 조례에 있는지 보세요.'}`, law: old.law });
         continue;
       }
-      const soft = existing ? softRedelegation(s, a, hit2, articles) : null;
-      if (soft) res['3'].found.push({ article: joName(a), lv: 3, why: soft.why, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례에 맡긴 일과 이어진 조에서 규칙으로 넘긴 문장입니다. ${soft.how}`, law: hit2.law });
-      else res['3'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례로 정하라고 한 사항을 기준 없이 규칙으로 넘긴 것으로 보입니다. 기준·절차의 골자는 조례에 쓰고 세부만 규칙에 맡기세요.`, law: hit2.law });
+      const soft = existing ? (more && kind === '규칙' ? { why: '규칙 안에서 세부를 시장에게 맡김', how: '이미 규칙으로 정한 일의 세부를 시장에게 맡긴 것이면 대체로 괜찮습니다. 조례가 정할 기준을 넘긴 것이 아닌지만 보세요.' } : softRedelegation(s, a, hit2, articles)) : null;
+      if (soft) res['3'].found.push({ article: joName(a), lv: 3, why: soft.why, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례에 맡긴 일과 이어진 조에서 ${toWhom === '규칙' ? '규칙으로' : toWhom} 넘긴 문장입니다. ${soft.how}`, law: hit2.law });
+      else res['3'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례로 정하라고 한 사항을 기준 없이 ${toWhom === '규칙' ? '규칙으로' : toWhom} 넘긴 것으로 보입니다. 기준·절차의 골자는 조례에 쓰고 세부만 규칙에 맡기세요.`, law: hit2.law });
     }
   }
   if (res['3'].found.length && res['3'].found.every((x) => x.lv === 3)) set('3', null, '규칙에 넘긴 문장이 있지만 골자가 조례에 있거나 내부 사무로 보여 참고로 두었습니다 — 담당자가 확인하세요.');
