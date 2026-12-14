@@ -140,7 +140,7 @@ function tableParagraph(sec2, rows, opt = {}) {
     if (o.para != null) style = { ...style, open: style.open.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${o.para}"`) };
     if (o.char != null) style = { ...style, char: String(o.char) };
     // 칸 글: 글자(줄바꿈 \n) 또는 밑줄 조각 [{ s, u }] (대비표 칸 안의 별표 — 바뀐 낱말에 밑줄)
-    const content = Array.isArray(text) ? (opt.ulChar ? paraSegs(style, text, opt.ulChar) : para(style, text.map((x) => x.s).join(''))) : String(text ?? '').split('\n').map((l) => para(style, l)).join('');
+    const content = Array.isArray(text) ? (opt.ulChar ? paraSegs(style, text, opt.ulChar) : para(style, text.map((x) => x.s).join(''))) : String(text ?? '').split('\n').map((l) => { const id = opt.linePara?.(l, r, c); return para(id != null ? { ...style, open: style.open.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${id}"`) } : style, l); }).join('');
     return tmpl.replace(/(<hp:subList\b[^>]*>)[\s\S]*?(<\/hp:subList>)/, (_, a, b) => a + content + b)
       .replace(/borderFillIDRef="\d+"/, `borderFillIDRef="${o.fill ?? border}"`)
       .replace(/<hp:cellAddr colAddr="\d+" rowAddr="\d+"\/>/, `<hp:cellAddr colAddr="${c}" rowAddr="${r}"/>`)
@@ -169,7 +169,20 @@ function tableParagraph(sec2, rows, opt = {}) {
   return sec2.slice(pStart, t).replace(/<hp:linesegarray>[\s\S]*?<\/hp:linesegarray>/g, '') + open + pre + body + '</hp:tbl>' + pClose;
 }
 
-function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null, nameLine = null }) {
+const FORM_RIGHT = /^\s*(?:\d{4}\s*\.?\s*)?년\s+월\s+일\s*$|^\s*\d{0,4}\s*\.\s*\.\s*\.\s*$|\(\s*(?:서명|인)[^)]*\)\s*$|\(인\)\s*$/;
+/** 별지 서식 글 묶음 → 한 표의 행 — 이어진 문단은 가로로 합친 한 칸(여러 줄) */
+function formRows(blocks) {
+  const rows = [];
+  for (const b of blocks) {
+    if (b.type === 'table') { rows.push(...b.rows.map((r) => [...r])); continue; }
+    const last = rows.at(-1);
+    if (last?.para) last[0] += '\n' + b.text; else { const r = [b.text]; r.para = true; rows.push(r); }
+  }
+  const cols = Math.max(1, ...rows.filter((r) => !r.para).map((r) => r.length));
+  return rows.map((r) => { if (!r.para) return r; const x = [r[0]]; x.spans = [cols]; return x; });
+}
+
+function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null, nameLine = null, formPara = null }) {
   const ps = topParagraphs(xml);
   const find = (re) => ps.find((p) => re.test(textOf(p.xml)));
   const headP = find(/일부를 다음과 같이 개정한다/);
@@ -219,8 +232,10 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
   const mark = (a) => (a.isNew ? `[${a.label}]` : `[${a.label}] <${a.added ? '신설' : '개정'} ${year}.  .  .>`);
   // a.form: 새로 두는 별지 서식(form_insert) — 머리 줄 “■ 법규 이름 [별지 제3호서식] <신설 …>”, 제목, 문단과 표를 차례로
   // 별표ㆍ별지는 쪽을 바꿔 시작한다(법제처 「법령 입안ㆍ심사 기준」 별표ㆍ서식 편집 관행, 2026. 12. 14.)
+  // 서식 본문은 테두리 하나 안에 — 표 줄은 그대로 행으로, 표 사이ㆍ뒤의 문단(“위와 같이 신청합니다.”, 날짜, 서명, “○○시장 귀하”)은 가로로 합친 한 칸에.
+  //   날짜(“년 월 일”)와 서명(“(서명 또는 인)”) 줄은 오른쪽(법제처 서식 관행, 2026. 12. 14.)
   const formPage = (a) => [para(brk(S.addText), `■ ${a.lawName ? `${a.lawName} ` : ''}[${a.label}]${a.enact ? '' : ` <신설 ${year}.  .  .>`}`), para(S.addHead, a.title || ''),
-    ...(a.blocks ?? []).map((b) => (b.type === 'table' ? tableParagraph(sec2, b.rows, {}) : para(S.addText, b.text)))];
+    tableParagraph(sec2, formRows(a.blocks ?? []), { noHeader: true, linePara: (l) => (formPara ? (FORM_RIGHT.test(l) ? formPara.right : formPara.left) : null) })];
   // 표 끝의 한 칸짜리 줄(“비고”, “1. …”)은 표 아래 문단으로 — 표 안 행으로 넣으면 첫 칸에 갇힌다
   const splitNotes = (a) => {
     const rows = a.rows ?? [], cols = Math.max(0, ...rows.map((r) => r.length));
@@ -482,9 +497,18 @@ function prepare(title) {
   const pkg = readHwpx(TEMPLATE);
   const sec1 = pkg.get('Contents/section1.xml');
   const fit = fitTitle(pkg.get('Contents/header.xml'), sec1, title);
-  const header = wordBreak(fit.header, paraIdsOf(sec1));
+  let header = wordBreak(fit.header, paraIdsOf(sec1));
+  // 별지 서식 칸 안 문단 — 날짜ㆍ서명 줄은 오른쪽, 그 밖은 왼쪽(대비표 데이터 칸 문단을 복제, 들여쓰기 없이)
+  const sec2 = pkg.get('Contents/section2.xml');
+  const tbl = sec2.slice(sec2.indexOf('<hp:tbl'));
+  const dataPara = [...tbl.matchAll(/<hp:tr>[\s\S]*?<\/hp:tr>/g)][2]?.[0].match(/<hp:p [^>]*paraPrIDRef="(\d+)"/)?.[1];
+  const formPara = {};
+  if (dataPara) for (const [k, h] of [['left', 'LEFT'], ['right', 'RIGHT'], ['center', 'CENTER']]) {
+    const c = cloneStyle(header, 'paraPr', 'paraProperties', dataPara, (x) => x.replace(/<hh:align horizontal="\w+"/, `<hh:align horizontal="${h}"`).replace(/(<hc:(?:intent|left|right) value=")-?\d+"/g, '$10"'));
+    header = c.header; formPara[k] = c.id;
+  }
   pkg.set('Contents/header.xml', header);
-  return { pkg, fit };
+  return { pkg, fit, formPara };
 }
 
 /** 안(section1) 틀에서 지시문 문단 모양 id — 앞장 제목(“1. 제안이유”)이 이 모양에 “다음 문단과 함께 두기”를 더해 쓴다 */
@@ -558,7 +582,7 @@ export function joRows(rows) {
 }
 /** 개정안의 안·대비표 구역 — 대전광역시 본청 입법예고문(daejeon-notice.js)이 같은 내용을 그대로 싣는다 */
 export function amendParts(doc) {
-  const { pkg, fit } = prepare(doc.title);
+  const { pkg, fit, formPara } = prepare(doc.title);
   const sec2 = pkg.get('Contents/section2.xml');
   const dataChar = sec2.slice(sec2.indexOf('<hp:tbl')).match(/<hp:tr>[\s\S]*?<\/hp:tr>[\s\S]*?<hp:tr>[\s\S]*?<\/hp:tr>[\s\S]*?charPrIDRef="(\d+)"/)?.[1] ?? '14';
   // 대비표 칸: 한글은 글자 단위 그대로(좁은 칸), 숫자·영문만 붙여 “2/0,000원”처럼 갈리지 않게(24차 D1)
@@ -574,7 +598,7 @@ export function amendParts(doc) {
   for (const id of new Set(paraIdsOf(sec2))) { const c = cloneStyle(hdr, 'paraPr', 'paraProperties', id, (x) => x.replace(/breakLatinWord="\w+"/, 'breakLatinWord="BREAK_WORD"').replace('<hh:align horizontal="JUSTIFY"', '<hh:align horizontal="LEFT"')); hdr = c.header; dashPara[id] = c.id; }
   pkg.set('Contents/header.xml', hdr);
   const gridStyle = { char: small.id, ul: smallUl.id, center: st.center, headFill: st.headFill };
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, titleCharId: fit.charId, sec2 }));
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, titleCharId: fit.charId, sec2, formPara }));
   const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((b) => (b.rows ? b.rows.map((r) => r.join(' | ')) : [b.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };
@@ -592,8 +616,8 @@ export function writeEnactHwpx(outFile, doc) {
 }
 /** 제정안의 안 구역 (대전광역시 본청 입법예고문이 그대로 싣는다) */
 export function enactParts(doc) {
-  const { pkg, fit } = prepare(doc.title);
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, titleCharId: fit.charId, firstIsHead: !!doc.firstIsHead, nameLine: doc.firstIsHead ? doc.nameLine ?? null : null, annexPages: doc.annexPages ?? [], sec2: pkg.get('Contents/section2.xml') }));
+  const { pkg, fit, formPara } = prepare(doc.title);
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, titleCharId: fit.charId, firstIsHead: !!doc.firstIsHead, nameLine: doc.firstIsHead ? doc.nameLine ?? null : null, annexPages: doc.annexPages ?? [], sec2: pkg.get('Contents/section2.xml'), formPara }));
   const shown = doc.firstIsHead && doc.nameLine ? [doc.lines[0], doc.nameLine, ...doc.lines.slice(1)] : doc.lines;
   // 별표ㆍ별지 쪽(제정은 <신설> 표시 없이 — src/enact/annex-pages.js)
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((x) => (x.rows ? x.rows.map((r) => r.join(' | ')) : [x.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));

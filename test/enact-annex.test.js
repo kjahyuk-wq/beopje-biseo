@@ -55,3 +55,24 @@ test('제정안 한글 파일: 별표ㆍ별지는 새 쪽에서, <신설> 표시
     assert.ok(tbl.indexOf('4시간 미만') > tEnd);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('별지 서식: 표와 뒤 문단을 테두리 하나(한 표) 안에, 날짜ㆍ서명 줄은 오른쪽', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enact-form-'));
+  try {
+    const { pages } = enactAnnexPages(['제2조(신청) 별지 제1호서식의 신청서를 낸다.'], { forms: [{ label: '별지 제1호서식', title: '신청서', text: '성명 | | 생년월일 |\n주소 |\n위와 같이 신청합니다.\n년 월 일\n신청인 (서명 또는 인)\n대전광역시장 귀하' }], lawName: '가 조례' });
+    const f = path.join(dir, 'f.hwpx');
+    writeEnactHwpx(f, { title: '가 조례안', numberLine: 'x', lines: ['제2조(신청) 별지 제1호서식의 신청서를 낸다.'], addenda: ['이 조례는 공포한 날부터 시행한다.'], annexPages: pages });
+    const e = readZipEntries(fs.readFileSync(f));
+    const sec = e.get('Contents/section0.xml')().toString('utf8');
+    const header = e.get('Contents/header.xml')().toString('utf8');
+    const form = sec.slice(sec.indexOf('[별지 제1호서식]'));
+    const tbl = form.slice(form.indexOf('<hp:tbl'), form.indexOf('</hp:tbl>'));
+    assert.equal((form.match(/<hp:tbl\b/g) ?? []).length, 1);
+    for (const w of ['위와 같이 신청합니다.', '년 월 일', '대전광역시장 귀하']) assert.ok(tbl.includes(w), w);
+    const paraOf = (w) => tbl.split('<hp:p ').find((x) => x.includes(w)).match(/paraPrIDRef="(\d+)"/)[1];
+    const alignOf = (id) => header.match(new RegExp(`<hh:paraPr id="${id}"[\\s\\S]*?<hh:align horizontal="(\\w+)"`))[1];
+    assert.equal(alignOf(paraOf('년 월 일')), 'RIGHT');
+    assert.equal(alignOf(paraOf('신청인 (서명 또는 인)')), 'RIGHT');
+    assert.equal(alignOf(paraOf('대전광역시장 귀하')), 'LEFT');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
