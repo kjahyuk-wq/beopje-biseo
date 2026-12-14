@@ -5,7 +5,7 @@
 const br = (s) => h(s).replace(/\n/g, '<br>');
 import { PROCEDURE_CSS, procedureSection, noticeSection } from './procedure-html.js';
 import { resolveHome } from '../home.js';
-import { aiLabel } from '../llm/replay.js';
+import { aiLabel, isAiDraft, AI_NOTE } from '../llm/replay.js';
 import { dotDate } from '../law/api.js';
 import { h, REPORT_TOKENS, REPORT_UNIFY, PRINT_OPEN } from './style.js';
 import { titleKey, sameTitle } from '../enact/reference.js';
@@ -82,9 +82,11 @@ ul.plain{list-style:none;margin:0;padding:0;border:1px solid var(--line)}ul.plai
 ol.points{margin:6px 0 0;padding-left:22px}ol.notes{margin:4px 0 0;padding-left:22px}ol.notes li{margin:3px 0}
 main>h2+p.sub,.scroll+p.sub{margin:6px 0}
 ${PROCEDURE_CSS}
+.ai-note{margin:8px 0 0;padding:6px 10px;border:1px solid #d9c9f2;border-left:3px solid #6b4fbb;background:#f6f2fd;color:#4a3590;font-size:13px}.ai-note b{margin-right:6px}
 </style></head><body><main>
 <h1>${h(draft.title)}안${inspect ? ' — 초안 검사' : ''}</h1>
 <p class="sub">${inspect ? `검사한 파일 <code>${h(files.source)}</code> · 만들지 않고 검사만 했습니다(제정안 점검과 같은 규칙)` : `초안: ${h(aiLabel(draft))} · 한글 파일 <code>${h(files.hwpx.split(/[\\/]/).pop())}</code>`}</p>
+${!inspect && isAiDraft(draft) ? `<p class="ai-note" role="note"><b>AI 초안</b>${h(AI_NOTE)}</p>` : ''}
 <section class="card note"><b>${inspect ? '목적 (제1조)' : '제정 목적'}</b><p>${br(purpose)}</p>${refs.existing ? `<p class="flag warn">${refs.existingSame ? `${h(HOME.org)}에 같은 이름의 조례가 이미 있습니다: ${h(refs.existing.join(', '))} — 새로 제정할 것이 아니라 개정·전부개정 대상입니다` : `${h(HOME.org)}에 비슷한 조례가 이미 있습니다: ${h(refs.existing.join(', '))} — 제정이 아니라 개정일 수 있습니다`}</p>` : ''}</section>
 <div class="stats"><span><b>${s.articles}</b> 개 조</span><span><b style="color:var(--high)">${s.errors}</b> 오류</span><span><b style="color:var(--mid)">${s.warnings}</b> 확인할 것</span><span><b>${refs.similar.length}</b> ${inspect ? '비교한' : '참고한'} 유사 조례</span></div>
 ${draft.notes ? `<section class="card note" style="margin-top:8px"><b>AI가 남긴 확인 사항</b>${notesHtml(draft.notes, refLabel)}</section>` : ''}

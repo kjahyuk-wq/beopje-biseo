@@ -646,17 +646,21 @@ ordQ.addEventListener('keydown', (e) => {
     if (!ordList.hidden) { e.preventDefault(); ordOpen(false); }
   }
 });
+// 검색 요청 번호 — 늦게 끝난 옛 검색이 최신 목록을 덮거나, 지운 뒤ㆍ고른 뒤에 목록을 다시 여는 것을 막는다(코덱스ㆍ안티그래비티 검토 2026. 12. 15.)
+let ordSeq = 0;
 ordQ.addEventListener('input', () => {
   clearTimeout(timer);
+  const seq = ++ordSeq;
   const q = ordQ.value.trim();
   if (q.length < 2) { ordOpen(false); return; }
   timer = setTimeout(async () => {
     const got = await fetch(`/api/ordinances?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch((e) => ({ error: `서버에 연결하지 못했습니다 (${e.message})` }));
+    if (seq !== ordSeq || ordQ.value.trim() !== q) return;
     // 법제처 키 없음·IP 미등록이면 “없음”이 아니라 그 사유를 보여 준다
     suggestions = Array.isArray(got) ? got : [];
     ordList.innerHTML = got?.error ? `<li class="err" role="option" aria-disabled="true">조례를 검색하지 못했습니다 — ${esc(got.error)}</li>`
       : suggestions.length
-        ? suggestions.map((s, i) => `<li data-i="${i}" id="ordOpt${i}" role="option" aria-selected="false">${esc(s.name)}<span class="org">${esc(orgShort(s.org))}${s.directive ? ` · ${esc(s.kind)}` : ''} · ${s.directive ? '개정' : '시행'} ${esc(upDot(s.effective))}</span></li>`).join('')
+        ? suggestions.map((s, i) => `<li data-i="${i}" id="ordOpt${i}" role="option" aria-selected="false">${esc(s.name)}<span class="org">${esc(orgShort(s.org))}${s.directive ? ` · ${esc(s.kind)}` : ''} · ${s.directive ? '개정' : '시행'} ${esc(upDot(s.effective))}${s.via ? ` · ‘${esc(s.via)}’ 낱말로 찾음` : ''}</span></li>`).join('')
         : `<li class="muted" role="option" aria-disabled="true">${esc(status.home.org)} 조례·규칙·훈령에서 찾지 못했습니다</li>`;
     ordActive = -1;
     ordOpen(true);
@@ -670,6 +674,7 @@ ordList.addEventListener('click', (e) => {
 function chooseOrd(i, byKey = false) {
   chosen = suggestions[i];
   if (!chosen) return;
+  ordSeq++; // 고른 뒤에 도착하는 검색 응답은 버린다
   ordOpen(false);
   ordQ.value = '';
   $('#ordChosen').hidden = false;

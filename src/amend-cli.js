@@ -302,6 +302,7 @@ export async function buildAmendPackage(st, draft, outDir, opts = {}) {
 export function writeAmendPackageHwpx(pkg, billFile, noticeFile) {
   // AI가 쓴 초안이면 한글 파일에도 표시 문단 한 줄, 빨간 굵은 글자(서식 틀은 그대로, 문단만 더함) — 규칙만으로 만든 결과(수정 지시 파일·MCP)에는 붙이지 않는다(2026. 12. 11.)
   const aiNote = isAiDraft(pkg.draft) ? AI_NOTE_HWPX : null;
+  // 앞장은 fitCover로 1쪽에 맞춘 뒤 표시 줄을 더하므로 1~2줄 넘칠 수 있다 — 담당자가 보내기 전에 지우는 줄이라 지우면 1쪽으로 돌아온다(의도, 2026. 12. 15.)
   const cover = aiNote && pkg.cover ? { ...pkg.cover, blocks: [{ style: 'warn', text: aiNote }, ...pkg.cover.blocks], lines: [aiNote, ...pkg.cover.lines] } : pkg.cover;
   writeAmendHwpx(billFile, { ...pkg.billDoc, cover, ...(pkg.noNotice && pkg.related?.length ? { tail: relatedTail(pkg.related) } : {}) });
   if (pkg.noNotice) return;

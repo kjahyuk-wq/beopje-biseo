@@ -360,13 +360,14 @@ export async function searchOrdinanceCandidates(lawName, { region = '대전', sc
 }
 
 /** 제명에 query가 들어간 자치법규 (주제로 관련 조례를 찾을 때) */
-export async function searchOrdinanceByTitle(query, { region = '대전', scope = 'all', only = null, limit = 20 } = {}) {
+export async function searchOrdinanceByTitle(query, { region = '대전', scope = 'all', only = null, limit = 20, maxPages = null } = {}) {
   const R = REGIONS[region];
   if (!R) throw new Error(`알 수 없는 시·도: ${region}`);
   const out = new Map();
   // 시·도 코드는 소속 시·군·구 결과가 섞여 나오므로 한 기관만 볼 때는 여러 쪽을 넘긴다.
   // 기관코드가 없으면 전국 결과를 이름으로 거르므로 더 넘긴다
-  const pages = !R.org ? 5 : scope === 'all' && !only ? 3 : 5;
+  // maxPages: 일상어 확장 검색처럼 덧붙이는 조회는 쪽 수를 줄인다(2026. 12. 15.)
+  const pages = Math.min(maxPages ?? Infinity, !R.org ? 5 : scope === 'all' && !only ? 3 : 5);
   for (let page = 1; page <= pages; page++) {
     const json = await callApi('/DRF/lawSearch.do', { target: 'ordin', type: 'JSON', query, display: 100, page, org: R.org });
     const body = json.OrdinSearch || {};
@@ -410,11 +411,11 @@ export async function ordinanceVersions(name, org, { max = 80 } = {}) {
  * 「충청북도 건축 조례」처럼 본청 것이 “괴산군 …”·“단양군 …”에 밀려 limit 밖으로 빠지던 것 (10. 27.)
  * 잘리지 않았으면 더 부르지 않는다 — 대전광역시는 본청 이름이 가나다순으로 앞이라 대개 한 번으로 끝난다
  */
-export async function searchOwnOrdinances(query, home, { limit = 30 } = {}) {
+export async function searchOwnOrdinances(query, home, { limit = 30, maxPages = null } = {}) {
   const sido = home.level === 'sido';
   let rows;
   try {
-    rows = await searchOrdinanceByTitle(query, sido ? { region: home.sidoKey, scope: 'all', limit } : { region: home.sidoKey, only: home.org, limit });
+    rows = await searchOrdinanceByTitle(query, sido ? { region: home.sidoKey, scope: 'all', limit, maxPages } : { region: home.sidoKey, only: home.org, limit, maxPages });
   } catch (e) {
     // 키 없는 저장본에는 녹화해 둔 검색어(“인재개발원”)만 있어, 치는 도중의 “인재개”가 빨간 오류로 뜨던 것 (시연 점검 2026. 11. 21.)
     // 저장본에 든 우리 기관 자치법규 전체 목록(건강검진용)에서 제명으로 찾는다. 목록도 없는 기관이면 원래 오류 그대로
@@ -425,7 +426,7 @@ export async function searchOwnOrdinances(query, home, { limit = 30 } = {}) {
     return all.filter((r) => lawKey(r.name).includes(key)).sort((a, b) => (lawKey(b.name) === key) - (lawKey(a.name) === key)).slice(0, limit);
   }
   // 본청만 다시 찾기가 실패해도(키 없는 저장본에 그 열쇠가 없는 등) 첫 결과는 살린다
-  const own = sido && rows.length >= limit ? await searchOrdinanceByTitle(query, { region: home.sidoKey, scope: 'city', limit }).catch(() => []) : [];
+  const own = sido && rows.length >= limit && !maxPages ? await searchOrdinanceByTitle(query, { region: home.sidoKey, scope: 'city', limit }).catch(() => []) : [];
   const ours = (a, b) => (a.org === home.org ? -1 : 0) - (b.org === home.org ? -1 : 0);
   return [...new Map([...own, ...rows].map((r) => [r.mst, r])).values()].sort(ours).slice(0, limit);
 }

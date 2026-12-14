@@ -26,8 +26,9 @@ function styler(pkg) {
     if (!made.has(key)) { const r = cloneStyle(pkg.get(H), tag, list, from, edit); pkg.set(H, r.header); made.set(key, r.id); }
     return made.get(key);
   };
-  /** 글자 모양 — height(1/100pt), bold, warn(확인 표시: 빨간 글자·노란 바탕) */
-  const char = ({ height = 1400, bold = false, warn = false } = {}) => (height === 1400 && !bold && !warn ? inst.char : clone(`c${height}${bold}${warn}`, 'charPr', 'charProperties', inst.char, (x) => {
+  /** 글자 모양 — height(1/100pt), bold, warn(확인 표시: 빨간 글자·노란 바탕), ai(AI 초안 표시: 바탕 없는 빨간 굵은 글자 — 다른 한글 파일과 같게, 2026. 12. 15.) */
+  const char = ({ height = 1400, bold = false, warn = false, ai = false } = {}) => (height === 1400 && !bold && !warn && !ai ? inst.char : clone(`c${height}${bold}${warn}${ai}`, 'charPr', 'charProperties', inst.char, (x) => {
+    if (ai) return x.replace(/textColor="#[0-9A-Fa-f]{6}"/, 'textColor="#C00000"').replace(/(?<!<hh:bold\/>)<hh:underline/, '<hh:bold/><hh:underline');
     x = x.replace(/height="\d+"/, `height="${height}"`);
     if (bold) x = x.replace(/(?<!<hh:bold\/>)<hh:underline/, '<hh:bold/><hh:underline');
     if (warn) x = x.replace(/textColor="#[0-9A-Fa-f]{6}"/, 'textColor="#C00000"').replace(/shadeColor="[^"]*"/, 'shadeColor="#FFFF00"');
@@ -136,7 +137,7 @@ export function writeDaejeonNoticeHwpx(outFile, notice, { type = 'amend', doc, s
   const { pkg, fit } = parts;
   const S = styler(pkg);
   // aiNote: AI가 쓴 초안 표시(빨간 글자 한 줄) — 공고문 상자가 첫 쪽에 들어가도록 상자와 대조표 뒤에 둔다
-  const blocks = [noticeBox(pkg, S, notice), ...sheetParas(pkg, S, sheet, doc.title, fit.charId), ...(aiNote ? [S.p(S.para(), [{ s: aiNote, c: S.char({ warn: true }) }])] : [])].map((xml) => ({ xml }));
+  const blocks = [noticeBox(pkg, S, notice), ...sheetParas(pkg, S, sheet, doc.title, fit.charId), ...(aiNote ? [S.p(S.para(), [{ s: aiNote, c: S.char({ ai: true }) }])] : [])].map((xml) => ({ xml }));
   // 첫 구역: 틀의 안 구역 머리(번호 줄·빈 줄·제목·빈 줄)에서 제목만 “입 법 예 고”로 쓰고 빈 줄 둘은 뺀다(상자가 첫 쪽에 들어가게)
   let front = buildSection1(pkg.get('Contents/section1.xml'), { title: '입 법 예 고', numberLine: '', blocks });
   const ps = topParagraphs(front);

@@ -252,10 +252,11 @@ export const annexFeeItemId = (f) => 'f' + crypto.createHash('sha1').update(['fe
  */
 const loaded = new Map();
 // 기관 → 그 기관 줄들의 [시작 바이트, 길이]. 전국 저장본은 1GB가 넘어 글자로 한 번에 읽으면 멈추므로(문자열 길이 한도)
-// 16MB씩 읽으며 줄 머리의 "org"만 보고 자리를 적어 둔다 — 파일이 바뀌면(mtime) 다시 (2026. 12. 4.)
+// 16MB씩 읽으며 줄 머리의 "org"만 보고 자리를 적어 둔다 — 파일이 바뀌면(mtimeㆍ크기ㆍ파일 번호) 다시 (2026. 12. 4., 15.)
+const fileKey = (file, st) => `${file}|${st.ino}|${st.size}|${st.mtimeMs}`;
 const indexes = new Map();
 function orgIndex(file, st) {
-  const k = `${file}|${st.mtimeMs}`;
+  const k = fileKey(file, st);
   if (indexes.has(k)) return indexes.get(k);
   const idx = new Map();
   const add = (data, s, e, base) => {
@@ -282,6 +283,7 @@ function orgIndex(file, st) {
     if (carry.length) add(carry, 0, carry.length, pos - carry.length);
   } finally { fs.closeSync(fd); }
   indexes.clear();
+  loaded.clear(); // 색인을 새로 만들었으면 읽어 둔 조례도 옛 것이다
   indexes.set(k, idx);
   return idx;
 }
@@ -293,11 +295,12 @@ const readLine = (file, [p, len]) => {
 export function loadStoredOrdinances(org, { dir = byeolpyoDir() } = {}) {
   const file = path.join(dir, 'ordinances.jsonl');
   if (!org || !fs.existsSync(file)) return [];
-  const st = fs.statSync(file), memoKey = `${dir}|${org}|${st.mtimeMs}`;
+  const st = fs.statSync(file), memoKey = `${fileKey(file, st)}|${org}`;
   if (loaded.has(memoKey)) return loaded.get(memoKey);
   // 일괄 검진은 한 기관씩 차례로 본다 — 앞 기관 것은 버려 메모리가 쌓이지 않게(전국 별표 글은 수 GB)
   if (loaded.size > 2) loaded.clear();
   const ords = [];
+  let missing = false;
   for (const at of orgIndex(file, st).get(org) ?? []) {
     const line = readLine(file, at).replace(/\r$/, '');
     if (!line.trim()) continue;
@@ -305,13 +308,16 @@ export function loadStoredOrdinances(org, { dir = byeolpyoDir() } = {}) {
     if (o.org !== org) continue;
     o.annexFiles = (o.annexes ?? []).filter((a) => /별표/.test(a.title ?? '') && a.flSeq).map((a) => {
       const f = path.join(dir, 'text', a.flSeq + '.json');
-      try { return fs.existsSync(f) ? { flSeq: a.flSeq, title: a.title, blocks: JSON.parse(fs.readFileSync(f, 'utf8')).blocks } : null; } catch { return null; }
+      try { if (fs.existsSync(f)) return { flSeq: a.flSeq, title: a.title, blocks: JSON.parse(fs.readFileSync(f, 'utf8')).blocks }; } catch { /* 아래 */ }
+      missing = true;
+      return null;
     }).filter(Boolean);
     o.annexBlocks = o.annexFiles.map((a) => a.blocks);
     o.stored = st.mtime.toISOString().slice(0, 10);
     ords.push(o);
   }
-  loaded.set(memoKey, ords);
+  // 아직 받지 못한 별표가 있으면 캐시하지 않는다 — 별표를 뒤늦게 받으면 다음 검진에서 읽게(2026. 12. 15.)
+  if (!missing) loaded.set(memoKey, ords);
   return ords;
 }
 

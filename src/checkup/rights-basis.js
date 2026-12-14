@@ -59,6 +59,8 @@ export function manualBasis(g, { ordName = '', allText = '', artText = '', money
     if (e.ordName && !new RegExp(e.ordName).test(ordName)) continue;
     if (e.level === 'sido' && !isSidoOrdinance(ordName)) continue; // 시ㆍ도지사 권한·시ㆍ도 조례 위임
     if (!(e.keys ?? []).some((ks) => ks.every((k) => item.includes(nspc(k))))) continue;
+    // each: 조 제목과 여러 문장을 합쳐 맞추지 않고, 문장마다 핵심어 묶음이 있어야 한다 — 한 항에 다른 의무(우선구매 등)가 섞이면 낮추지 않는다(코덱스 검토 2026. 12. 15.)
+    if (e.each && !(g.sentences ?? []).every((s) => (e.keys ?? []).some((ks) => ks.every((k) => nspc(s).includes(nspc(k)))))) continue;
     if ((e.artKeys ?? []).some((k) => !art.includes(nspc(k)) && !item.includes(nspc(k)))) continue;
     if ((e.notIf ?? []).some((k) => item.includes(nspc(k)))) continue;
     if (e.kind === 'fine') {
@@ -77,6 +79,6 @@ export function manualText(e) {
     : e.kind === 'charge' ? `법률이 부과·징수를 정한 부담금·사용료로 보입니다(근거: ${at}).`
     : e.kind === 'deleg' ? `법률이 조례에 맡긴 내용으로 보입니다(근거: ${at}).`
       : `법률이 직접 정한 의무·권한으로 보입니다(근거: ${at}).`;
-  const ground = `${at}: “${e.quote}” — 사람이 법령 원문을 읽고 확인한 근거 표(config/rights-basis.json)에 있는 조문입니다. 조례가 법보다 대상·사유·의무를 더하지 않았는지만 보고, 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`;
+  const ground = `${at}: “${e.quote}”${e.ours ? ` (${e.ours})` : ''} — 사람이 법령 원문을 읽고 확인한 근거 표(config/rights-basis.json)에 있는 조문입니다. 조례가 법보다 대상·사유·의무를 더하지 않았는지만 보고, 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`;
   return { why, ground };
 }

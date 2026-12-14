@@ -106,7 +106,9 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
 /** composeEnactPackage 결과 → 한글 파일 둘(안, 입법예고문) */
 export function writeEnactPackageHwpx(pkg, billFile, noticeFile) {
   // AI가 쓴 초안이면 개정안과 같이 빨간 굵은 표시 줄 한 줄(2026. 12. 14.) — MCP처럼 사용자 쪽 AI가 준 조문(provider 없음)에는 붙이지 않는다
-  const aiNote = pkg.aiDraft ? AI_NOTE_HWPX : null;
+  // pkg.draft만 넘긴 호출도 표시가 빠지지 않게(개정안과 같은 판단, 2026. 12. 15.)
+  const aiNote = (pkg.aiDraft ?? isAiDraft(pkg.draft)) ? AI_NOTE_HWPX : null;
+  // 앞장은 fitCover로 1쪽에 맞춘 뒤 표시 줄을 더하므로 1~2줄 넘칠 수 있다 — 표시 줄은 담당자가 보내기 전에 지우는 줄이라 지우면 1쪽으로 돌아온다(의도)
   const cover = aiNote && pkg.cover ? { ...pkg.cover, blocks: [{ style: 'warn', text: aiNote }, ...pkg.cover.blocks], lines: [aiNote, ...pkg.cover.lines] } : pkg.cover;
   writeEnactHwpx(billFile, { ...pkg.billDoc, cover });
   if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'enact', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related, aiNote });

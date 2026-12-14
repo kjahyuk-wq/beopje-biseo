@@ -37,6 +37,7 @@ import { ROOT, loadEnv, kstToday } from './config.js';
 import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess } from './security.js';
 import { llmFromEnv, llmFrom } from './llm/index.js';
 import { searchOrgDirectives } from './law/elis.js';
+import { withEveryday } from './law/everyday.js';
 import { dotDate, lawOc, snapshotInfo, lawFallback, trackFallback, searchOwnOrdinances, listSigungu, getOrdinance, getAnnex, REGIONS, trackDataRange, warmSnapshot } from './law/api.js';
 import { structureOrdinance } from './ordinance/structure.js';
 import { getHome, resolveHome } from './home.js';
@@ -700,7 +701,10 @@ async function handle(req, res) {
       // 우리 기관 것 먼저 — 시·도는 본청 것이 시·군 조례에 밀려 빠지지 않게
       // 훈령·예규(ELIS)도 뒤에 붙인다 — ‘조례 고치기’에서 학칙 같은 훈령도 고를 수 있게(2026. 12. 8.). ELIS를 못 읽어도 조례 검색은 그대로
       const [ords, dirs] = await Promise.all([searchOwnOrdinances(q, home, { limit: 30 }), searchOrgDirectives(q, home).catch(() => [])]);
-      return send(res, 200, [...ords, ...dirs]);
+      // “킥보드”처럼 주민이 쓰는 말이면 제명 낱말(“개인형 이동장치”)로 찾은 것을 뒤에 붙인다(2026. 12. 14.)
+      // 확장 조회는 법제처 1쪽만(검색 한 번에 조회가 최대 3번 더) — 코덱스ㆍ안티그래비티 검토 2026. 12. 15.
+      const more = await withEveryday(q, ords, (t) => searchOwnOrdinances(t, home, { limit: 100, maxPages: 1 }));
+      return send(res, 200, [...more, ...dirs]);
     }
     // mst: 법제처 자치법규일련번호, 훈령·예규는 “elis:자치법규번호”(getOrdinance가 ELIS에서 읽음)
     const am = p.match(/^\/api\/ordinance\/((?:elis:)?\d+)\/annex\/(\d+)$/);
