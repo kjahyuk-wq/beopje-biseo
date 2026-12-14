@@ -120,7 +120,7 @@ const STAFF = /(?:금연지도원|공사감독자|공인관리자|공인관수�
 // 이장·통장이 바뀔 때 전임자의 인계 의무는 행정 보조 조직 안의 일이다(이장의 임무와 실비변상 조례 ‘복무’)
 const STAFF_PHRASE = /공영\s*주차장\s*관리자$|갈등\s*영향\s*분석을\s*(?:실시|실행|수행)(?:하는|한)[^,]{0,12}전문기관$|신고를?\s*접수\s*(?:받는|받은|한|하는)\s*(?:사람|자)$|(?:계기|인증기|무인민원발급기)\s*관리자$|(?:요금|사용료|이용료)을?\s*수납한\s*관리인$|주재한|주재하는|(?:업무를|업무에)\s*(?:처리하는|종사하는)|지원업무에\s*종사|피감기관|지역재난관리책임기관|^(?:시행문의\s*)?공인(?:의)?\s*(?:날인|사용|관리|보관)|(?:이장|통장|리장|반장)[이가]\s*(?:(?:그\s*)?직을\s*상실|교체|경질|결정|변경|바뀌|사임|해임|해촉|면직)[^,]{0,12}?(?:때|경우)(?:에는|에|는)?\s*(?:전임자|후임자)/;
 // 스스로 맺은 관계(지원·위탁·시설 사용·신청) — 그 관계의 조건이지 주민 일반에게 지우는 의무가 아니다
-const CONTRACT = /(?:수탁|위탁\s*받|위탁을\s*받|대행|보조사업|보조금|지원금|장학금|융자|지원\s*을?\s*받|지원대상|지원\s*대상|수혜|수급|신청|응모|참가|참여|출연|입주|입소|입교|입장|관람|이용|사용|대관|대여|임차|대부|차용|수강|교육생|수료|강사|회원|자원봉사|명예|수상|입상|선수|단원|출품|전시|입점|계약상대|계약\s*상대|낙찰|협약|인증\s*을?\s*받|지정\s*을?\s*받|선정된|선정\s*된|위촉|추천|후보|피추천|장학생|연구자|연구책임|용역|당사자|포상|대상자|기자|평가단|모니터|서포터즈|홍보대사|해설사|전세자)/;
+const CONTRACT = /(?:수탁|위탁\s*받|위탁을\s*받|대행|보조사업|보조금|지원금|장학금|융자|지원\s*을?\s*받|지원대상|지원\s*대상|수혜|수급|신청|응모|참가|참여|출연|입주|입소|입교|입장|관람|이용|사용|대관|대여|임차|대부|차용|수강|교육생|수료|강사|회원|자원봉사|명예|수상|입상|선수|단원|출품|(?<!발)전시|입점|계약상대|계약\s*상대|낙찰|협약|인증\s*을?\s*받|지정\s*을?\s*받|선정된|선정\s*된|위촉|추천|후보|피추천|장학생|연구자|연구책임|용역|당사자|포상|대상자|기자|평가단|모니터|서포터즈|홍보대사|해설사|전세자)/;
 const PERSON_TAIL = /(?:누구든지|자|사람|인|주|민|원|객|법인|단체|기관|업체|기업|업소|상인|학교|병원|의원|약국|어린이집|유치원|학원|시설|조합|회사|세대|가구|주체|상가|점포|건축물|공동주택|아파트|차량|자동차)$/;
 // 주어가 아닌 말(“또는”, “있는”, “하는” …)
 const NOT_TOPIC_NEUN = /(?:또는|에는|에서는|로는|에게는|와는|과는|보다는|까지는|부터는|로서는|로써는|하는|되는|있는|없는|않는|받는|갖는|맞는|짓는|맡는|묻는|닿는|넘는|남는|낳는|놓는|따르는|위하는|대하는|관하는|의하는|말하는|이르는|미치는|끼치는|해치는|어기는|지키는|갖추는|버리는|세우는|키우는|기르는|다루는|만드는|것은)$/;
@@ -136,10 +136,16 @@ export function subjectBefore(sentence, at) {
   const head = stripParen(sentence.slice(0, at)).replace(/^[\s①-⑳]+/, '');
   const who = head.match(/누구든지/);
   const toks = head.split(/\s+/).filter(Boolean);
+  let wants = null;
   for (let i = toks.length - 1; i >= 0; i--) {
     const t = toks[i].replace(/[,ㆍ]+$/, '');
     const m = t.match(/^(.*[가-힣)○])(은|는)$/);
     if (!m) continue;
+    // “설치하려는 경우에는”의 ‘하려는’은 주어가 아니다(의견제시 26-0082, 2026. 12. 14.)
+    if (/려는$/.test(t) && /^(?:경우|때)/.test(toks[i + 1] ?? '')) {
+      if (!wants) { let k = i; while (k > 0 && i - k < 8 && !/[,.]$/.test(toks[k - 1]) && !/(?:하며|하고|이며|으며|하되|한다|되며)$/.test(toks[k - 1])) k--; wants = { phrase: [...toks.slice(k, i), t.replace(/는$/, '')].join(' '), tail: t.replace(/는$/, '') }; }
+      continue;
+    }
     if (m[2] === '는' ? NOT_TOPIC_NEUN.test(t) || NOT_TOPIC_SHORT.test(t) : NOT_TOPIC_EUN.test(t)) continue;
     // 주어 앞 꾸밈말은 쉼표·앞 절 끝까지 (많아야 여덟 낱말)
     let j = i;
@@ -147,9 +153,30 @@ export function subjectBefore(sentence, at) {
     const phrase = [...toks.slice(j, i), m[1]].join(' ');
     // “누구든지”가 이 주어보다 뒤에 있으면 그쪽이 가깝다
     if (who && head.lastIndexOf('누구든지') > head.lastIndexOf(t) && !/누구든지[^.]{0,60}?(?:있도록|있게|않도록|없도록)/.test(head)) break;
-    return { phrase, tail: m[1].replace(/\s*등$/, '') };
+    // “건설사업자 등은”처럼 ‘등’만 따로 떨어진 주어는 앞 낱말이 끝말이다(2026. 12. 14., 의견제시 25-0316)
+    return { phrase, tail: phrase.replace(/\s*등$/, '').trim().split(/\s+/).pop() ?? '' };
   }
-  return who ? { phrase: '누구든지', tail: '누구든지' } : null;
+  if (who) return { phrase: '누구든지', tail: '누구든지' };
+  // 다른 주어가 없으면 “○○이 … 하려는 경우에는”의 ○○, 그것도 없으면 예전처럼 ‘하려는’ 꼴을 주어로 둔다(전국 저장본에서 허가 의무를 잃지 않게)
+  if (wants !== null) {
+    const cs = conditionSubject(sentence, at);
+    if (cs) return cs;
+    return wants;
+  }
+  return null;
+}
+
+/** 은·는 주어가 없는 의무 문장에서 “○○이(가) … 경우에는(때에는)”의 ○○ — 그 일을 하는 쪽. 의무 문장에만 쓴다 */
+// (“관외 양봉인이 벌통을 설치하려는 경우에는 군수에게 신고하여야 한다”, 의견제시 26-0082. 2026. 12. 14.)
+// 행정청의 제한ㆍ명령 문장(“장학생으로 선발된 사람이 … 때에는 지급을 정지할 수 있다”)의 주어로 쓰면 안 된다 — 거기서 ○○은 받는 쪽이다
+export function conditionSubject(sentence, at) {
+  const head = stripParen(sentence.slice(0, at)).replace(/^[\s①-⑳]+/, '');
+  const ga = head.match(/^((?:[^\s,]+\s+){0,5}?[^\s,]*[가-힣)])(?:이|가)\s+(?=[^,]*?(?:경우|때)(?:에는|에도|에|는)?(?:\s|,|$))/);
+  if (!ga || /(?:에게|에서|으로|로|와|과|의)$/.test(ga[1])) return null;
+  // 꾸밈말은 경우절 끝까지 붙여 둔다 — “민간인이 위원으로 위촉되는 때”의 위촉처럼 관계를 알아보게(대전 산사태취약지역지정위원회 조례 제6조, 2026. 12. 14.)
+  const rest = head.slice(ga[0].length), cut = rest.search(/(?:경우|때)(?:에는|에도|에|는)?(?:\s|,|$)/);
+  const clause = (ga[0] + (cut < 0 ? '' : rest.slice(0, cut))).trim();
+  return { phrase: clause || ga[1].trim(), tail: ga[1].trim().split(/\s+/).pop(), cond: true, subject: ga[1].trim() };
 }
 
 /** 주어의 갈래 — admin(행정기관·내부) / contract(지원·위탁·시설 사용 관계) / resident(주민·사업자 등) / thing(사람이 아님) */
@@ -180,7 +207,10 @@ export function subjectClass(subj, { residents = null, publics = null, ordName =
   const last = tail.split(/\s+/).pop();
   if (PLACE_TAIL.test(last)) return 'resident';
   if (ADMIN.test(last) || ADMIN_UNIT.test(' ' + last) || ADMIN.test(tail)) return 'admin';
-  if (CONTRACT.test(phrase)) return 'contract';
+  // 선거의 후보자는 지원ㆍ포상 후보가 아니다(의견제시 25-0020)
+  // 허가ㆍ승인ㆍ인가를 신청하려는 사람은 지원 신청인이 아니라 규제를 받는 쪽이다(“개발행위허가를 받으려는 자”, “공장의 설립 승인을 신청하려는 자”, 의견제시 17-0057ㆍ25-0269)
+  const permitApplicant = /(?:허가|승인|인가|면허|등록|신고)(?:을|를)?\s*(?:받으려|받고자|신청하려|신청하고자)/.test(phrase) && !/지원|보조|감면|장려|포상|보상|인증|지정/.test(phrase);
+  if (CONTRACT.test(phrase) && !permitApplicant && !/선거[^\s]*\s*(?:의\s*)?후보자/.test(phrase)) return 'contract';
   if (HEAD_TAIL.test(tail)) return 'admin';
   if (!PERSON_TAIL.test(last)) return 'thing';
   // 예전에는 주민으로 보던 주어 가운데 행정 쪽 사람 — 줄은 남기고 참고로(staff)
@@ -205,11 +235,14 @@ const PERMIT = /(?:신고하|(?:허가|승인|인가|면허)를?\s*받|등록을
 const WANTS = /(?:희망하는|하려는|되려는|되고자\s*하는|하고자\s*하는|받으려는|받고자\s*하는|얻으려는|얻고자\s*하는)/;
 const PAPER = /(?:제출|신청|첨부|기재|작성|날인|요청|청구)하$/;
 const FUNDED = /(?:경비|보조금|지원금|사업비|운영비|재정)(?:을|를)?\s*(?:지원|교부|보조)\s*받(?:은|는)|지원을?\s*받(?:은|는)/;
-const DUTY = /(?:여야|해야|어야|아야)\s*(?:한다|하며|하고|합니다|할\s*것)|(?:을|를)\s*(?:진다|부담한다)/g;
+// “거쳐야ㆍ갖춰야ㆍ지켜야”처럼 줄어든 꼴도(의견제시 25-0269, 2026. 12. 14.)
+const DUTY = /(?:여야|해야|어야|아야|쳐야|춰야|켜야|져야|혀야|겨야|워야|와야|둬야|줘야)\s*(?:한다|하며|하고|합니다|할\s*것)|(?:을|를)\s*(?:진다|부담한다)/g;
 const BAN = /(?:하여서는|해서는|되어서는|하여선|여서는|어서는|아서는|해서도|하여서도)\s*(?:아니\s*된다|안\s*된다|아니된다|안된다|아니\s*되며|안\s*되며)|(?<![가-힣])수\s*없(?:다|으며|고)|(?:하지|받지|되지)\s*못한다|(?:금지|제한)(?:한다|된다|하며|되며)/g;
+const ONLY_IF = /(?:자|경우|때|사람|업자|업체)(?:에)?만\s[^.]{0,60}?(?:할\s*수\s*있다|수리한다|수리할\s*수\s*있다|허가한다|허가할\s*수\s*있다)/g;
 const ADMIN_LIMIT = /(?:을|를)\s*(?:제한|금지|중지|정지|폐쇄)(?:할|하게\s*할|시킬)\s*수\s*있(?:다|으며|고)|(?:을|를)\s*(?:제한|금지)하여야\s*한다/g;
 const ORDER = /(?:을|를|도록)\s*(?:명|명령)(?:할\s*수\s*있(?:다|으며|고)|하여야\s*한다|한다)|출입(?:하여|하게\s*하여)[^.]{0,60}?(?:조사|검사|점검|확인)(?:하게\s*)?(?:할|하게\s*할)\s*수\s*있/g;
-const MONEY = /(과태료|과징금|이행강제금|부담금)(?:[^.]{0,40}?(?:을|를))?\s*(?:부과(?:ㆍ징수)?(?:한다|할\s*수\s*있(?:다|으며)|하여야\s*한다|하며)|징수(?:한다|할\s*수\s*있다|하여야\s*한다)|물린다|내야\s*한다|납부하여야\s*한다)|(과태료|과징금|이행강제금)에\s*처한다/g;
+// 가산금ㆍ연체금 — 사용료를 늦게 낸 데 물리는 돈도 법률 근거가 필요하다(의견제시 15-0193ㆍ11-0290, 2026. 12. 14.)
+const MONEY = /(과태료|과징금|이행강제금|부담금|가산금|연체금)(?:[^.]{0,40}?(?:을|를))?\s*(?:부과(?:ㆍ징수)?(?:한다|할\s*수\s*있(?:다|으며)|하여야\s*한다|하며)|징수(?:한다|할\s*수\s*있다|하여야\s*한다)|물린다|내야\s*한다|납부하여야\s*한다)|(과태료|과징금|이행강제금)에\s*처한다/g;
 // 시설 사용·지원·위탁 관계에서 행정청이 하는 제한·명령 — 관계의 조건
 const RELATION = /혜택|포상|상영|사용|이용|대관|대여|입장|관람|입주|입소|참가|참여|지원|보조|위탁|수탁|위촉|수강|열람|대부|임대|출연|협약|계약|회원|강의|교육생|인증|지정/;
 const NOT_RULE_TITLE = /^(?:정의|준용|다른\s*(?:법령|법률|조례)과의\s*관계|시행규칙|위임|규제의\s*재검토)$/;
@@ -241,13 +274,21 @@ export function limitsIn(sentence, opt = {}) {
   scan(BAN, 'ban', (m) => {
     const s = subj(m), c = subjectClass(s, opt);
     if (c === 'resident') return s.phrase;
+    // 공무원ㆍ위원이라도 정당 가입ㆍ퇴직 후 취업을 막는 것은 기본권 제한이다(의견제시 19-0344ㆍ17-0254ㆍ17-0141ㆍ14-0167, 2026. 12. 14.)
+    if ((c === 'staff' || c === 'admin') && (/당적|정당에?\s*가입/.test(flat) || (/퇴직|전[ㆍ·]?\s*현직|전직/.test(flat) && /취업|임원|직원이?\s*될/.test(flat)))) return s.phrase;
     if (c === 'staff') return { who: s.phrase, staff: true };
+    // 사람 아닌 주어로 적은 입지ㆍ설치 금지(“○○시설물에는 기계식주차장을 설치할 수 없다”) — 그 일을 하려는 사람을 막는다(의견제시 19-0094ㆍ18-0120ㆍ15-0066)
+    if ((c === 'thing' || c === 'none') && /수\s*없/.test(m[0]) && /(?:설치|설립|건축|신축|증축|개축|사육|영업|개설|입점|이전)(?:을|를)?\s*(?:할|하지)\s*$/.test(flat.slice(0, m.index)) && !/지원|보조|위탁|사용허가|대관/.test(flat) && !(subj(m)?.tail && String(opt.ordName ?? '').replace(/\s+/g, '').includes(subj(m).tail.replace(/\s+/g, '')))) return '(그 일을 하려는 사람)'; // 조례가 두는 시설 자체(“야외 정자는 … 설치할 수 없다”)는 시가 하는 일
     // 주어 없는 금지(“… 행위를 하여서는 아니 된다”)는 상대가 정해지지 않은 것 — 내부 사람·관계 말이 문장에 없을 때만
     if (c === 'none' && /아니\s*된다|안\s*된다|아니된다|안된다/.test(m[0]) && !RELATION.test(flat) && !ADMIN.test(flat.slice(0, m.index).split(/\s+/).slice(-6).join(' ').replace(/[은는이가을를의에]$/, ''))) return '(주어 없음)';
+    // 주어 없이 행위를 막는 문장(“군 관할 바다 전역에서는 골재채취를 금지한다”, “그 설치 개수를 제한한다”) — 누구의 행위든 막는다(의견제시 22-0114ㆍ21-0064, 2026. 12. 14.)
+    if (c === 'none' && /^(?:금지|제한)(?:한다|된다)/.test(m[0]) && /(?:을|를)\s*$/.test(flat.slice(0, m.index)) && !RELATION.test(flat) && !/심의|회의|안건|예산|지원|위원/.test(flat)) return '(주어 없음)';
     // 장소를 두고 한 금지(“금연구역에서는 흡연을 할 수 없다”)
     if (c === 'none' && /수\s*없/.test(m[0]) && /(?:에서는|안에서|내에서)\s/.test(flat.slice(0, m.index)) && !RELATION.test(flat)) return '(주어 없음)';
     return false;
   });
+  // “신고를 한 자만 영업을 할 수 있다”, “거리 기준에 맞는 경우에만 수리한다” — 요건을 덧붙여 나머지를 막는다(의견제시 25-0239ㆍ24-0131ㆍ26-0193, 2026. 12. 14.)
+  scan(ONLY_IF, 'ban', () => (/지원|보조|감면|포상|보상|수당|선정|장학|위탁|사용허가|대관|이용/.test(flat) ? false : '(요건을 갖춘 사람만)'));
   scan(ADMIN_LIMIT, 'ban', (m) => {
     const s = subj(m), c = subjectClass(s, opt);
     if (c !== 'admin' && c !== 'none') return false;
@@ -273,7 +314,7 @@ export function limitsIn(sentence, opt = {}) {
     return s ? `${s.phrase}(행정청의 명령·조사)` : '(행정청의 명령·조사)';
   });
   scan(DUTY, 'duty', (m) => {
-    const s = subj(m), c = subjectClass(s, opt);
+    const s = subj(m) ?? conditionSubject(flat, m.index), c = subjectClass(s, opt);
     const b0 = flat.slice(0, m.index);
     if (s && /민원인$/.test(s.tail) && (/비밀번호[가를]?\s*노출되지\s*(?:않|아니\s*하?)\s*도록\s*하$/.test(b0) || /비밀번호를\s*(?:신청|입력|설정|등록)\s*하$/.test(b0))) return false;
     // 2026. 12. 12. 구체적 행위가 없는 ‘선량한 이용자ㆍ관리자로서의 의무’, 시가 준 행동요령을 따르라는 문장은 선언이다
@@ -293,6 +334,8 @@ export function limitsIn(sentence, opt = {}) {
     if (s && /융자금|대출금/.test(flat) && /(?:통지서?|통보|명령)를?\s*받은\s*(?:자|사람)$/.test(s.phrase) && /(?:상환|반환|납부|반납)하?$/.test(b0.trim())) return false;
     if (s && c === 'resident' && /금융\s*기관$/.test(s.tail) && /융자금/.test(flat)) return { who: s.phrase, staff: true };
     if (c === 'staff') return SOFT.test(flat.slice(0, m.index + 2)) ? false : { who: s.phrase, staff: true };
+    // 주어 없이 “○○을 하려는 경우에는 … 동의ㆍ허가를 받아야(확보하여야) 한다” — 그 일을 하려는 사람에게 지운 요건이다(의견제시 15-0139ㆍ15-0154ㆍ16-0177ㆍ17-0124, 2026. 12. 14.)
+    if ((c === 'none' || (c === 'thing' && /려$/.test(s?.tail ?? ''))) && /(?:하려는|하고자\s*하는|하려고\s*하는)\s*경우(?:에는|에)?\s/.test(b0) && /(?:동의|허가|승인|인가|면허)(?:를|을)?\s*받$|(?:확보|설치)하$|갖추$/.test(b0.trim()) && !/(?:시장|군수|구청장|도지사|교육감|지방자치단체|시는|군은|구는|도는)/.test(b0) && !RELATION.test(b0.replace(/개발행위|국가지원/g, ''))) return '(그 일을 하려는 사람)';
     if (c !== 'resident') return false;
     // 주어 자리에 시설이 오고 하는 쪽이 행정청(“○○시설은 시장이 관리ㆍ운영하여야 한다”)이면 행정 의무다(2026. 12. 13.)
     if (/(?:시장|군수|구청장|도지사|교육감)[이가]\s+(?:직접\s*)?[가-힣ㆍ·]{2,8}(?:\s*(?:및|또는)\s*[가-힣ㆍ·]{2,8})?\s*하?$/.test(b0)) return false;
@@ -301,9 +344,12 @@ export function limitsIn(sentence, opt = {}) {
     if (s && /조명시설$/.test(s.tail.replace(/\s+/g, '')) && /도로\s*조명|가로등|보안등|안전\s*조명/.test(opt.ordName ?? '') && !/시행자|허가|협의|인계|이관|설치하는\s*자|사업\s*지역|사업\s*부서|개별\s*사업/.test(flat)) return false;
     if (SOFT.test(flat.slice(0, m.index + 2))) return false;
     const before = flat.slice(0, m.index);
-    if (PASSIVE.test(before) || BENEFIT.test(before)) return false;
+    // “지정받으려는 경우에는 … 허가를 받아야 한다”처럼 허가를 받게 한 것은 혜택 신청 절차가 아니다(전국 저장본, 2026. 12. 14.)
+    if (PASSIVE.test(before) || (BENEFIT.test(before) && !isPermit(before))) return false;
     // 무엇을 하려는 사람이 내는 신청서·서류 — 절차를 적은 문장이다(“분석을 의뢰하고자 하는 자는 의뢰서를 제출하여야 한다”)
     if (WANTS.test(s.phrase) && PAPER.test(before)) return false;
+    // “주민이 의견제출을 하려는 경우에는 의견제출서를 … 제출해야 한다” — 바라는 쪽의 신청 절차(대전 규칙 의견 제출 조례 제5조, 2026. 12. 14.)
+    if (s.cond && /(?:하려는|하고자\s*하는|하려고\s*하는|신청하는|요청하는|하는)\s*$/.test(s.phrase) && /(?:제출|신청|첨부|기재|작성|표시|요청|청구)(?:하|해)?$/.test(before.trim())) return false;
     // 바라는 사람ㆍ되려는 사람이 내는 신청서ㆍ서약서 — 신청하는 쪽의 절차다(2026. 12. 13., 전국 180건)
     if (/(?:희망하는|요청하려는|되려는|되고자\s*하는|(?:기증|기탁|기부|청구|제안|의뢰|입사|체험|자문|매도)(?:을|를)?\s*(?:하려는|하고자\s*하는))/.test(s.phrase) && /(?:(?:제출|신청|첨부|기재|작성|요청|청구)하?|붙)$/.test(before)) return false;
     // 분쟁 조정을 원하는 사람의 신청서 — 동의 요건ㆍ비용을 더한 문장은 남긴다(2026. 12. 13.)
@@ -312,7 +358,7 @@ export function limitsIn(sentence, opt = {}) {
     if (/(?:지원|보조금|교부|지급|보전)\s*(?:신청서|청구서)(?:를|을)?[^.]{0,40}(?:제출|신청|청구)하$/.test(before)) return false;
     if (/(?:제외|포함|위촉|해촉|임명|선임|선정)하$/.test(before) || /책무(?:를|와)?\s*$/.test(before.replace(/[을를]\s*$/, '')) || /권리와\s*책무를\s*$/.test(before)) return false;
     if (FUNDED.test(before)) return false;
-    return s.phrase;
+    return s.cond ? s.subject : s.phrase;
   });
   return out;
 }
@@ -922,6 +968,9 @@ const NOT_BENEFIT = /누구든지|요청(?:을)?\s*받|통보(?:를)?\s*받|소�
 /** 그 줄이 스스로 맺은 관계 안의 조건인가 — 까닭 글 | null */
 export function selfRelation(who, sentence, ordName = '', title = '') {
   const w = String(who ?? ''), s = String(sentence ?? '');
+  // 허가ㆍ승인을 받으려는 사람은 혜택을 받는 쪽이 아니라 규제를 받는 쪽이다(의견제시 17-0057ㆍ22-0020, 2026. 12. 14.)
+  const permitApplicant = /(?:허가|승인|인가|면허)(?:을|를)?\s*(?:받으려|받고자|신청하려|신청하고자)/.test(w) && !/지원|보조|감면|장려|포상|보상|인증|지정/.test(w);
+  if (permitApplicant) return null;
   if (SELF_WHO.test(w)) return `주어 “${w.replace(/\(.*$/, '')}”는 지원·지정·계약으로 시와 관계를 맺은 쪽입니다.`;
   if (SELF_SENT.test(s)) return '계약·협약이나 감면·유예 신청처럼 스스로 맺은 관계의 절차입니다.';
   const m = String(ordName).match(SELF_ORD);

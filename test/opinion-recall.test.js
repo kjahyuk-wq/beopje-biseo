@@ -1,0 +1,62 @@
+// 권리 제한 검사 — 법제처 의견제시 사례 문장으로 놓침을 잰다(2026. 12. 14.)
+// 자료: test/fixtures/opinion-rights-cases.json (정답은 원문 결론을 손으로 확인한 값, regulation-review/법제처_의견제시사례/정답지_권리제한.json)
+// 숫자가 내려가면(놓침이 늘면) 실패한다. 규칙을 더 잘 고쳐 숫자가 오르면 아래 기준을 올린다.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { limitsIn, rightsCollector } from '../src/checkup/rights.js';
+
+const data = JSON.parse(readFileSync(new URL('./fixtures/opinion-rights-cases.json', import.meta.url), 'utf8'));
+
+function tierOf(c) {
+  const name = String(c.ordName || '가나시 사무에 관한 조례').replace(/\s*\((?:추정|조례명 미상|지역 미상|행정규칙)[^)]*\)/g, '')
+    .replace(/\s*(?:일부|전부)?\s*개정\s*(?:조례)?\s*안$|\s*\(안\)$/, '').replace(/안$/, '').trim();
+  const articles = c.sentences.map((s, i) => ({ label: `제${i + 5}조`, title: '사항', text: `제${i + 5}조(사항) ${s.text}` }));
+  const ord = { name, mst: c.id, link: `x${c.id}`, articles, kind: /규칙$/.test(name) ? '규칙' : '조례', addenda: [], annexes: [] };
+  const col = rightsCollector();
+  col.add(ord, { name, mst: ord.mst, link: ord.link, department: '', kind: ord.kind });
+  const items = col.groups(new Map()).flatMap((g) => g.items);
+  return items.length ? Math.min(...items.map((i) => i.tier)) : 0;
+}
+
+test('법제처가 위임 없이 불가라 한 사례 문장을 찾는 수가 줄지 않는다(사례 199건, 2026. 12. 14. 기준 1ㆍ2단 36, 3단 22)', () => {
+  const pos = data.cases.filter((c) => c.verdict === '불가' && c.basis === '없음').map(tierOf);
+  assert.ok(pos.length >= 190, `사례 ${pos.length}`);
+  const found = pos.filter((t) => t > 0).length, flagged = pos.filter((t) => t === 1 || t === 2).length;
+  assert.ok(found >= 58, `찾음 ${found}`);
+  assert.ok(flagged >= 36, `확인 필요 ${flagged}`);
+});
+
+test('법제처가 가능이라 한 사례를 확인 필요로 올리는 오탐이 늘지 않는다(가능ㆍ근거 불명 81건 중 3건)', () => {
+  const neg = data.cases.filter((c) => c.verdict === '가능' && c.basis === '불명').map(tierOf);
+  assert.ok(neg.filter((t) => t === 1 || t === 2).length <= 3);
+});
+
+test('“○○이 … 하려는 경우에는 … 하여야 한다”의 주어는 ○○이다(의견제시 26-0082)', () => {
+  const h = limitsIn('관외 양봉인이 거창군에 벌통을 설치하려는 경우에는 군수에게 신고하여야 한다', {});
+  assert.deepEqual(h.map((x) => [x.type, x.who]), [['duty', '관외 양봉인']]);
+  // 행정청이 제한하는 문장에서 ○○은 받는 쪽이다 — 주어로 삼지 않는다(전국 저장본 208건이 빠질 뻔함)
+  const a = limitsIn('장학생으로 선발된 사람이 다음 각 호의 어느 하나에 해당하는 경우에는 장학금 지급을 정지할 수 있다', {});
+  assert.equal(a[0]?.who, '(행정청의 제한)');
+  // 바라는 쪽의 신청 서류ㆍ위촉된 위원의 서약서는 잡지 않는다(대전 조례)
+  assert.deepEqual(limitsIn('주민이 의견제출을 하려는 경우에는 별지 서식의 의견제출서를 작성하여 시장에게 제출해야 한다', {}), []);
+  assert.deepEqual(limitsIn('이 경우 민간인이 위원으로 위촉되는 때에는 이에 대한 서약서를 작성하여 시장에게 제출하여야 한다', {}), []);
+});
+
+test('허가를 받으려는 사람은 혜택 관계가 아니다, 발전시설의 ‘전시’는 전시가 아니다(의견제시 17-0057ㆍ25-0269)', () => {
+  assert.equal(limitsIn('태양광 발전시설에 대한 개발행위허가를 받으려는 자는 인근지역에 거주하는 주민 2분의 1 이상의 동의를 받아야 한다', {})[0]?.type, 'duty');
+  assert.equal(limitsIn('공장의 설립 승인을 신청하려는 자는 주민설명회 개최 등 주민의견을 수렴하는 절차를 거쳐야 한다', {})[0]?.type, 'duty');
+});
+
+test('주어 없는 금지ㆍ요건, 입지 금지, 기본권 제한, 가산금(의견제시 22-0114ㆍ15-0139ㆍ19-0094ㆍ19-0344ㆍ25-0239ㆍ15-0193)', () => {
+  assert.equal(limitsIn('군 관할 바다 전역에서는 골재채취를 금지한다', {})[0]?.type, 'ban');
+  assert.equal(limitsIn('가축사육 제한지역에서 축사를 증축하려는 경우에는 해당 지역 세대주 총 수의 30퍼센트 이상의 동의를 받아야 한다', {})[0]?.type, 'duty');
+  assert.equal(limitsIn('구청장이 지정한 용도의 시설물에는 기계식주차장을 설치할 수 없다', {})[0]?.type, 'ban');
+  assert.equal(limitsIn('주민자치회 위원은 위촉된 다음날부터 그 직에 있는 동안은 당적을 가질 수 없다', {})[0]?.staff, undefined);
+  assert.equal(limitsIn('속초시장에게 낚시어선업 신고를 한 낚시어선업자만 속초시 관할 수역에서 영업을 할 수 있다', {})[0]?.type, 'ban');
+  assert.equal(limitsIn('노외주차장 주차요금을 납부하지 아니한 자에게는 가산금을 부과한다', {})[0]?.type, 'money');
+  // 행정이 스스로 하는 일(회의 소집 통지)은 잡지 않는다
+  assert.deepEqual(limitsIn('회의를 소집하고자 하는 경우에는 회의 개최일 5일 전까지 안건을 각 위원에게 통지하여야 한다', {}), []);
+  // 조례가 두는 시설 자체의 설치 장소는 시가 정하는 일이다
+  assert.deepEqual(limitsIn('야외 정자는 다음 각 호의 어느 하나에 해당하는 장소에는 설치할 수 없다', { ordName: '영주시 야외 정자 설치 및 관리 조례' }), []);
+});
