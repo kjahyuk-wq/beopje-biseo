@@ -21,6 +21,7 @@
  */
 import { compact, escRe as esc } from '../bill/text.js';
 import { eulReul } from '../ordinance/josa.js';
+import { limitsIn } from '../checkup/rights.js';
 import { lawAbbrs, citedArticles, citedChainSpans, otherUnit, REGION_NAMES } from './check.js';
 
 export const ITEMS = [
@@ -407,8 +408,27 @@ export function selfCheck(draft, refs) {
   set('4', null, res['4'].found.length ? '상위법과 같은 문장이 있습니다 — 읽기 편하게 둔 것인지, 옮겨 적기만 한 것인지 담당자가 판단하세요.' : '상위법과 글자 그대로 같은 문장은 찾지 못했습니다 — 뜻만 같게 옮긴 문장은 담당자가 확인하세요.');
   res['4'].auto = false;
 
-  // 5. 위임사항 미기재 — 규칙으로 가를 수 없다
-  set('5', null, '위임받은 사항 말고 별개 내용을 정했는지는 규칙으로 가를 수 없습니다 — 담당자가 위임 조항과 맞대어 확인하세요.');
+  // 5. 위임사항 미기재 — 대체로 규칙으로 가를 수 없다. 다만 법제처가 거듭 위임 범위 밖이라 한 꼴은 짚는다(2026. 12. 14. 사례 대조)
+  //   거주기간 요건: 의견제시 15-0139(논산 가축사육 거주 5년), 19-0208(봉화 주민등록 이전 거주 기간), 26-0193(태양광 개발행위허가 거주 기간) — 사례 6건 모두 불가, 가능 0건
+  //   주민 동의 요건: 17-0057(태양광 주민 2분의 1 동의) 등 — 불가 5건, 가능 1건, 조건부 2건
+  //   위임받은 조에서 권리제한 검사(checkup/rights.js)가 찾은 주민의 의무ㆍ금지ㆍ제한은 ‘참고’로 붙인다 — 법령이 맡긴 범위 안인지 담당자가 볼 것
+  const RESIDE = /(?:주민등록|전입|거주|주소)[^.]{0,40}?(?:\d+|[일이삼사오육칠팔구십])\s*(?:년|개월)\s*(?:이상|미만|이\s*지나|을\s*초과|이\s*경과)|(?:\d+|[일이삼사오육칠팔구십])\s*(?:년|개월)\s*이상[^.]{0,15}?(?:거주|주민등록)/;
+  const CONSENT = /(?:주민|세대주|세대|거주자|토지\s*소유자|소유자|이해관계인|이장|마을)[^.]{0,60}?(?:\d+\s*분의\s*\d+|\d+\s*퍼센트|\d+\s*%|과반수|전원)\s*(?:이상)?(?:의)?\s*(?:서면\s*)?동의|(?:주민|마을|이장)[^.]{0,20}?동의(?:서)?를\s*(?:받|첨부|제출)/;
+  if (deleg.length) for (const a of articles) {
+    if (/목적|정의/.test(a.title ?? '')) continue;
+    const recv = deleg.some((d) => citedIn(a.text, d.law, abbrs).has(d.label));
+    for (const s of sentencesOf(a.text)) {
+      const r = RESIDE.test(s), c = !r && CONSENT.test(s);
+      if (r || c) {
+        res['5'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — ${r ? '거주기간' : '주민 동의'} 요건을 붙였습니다. 법령이 조례에 맡긴 것이 시설ㆍ지역의 기준이면 ${r ? '거주기간 같은 사람의 요건' : '주민 동의 같은 절차 요건'}까지 맡긴 것으로 보기 어렵다는 것이 법제처 의견입니다(의견제시 ${r ? '15-0139, 19-0208' : '17-0057'}). 위임 조항이 이 요건을 맡겼는지 확인하세요.` });
+        continue;
+      }
+      if (!recv) continue;
+      const h = limitsIn(s, { ordName: draft.title }).filter((x) => !x.staff && /^(?:ban|duty|order|money)$/.test(x.type) && !/^\(행정청/.test(x.who ?? ''));
+      if (h.length) res['5'].found.push({ article: joName(a), lv: 3, why: '위임받은 조의 주민 의무ㆍ제한', detail: `“${clip(s)}” — 위임받은 조에 주민의 의무나 제한이 있습니다. 법령이 조례에 맡긴 범위 안의 내용인지(대상을 넓히거나 요건을 더하지 않았는지) 보세요.` });
+    }
+  }
+  set('5', null, res['5'].found.some((x) => x.lv === 2) ? '법령에 없는 요건으로 보이는 문장이 있습니다 — 위임 조항이 그것까지 맡겼는지 담당자가 확인하세요.' : '위임받은 사항 말고 별개 내용을 정했는지는 규칙으로 가를 수 없습니다 — 담당자가 위임 조항과 맞대어 확인하세요.');
   res['5'].auto = false;
 
   // 6. 강행규정 → 임의규정: 법령 “…를 둔다·설치하여야 한다·수립하여야 한다” ↔ 조례 “…를 둘 수 있다·설치할 수 있다·수립할 수 있다”

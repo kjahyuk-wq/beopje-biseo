@@ -209,7 +209,7 @@ export function subjectClass(subj, { residents = null, publics = null, ordName =
   if (ADMIN.test(last) || ADMIN_UNIT.test(' ' + last) || ADMIN.test(tail)) return 'admin';
   // 선거의 후보자는 지원ㆍ포상 후보가 아니다(의견제시 25-0020)
   // 허가ㆍ승인ㆍ인가를 신청하려는 사람은 지원 신청인이 아니라 규제를 받는 쪽이다(“개발행위허가를 받으려는 자”, “공장의 설립 승인을 신청하려는 자”, 의견제시 17-0057ㆍ25-0269)
-  const permitApplicant = /(?:허가|승인|인가|면허|등록|신고)(?:을|를)?\s*(?:받으려|받고자|신청하려|신청하고자)/.test(phrase) && !/지원|보조|감면|장려|포상|보상|인증|지정/.test(phrase);
+  const permitApplicant = /(?:허가|승인|인가|면허|등록|신고)(?:을|를)?\s*(?:받으려|받고자|신청하려|신청하고자|신청하는|신청한)/.test(phrase) && !/지원|보조|감면|장려|포상|보상|인증|지정/.test(phrase);
   if (CONTRACT.test(phrase) && !permitApplicant && !/선거[^\s]*\s*(?:의\s*)?후보자/.test(phrase)) return 'contract';
   if (HEAD_TAIL.test(tail)) return 'admin';
   if (!PERSON_TAIL.test(last)) return 'thing';
@@ -969,7 +969,7 @@ const NOT_BENEFIT = /누구든지|요청(?:을)?\s*받|통보(?:를)?\s*받|소�
 export function selfRelation(who, sentence, ordName = '', title = '') {
   const w = String(who ?? ''), s = String(sentence ?? '');
   // 허가ㆍ승인을 받으려는 사람은 혜택을 받는 쪽이 아니라 규제를 받는 쪽이다(의견제시 17-0057ㆍ22-0020, 2026. 12. 14.)
-  const permitApplicant = /(?:허가|승인|인가|면허)(?:을|를)?\s*(?:받으려|받고자|신청하려|신청하고자)/.test(w) && !/지원|보조|감면|장려|포상|보상|인증|지정/.test(w);
+  const permitApplicant = /(?:허가|승인|인가|면허)(?:을|를)?\s*(?:받으려|받고자|신청하려|신청하고자|신청하는|신청한)/.test(w) && !/지원|보조|감면|장려|포상|보상|인증|지정/.test(w);
   if (permitApplicant) return null;
   if (SELF_WHO.test(w)) return `주어 “${w.replace(/\(.*$/, '')}”는 지원·지정·계약으로 시와 관계를 맺은 쪽입니다.`;
   if (SELF_SENT.test(s)) return '계약·협약이나 감면·유예 신청처럼 스스로 맺은 관계의 절차입니다.';
