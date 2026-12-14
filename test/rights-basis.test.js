@@ -206,3 +206,13 @@ test('2026. 12. 12. 걸러 낸 문형: 법을 넘는 것은 내리지 않는다'
   assert.equal(manualBasis({ title: '정수처분', sentences: ['시장은 수도요금을 체납한 자에 대하여 급수를 정지할 수 있다'] }, { ordName: '가나시 수도 급수 조례', allText: '「수도법」' }), null, '시행령 제53조의3 밖의 급수정지');
   assert.equal(manualBasis({ title: '경관지구 안의 건축제한', sentences: ['경관지구 안에서는 건축물 외벽에 실외기를 설치할 수 없다'] }, { ordName: '가나시 도시계획 조례', allText: '「국토의 계획 및 이용에 관한 법률」' }), null);
 });
+
+test('버스 공공관리제: 재정지원금 관리ㆍ정산ㆍ보고만 법 제50조(보조 방법)로 낮추고 안전운행 준수는 그대로(의견제시 26-0251, 2026. 12. 14.)', () => {
+  const opt = { ordName: '수원시 시내버스 공공관리제 운영에 관한 조례', allText: '' };
+  const b = (s) => manualBasis({ title: '', sentences: [s] }, opt)?.id ?? null;
+  assert.equal(b('운송사업자는 별도의 수입금관리 계정을 설치ㆍ운영하고, 재정지원금 및 운송수입금 등을 공정하고 투명하게 처리하여야 한다'), 'bus-50-2');
+  assert.equal(b('운송사업자는 중지일로부터 1년 이내에 재정지원금 정산을 완료하여야 한다'), 'bus-50-2');
+  assert.equal(b('운송사업자는 안전운행을 위하여 다음 각 호의 내용을 준수하여야 한다'), null);
+  // 다른 조례에서는 맞추지 않는다
+  assert.equal(manualBasis({ title: '', sentences: ['운송사업자는 재정지원금 정산을 완료하여야 한다'] }, { ordName: '가나시 택시 조례', allText: '' })?.id ?? null, null);
+});
