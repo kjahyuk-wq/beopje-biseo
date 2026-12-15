@@ -71,7 +71,7 @@ function tableRows(t, count) {
   });
 }
 
-function sectionBlocks(raw, blocks, count = cellBudget()) {
+function sectionBlocks(raw, blocks, count = cellBudget(), fills = []) {
   const stack = []; // 열린 표 { level, rows: Map<row, Map<col, paras>>, cell }
   let skipLevel = -1;
   const popTable = () => {
@@ -97,7 +97,9 @@ function sectionBlocks(raw, blocks, count = cellBudget()) {
         if (!t.rows.has(row)) t.rows.set(row, new Map());
         t.cell = [];
         // 합친 칸 짜임(가로·세로 폭, 칸 너비) — 별표를 새로 그릴 때 원래 표 그대로 (열거하지 않음, 2026. 12. 15.)
-        Object.defineProperty(t.cell, 'span', { value: { cs: span, rs: Math.max(1, r.body.readUInt16LE(14)), w: r.body.length >= 20 ? r.body.readUInt32LE(16) : 0 } });
+        // 대각선(테두리·배경 번호 → 문서 정보의 대각선 모양) — 별표 머리 칸 “감점구분 / 감점사유” 같은 칸을 원래대로 그리려고
+        const fid = r.body.length >= 34 ? r.body.readUInt16LE(32) : 0;
+        Object.defineProperty(t.cell, 'span', { value: { cs: span, rs: Math.max(1, r.body.readUInt16LE(14)), w: r.body.length >= 20 ? r.body.readUInt32LE(16) : 0, diag: fills[fid - 1] ?? null } });
         t.rows.get(row).set(col, { paras: t.cell, span });
       }
       continue;
@@ -110,6 +112,26 @@ function sectionBlocks(raw, blocks, count = cellBudget()) {
     if (t) t.cell?.push(text); else blocks.push({ type: 'para', text });
   }
   while (stack.length) popTable();
+}
+
+/**
+ * 문서 정보(DocInfo)의 테두리·배경(BORDER_FILL)마다 대각선 — 'back'(＼), 'slash'(／), 없으면 null. 번호는 1부터(칸의 borderFillID)
+ * HWP 5.0 문서 형식: 속성 UINT16의 bit 2~4가 Slash, bit 5~7이 BackSlash 대각선 모양. 읽지 못하면 빈 목록(대각선 없이 그림)
+ */
+function borderFillDiagonals(cfb, CFB, flags) {
+  try {
+    const e = CFB.find(cfb, 'DocInfo');
+    if (!e) return [];
+    let raw = Buffer.from(e.content);
+    if (flags & 1) raw = zlib.inflateRawSync(raw, { maxOutputLength: 20 * 1024 * 1024 });
+    const out = [];
+    for (const r of records(raw)) {
+      if (r.tag !== 16 + 4 || r.body.length < 2) continue; // HWPTAG_BORDER_FILL
+      const p = r.body.readUInt16LE(0);
+      out.push((p >> 5) & 7 ? 'back' : (p >> 2) & 7 ? 'slash' : null);
+    }
+    return out;
+  } catch { return []; }
 }
 
 export function hwp5Blocks(buf) {
@@ -126,6 +148,7 @@ export function hwp5Blocks(buf) {
     .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
   const blocks = [];
   const count = cellBudget(); // 문서 전체에서 펼친 표 칸 수
+  const fills = borderFillDiagonals(cfb, CFB, flags);
   let left = 200 * 1024 * 1024; // 섹션을 푼 크기 합계 상한 (zip.js ZIP_LIMITS와 같게)
   for (const [, e] of sections) {
     let raw = Buffer.from(e.content);
@@ -137,7 +160,7 @@ export function hwp5Blocks(buf) {
       }
       left -= raw.length;
     }
-    sectionBlocks(raw, blocks, count);
+    sectionBlocks(raw, blocks, count, fills);
   }
   return blocks;
 }

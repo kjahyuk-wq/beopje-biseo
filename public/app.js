@@ -1327,6 +1327,8 @@ function setBusy(on) {
     const b = $('#' + id); if (!b) continue;
     if (busy.has(id)) { if (!b.dataset.label) b.dataset.label = b.textContent; b.textContent = '진행 중…'; b.setAttribute('aria-busy', 'true'); b.disabled = true; }
     else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; b.removeAttribute('aria-busy'); }
+    // 이어서 고치기 단추는 위 START에 없어 따로 켠다 — 개정안 작업이 끝났는데 꺼진 채로 남던 것(2026. 12. 15.)
+    if (id === 'moreRun' && !busy.has(id)) b.disabled = false;
   }
   updateRunning();
 }

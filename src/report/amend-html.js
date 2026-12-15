@@ -13,19 +13,32 @@ const segHtml = (segs) => segs.map((g) => (g.u ? `<mark>${h(g.s)}</mark>`
   : g.s.split(DASHES).map((p) => (DASHES.test(p) ? '<span class="dash" title="현행과 같음">⋯</span>' : h(p))).join(''))).join('');
 /** 대비표 칸 안의 별표 표 — 한글 파일과 같은 annexGrid(칸은 글자 또는 밑줄 조각) */
 const gridHtml = (grid) => `<div class="scroll"><table class="annex">${grid.map((r, i) => `<tr>${r.map((c, k) => {
-  const tag = i === 0 && grid.head ? 'th' : 'td', span = r.spans?.[k] ?? 1;
-  return `<${tag}${span > 1 ? ` colspan="${span}"` : ''}>${Array.isArray(c) ? segHtml(c) : h(c)}</${tag}>`;
+  const tag = i === 0 && grid.head ? 'th' : 'td', span = r.spans?.[k] ?? 1, rs = r.rs?.[k] ?? 1;
+  if (rs === 0) return ''; // 위 칸에 세로로 합쳐짐
+  return `<${tag}${span > 1 ? ` colspan="${span}"` : ''}${rs > 1 ? ` rowspan="${rs}"` : ''}>${Array.isArray(c) ? segHtml(c) : h(c)}</${tag}>`;
 }).join('')}</tr>`).join('')}</table></div>`;
 /**
  * 새 별표 표 — 원래 짜임(table.layout)이 있으면 합친 칸(rowspan·colspan)과 머리행을 한글 파일과 같게, 칸 안 줄바꿈은 줄로 (2026. 12. 15.)
  * 비고(notes)는 표 밖 글로
  */
 const cellH = (c) => h(String(c ?? '')).replace(/\n/g, '<br>');
+/**
+ * 대각선 칸(원래 별표의 “감점구분 ＼ 감점사유”) — 선을 긋고 두 줄 글을 선으로 나뉜 두 삼각형 가운데에 하나씩 둔다.
+ * ＼: 첫 줄은 오른쪽 위, 둘째 줄은 왼쪽 아래. ／: 첫 줄은 왼쪽 위, 둘째 줄은 오른쪽 아래. 대각선이 없거나 글이 두 줄이 아니면 보통 칸
+ */
+function diagCell(x, text) {
+  const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!x.diag || lines.length !== 2) return `>${cellH(text)}`;
+  const back = x.diag === 'back';
+  const line = `linear-gradient(to ${back ? 'top right' : 'bottom right'},transparent calc(50% - .7px),#8a94a3 50%,transparent calc(50% + .7px))`;
+  const at = (l, t) => `style="left:${l}%;top:${t}%"`;
+  return ` class="diag" style="background:${line}"><span ${back ? at(67, 30) : at(33, 30)}>${h(lines[0])}</span><span ${back ? at(33, 70) : at(67, 70)}>${h(lines[1])}</span>`;
+}
 export function annexTableHtml(a) {
   const L = a.table?.layout && a.table.layout.cells.length === a.rows.length ? a.table.layout : null;
   const heads = L ? Math.max(1, ...L.cells[0].map((x) => x.rs)) : 1;
   const body = L
-    ? a.rows.map((r, i) => `<tr>${L.cells[i].map((x) => { const tag = i < heads ? 'th' : 'td'; return `<${tag}${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''}>${cellH(r[x.c])}</${tag}>`; }).join('')}</tr>`).join('')
+    ? a.rows.map((r, i) => `<tr>${L.cells[i].map((x) => { const tag = i < heads ? 'th' : 'td'; return `<${tag}${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''}${diagCell(x, r[x.c])}</${tag}>`; }).join('')}</tr>`).join('')
     : a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${cellH(c)}</td>` : `<th>${cellH(c)}</th>`)).join('')}</tr>`).join('');
   return `<div class="scroll"><table class="annex">${body}</table></div>${(a.notes ?? []).map((n) => `<p>${h(n)}</p>`).join('')}`;
 }
@@ -106,7 +119,7 @@ ol.edits{margin:0;padding:6px 12px 6px 34px}ol.edits li{margin:6px 0}ol.edits li
 ol.edits .quote{margin-top:4px}
 .card.doc p.lead{font-size:14px;font-weight:700;color:var(--fg)}.card.doc p.body{padding-left:1.5em}
 th,td{width:50%}td{padding:7px 10px;font-size:13.5px;line-height:1.75}
-table.annex th,table.annex td{width:auto;text-align:center}td>.scroll{margin-top:6px}td>.scroll table.annex{font-size:12.5px}td>.scroll table.annex th,td>.scroll table.annex td{padding:4px 6px;white-space:nowrap;line-height:1.5}
+table.annex th,table.annex td{width:auto;text-align:center;vertical-align:middle}table.annex .diag{position:relative;min-width:9em;height:4.2em}table.annex .diag span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap}td>.scroll{margin-top:6px}td>.scroll table.annex{font-size:12.5px}td>.scroll table.annex th,td>.scroll table.annex td{padding:4px 6px;white-space:nowrap;line-height:1.5}
 mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 2px;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}.dash{color:var(--sub);letter-spacing:1px}
 .ai-note{margin:8px 0 0;padding:6px 10px;border:1px solid #d9c9f2;border-left:3px solid #6b4fbb;background:#f6f2fd;color:#4a3590;font-size:13px}.ai-note b{margin-right:6px}
 ${XREF_CSS}

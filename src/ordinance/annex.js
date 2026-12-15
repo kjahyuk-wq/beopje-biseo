@@ -74,7 +74,7 @@ export function tableLayout(rows) {
       const cs = c?.span?.cs ?? 1, rs = c?.span?.rs ?? 1;
       for (let y = 0; y < rs; y++) for (let x = 0; x < cs; x++) if (y || x) covered.add(`${i + y}:${j + x}`);
       if (cs === 1 && c?.span?.w && widths[j] == null) widths[j] = c.span.w;
-      out.push({ c: j, cs, rs });
+      out.push({ c: j, cs, rs, ...(c?.span?.diag ? { diag: c.span.diag } : {}) });
       j += cs - 1;
     }
     cells.push(out);
@@ -539,6 +539,8 @@ function fillCovered(t, i, cells, src) {
   const m = coverMap(t);
   return cells.map((c, j) => { const o = m.get(`${i}:${j}`); return !String(c ?? '').trim() && o && o[0] < i && !t.cont?.[i]?.[j] ? String(src[o[0]]?.[o[1]] ?? '') : c; });
 }
+/** fillCovered로 채운 칸 표시(own 순서) — 대비표에서 위아래로 이어진 같은 이름 칸을 한 칸으로 합치려고 */
+const filledFlags = (t, i, raw, filled) => own(raw.map((c, j) => !String(c ?? '').trim() && !!String(filled[j] ?? '').trim()), t.cont?.[i]);
 /** 바뀐 칸을 말로 — “허가없음, 외출ㆍ조퇴ㆍ지각ㆍ결강, 12주 초과 과정: 1.0점 → 0.3점” (보고서 지시 목록) */
 export function cellDiffs(t, rows) {
   if (!t || rows.length !== t.length) return [];
@@ -565,7 +567,7 @@ function rowChanges(t, rows) {
     const oF = own(fillCovered(t, i, r, t), t.cont?.[i]), nF = own(fillCovered(t, i, cells, rows), t.cont?.[i]);
     const ch = { name: names[i], old: oF.join('  '), new: nF.join('  ') };
     Object.defineProperty(ch, 'cells', { value: { old: oF, new: nF }, enumerable: false });
-    Object.defineProperty(ch, 'pos', { value: { table: 0, row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols) }, enumerable: false });
+    Object.defineProperty(ch, 'pos', { value: { table: 0, row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols), filled: filledFlags(t, i, r, fillCovered(t, i, r, t)) }, enumerable: false });
     out.push(ch);
   });
   return out;
@@ -638,7 +640,7 @@ export function applyAnnexEdits(annexes, edits) {
           // 표 안 자리 — 대비표 칸 안에 별표를 표 그대로 넣을 때 머리행·앞뒤 생략을 정하려고(열거하지 않음)
           // spans: 가로로 합친 칸이 몇 열을 차지하는지(원래 표의 이어진 칸 표시 cont로) — 합친 머리행·메모 행을 그대로 그리게(새 눈 2회 1·3)
           const cols = Math.max(...t.map((x) => x.length));
-          Object.defineProperty(ch, 'pos', { value: { table: a.tables.indexOf(t), row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols) }, enumerable: false });
+          Object.defineProperty(ch, 'pos', { value: { table: a.tables.indexOf(t), row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols), filled: filledFlags(t, i, r, fillCovered(t, i, r, t)) }, enumerable: false });
           changes.push(ch);
         }
       });
@@ -752,7 +754,7 @@ export function annexGrid(changes, short = 12) {
     const fill = (s) => Object.assign([s], { spans: [cols] });
     const hasHead = cs[0].pos.row > 0; // 첫 행(머리행) 자체가 바뀌었으면 머리행을 따로 넣지 않는다
     if (hasHead) { old.push(Object.assign([...header], { spans: headerSpans })); neu.push(Object.assign([...header], { spans: headerSpans })); }
-    let next = hasHead ? 1 : 0;
+    let next = hasHead ? 1 : 0, last = null;
     for (const c of cs) {
       if (c.pos.row > next) { old.push(fill('(생  략)')); neu.push(fill('(현행과 같음)')); }
       const n = Math.max(c.cells.old.length, c.cells.new.length);
@@ -761,7 +763,20 @@ export function annexGrid(changes, short = 12) {
         const a = String(c.cells.old[j] ?? '').trim(), b = String(c.cells.new[j] ?? '').trim();
         if (a !== b) { o.push(wordSegs(a, b)); w.push(wordSegs(b, a)); } else if (j === 0 || a.length <= short) { o.push(a); w.push(b); } else { o.push('(생  략)'); w.push('(현행과 같음)'); }
       }
-      old.push(Object.assign(o, { spans: c.pos.spans })); neu.push(Object.assign(w, { spans: c.pos.spans }));
+      const oRow = Object.assign(o, { spans: c.pos.spans }), nRow = Object.assign(w, { spans: c.pos.spans });
+      // 바로 위 행과 이어지고 원래 표에서 세로로 합쳐져 있던 칸(채운 이름 — “허가받음”)은 한 칸으로 합친다(rs: 칸마다 세로 폭, 0은 위 칸에 덮임, 2026. 12. 15.)
+      const prev = last && c.pos.row === next ? last : null;
+      if (prev && prev.c.pos.spans.join() === c.pos.spans.join()) {
+        for (let j = 0; j < n; j++) {
+          if (!c.pos.filled?.[j] || String(o[j]) !== String(prev.top.o[j]) || String(w[j]) !== String(prev.top.w[j]) || typeof o[j] !== 'string') continue;
+          const head = prev.head[j];
+          head.o.rs[j] = (head.o.rs[j] ?? 1) + 1; head.w.rs[j] = head.o.rs[j];
+          oRow.rs ??= Array(n).fill(1); nRow.rs ??= Array(n).fill(1); oRow.rs[j] = 0; nRow.rs[j] = 0;
+        }
+      }
+      old.push(oRow); neu.push(nRow);
+      oRow.rs ??= Array(n).fill(1); nRow.rs ??= Array(n).fill(1);
+      last = { c, top: { o, w }, head: Array.from({ length: n }, (_, j) => (prev && oRow.rs[j] === 0 ? prev.head[j] : { o: oRow, w: nRow })) };
       next = c.pos.row + 1;
     }
     if (next < rows) { old.push(fill('(생  략)')); neu.push(fill('(현행과 같음)')); }

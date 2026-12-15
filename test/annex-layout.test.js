@@ -81,3 +81,21 @@ test('바뀐 행만 보일 때 세로로 합친 칸 이름(허가없음)을 채�
   assert.match(html, /<td rowspan="2">허가없음<\/td>/);
   assert.match(html, /<\/table><\/div><p>비고<\/p>/);
 });
+
+test('대각선 칸과 대비표의 이어진 이름 칸 합치기', async () => {
+  const { annexGrid } = await import('../src/ordinance/annex.js');
+  const { annexTableHtml } = await import('../src/report/amend-html.js');
+  // 대각선: 보고서 칸에 선과 두 줄 글
+  const html = annexTableHtml({ rows: [['감점구분\n감점사유', '단위'], ['등록지연', '시간']], table: { layout: { cols: 2, widths: null, cells: [[{ c: 0, cs: 1, rs: 1, diag: 'back' }, { c: 1, cs: 1, rs: 1 }], [{ c: 0, cs: 1, rs: 1 }, { c: 1, cs: 1, rs: 1 }]] } } });
+  assert.match(html, /class="diag"[^>]*linear-gradient\(to top right/);
+  assert.match(html, /<span style="left:67%;top:30%">감점구분<\/span><span style="left:33%;top:70%">감점사유<\/span>/);
+  // 대비표: 바로 이어진 두 행이 원래 세로로 합친 “허가받음” 아래에 있으면 한 칸으로
+  const { annex } = sample();
+  const rows = [['감점구분 감점사유', '단위', '기준표', '기준표'], ['', '', '2주 이하', '2주 초과'], ['허가없음', '일', '3점', '2점'], ['', '시간', '0.4점', '0.3점']];
+  const [x] = applyAnnexEdits([annex], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows }]);
+  const g = annexGrid(x.changes);
+  const r1 = g.new.find((r) => r[0] === '허가없음');
+  const r2 = g.new[g.new.indexOf(r1) + 1];
+  assert.equal(r1.rs[0], 2);
+  assert.equal(r2.rs[0], 0);
+});

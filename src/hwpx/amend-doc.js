@@ -135,16 +135,16 @@ function tableParagraph(sec2, rows, opt = {}) {
   const sum = ratio.reduce((a, b) => a + b, 0);
   const colWs = ratio.map((x) => Math.floor((width * x) / sum));
   const H = opt.rowHeight ?? 1300;
-  const cell = (tmpl, text, c, r, span = 1, rspan = 1) => {
+  const cell = (tmpl, text, c, r, span = 1, rspan = 1, ov = null) => {
     let style = styleOf(tmpl.match(/<hp:p\b[\s\S]*?<\/hp:p>/)[0]);
     // opt.style(행, 칸) → { para: 문단모양 id, char: 글자모양 id, fill: 테두리·배경 id } 로 칸마다 모양을 바꿀 수 있다
     const o = opt.style?.(r, c) ?? {};
     if (o.para != null) style = { ...style, open: style.open.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${o.para}"`) };
     if (o.char != null) style = { ...style, char: String(o.char) };
     // 칸 글: 글자(줄바꿈 \n) 또는 밑줄 조각 [{ s, u }] (대비표 칸 안의 별표 — 바뀐 낱말에 밑줄)
-    const content = Array.isArray(text) ? (opt.ulChar ? paraSegs(style, text, opt.ulChar) : para(style, text.map((x) => x.s).join(''))) : String(text ?? '').split('\n').map((l) => { const id = opt.linePara?.(l, r, c); return para(id != null ? { ...style, open: style.open.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${id}"`) } : style, l); }).join('');
+    const content = Array.isArray(text) ? (opt.ulChar ? paraSegs(style, text, opt.ulChar) : para(style, text.map((x) => x.s).join(''))) : String(text ?? '').split('\n').map((l, k) => { const id = ov?.paras?.[k] ?? opt.linePara?.(l, r, c); return para(id != null ? { ...style, open: style.open.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${id}"`) } : style, l); }).join('');
     return tmpl.replace(/(<hp:subList\b[^>]*>)[\s\S]*?(<\/hp:subList>)/, (_, a, b) => a + content + b)
-      .replace(/borderFillIDRef="\d+"/, `borderFillIDRef="${o.fill ?? border}"`)
+      .replace(/borderFillIDRef="\d+"/, `borderFillIDRef="${ov?.fill ?? o.fill ?? border}"`)
       .replace(/<hp:cellAddr colAddr="\d+" rowAddr="\d+"\/>/, `<hp:cellAddr colAddr="${c}" rowAddr="${r}"/>`)
       .replace(/<hp:cellSpan colSpan="\d+" rowSpan="\d+"\/>/, `<hp:cellSpan colSpan="${span}" rowSpan="${rspan}"/>`)
       .replace(/<hp:cellSz width="\d+" height="\d+"\/>/, `<hp:cellSz width="${colWs.slice(c, c + span).reduce((x, y) => x + y, 0)}" height="${H * rspan}"/>`)
@@ -155,8 +155,10 @@ function tableParagraph(sec2, rows, opt = {}) {
   const head = (tc, ri) => (ri === 0 && !opt.noHeader ? tc.replace(/<hp:tc name="" header="\d"/, '<hp:tc name="" header="1"') : tc);
   // 칸을 왼쪽부터 놓는다 — 합친 칸은 colSpan, 행이 표보다 짧으면 마지막 칸이 남은 열을 차지
   // 원래 짜임이 있으면: 머리행은 첫 행 칸 가운데 가장 긴 세로 폭까지(합친 머리 2행), 칸마다 원래 열·가로·세로 폭으로
+  // 대각선 칸(원래 별표 머리 “감점구분 ＼ 감점사유”): 대각선 테두리, 첫 줄은 선 위쪽 삼각형 편(＼면 오른쪽), 둘째 줄은 아래쪽 편(＼면 왼쪽)
+  const diagOv = (x, text) => { const D = opt.diagStyle, lines = String(text ?? '').split('\n'); if (!x.diag || !D?.[x.diag] || lines.length !== 2) return null; return { fill: D[x.diag], paras: x.diag === 'back' ? [D.right, D.left] : [D.left, D.right] }; };
   const headRows = L ? Math.max(1, ...L.cells[0].map((x) => x.rs)) : 1;
-  const body = L ? rows.map((r, ri) => `<hp:tr>${L.cells[ri].map((x) => { const isHead = ri < headRows && !opt.noHeader; const tc = cell(headTc, r[x.c] ?? '', x.c, ri, x.cs, x.rs); return isHead ? tc.replace(/<hp:tc name="" header="\d"/, '<hp:tc name="" header="1"') : tc; }).join('')}</hp:tr>`).join('') : rows.map((r, ri) => {
+  const body = L ? rows.map((r, ri) => `<hp:tr>${L.cells[ri].map((x) => { const isHead = ri < headRows && !opt.noHeader; const tc = cell(isHead || opt.centerAll ? headTc : dataTc, r[x.c] ?? '', x.c, ri, x.cs, x.rs, diagOv(x, r[x.c])); return isHead ? tc.replace(/<hp:tc name="" header="\d"/, '<hp:tc name="" header="1"') : tc; }).join('')}</hp:tr>`).join('') : rows.map((r, ri) => {
     const sp = r.spans ? [...r.spans] : Array.from({ length: cols }, () => 1);
     const used = sp.reduce((a, b) => a + b, 0);
     if (used < cols) sp[sp.length - 1] += cols - used;
@@ -291,7 +293,11 @@ function buildSection2(xml, rows, ulChar = null, gridStyle = null, dashPara = nu
     });
     const g = gridStyle;
     const style = g ? (r) => ({ para: g.center, char: g.char, fill: r === 0 && grid.head ? g.headFill : undefined }) : undefined;
-    return tableParagraph(xml, grid, { width: innerW, widths, ulChar: g?.ul ?? ulChar, style, noHeader: !grid.head, rowHeight: 800, align: 'LEFT', margin: 141 });
+    // 세로로 합친 칸(rs)이 있으면 열 자리로 옮겨 짜임(layout)으로 그린다 — 대비표의 “허가받음” 두 행을 한 칸으로(2026. 12. 15.)
+    const merged = grid.some((r) => r.rs?.some((x) => x !== 1));
+    const layout = merged ? { cols, widths: null, cells: grid.map((r) => { let at = 0; return (r.spans ?? r.map(() => 1)).flatMap((sp, k) => { const x = { c: at, cs: sp, rs: r.rs?.[k] ?? 1 }; at += sp; return x.rs === 0 ? [] : [x]; }); }) } : null;
+    const byCol = merged ? grid.map((r) => { const out = []; let at = 0; (r.spans ?? r.map(() => 1)).forEach((sp, k) => { out[at] = r[k]; at += sp; }); return out; }) : grid;
+    return tableParagraph(xml, byCol, { width: innerW, widths, ulChar: g?.ul ?? ulChar, style, noHeader: !grid.head, rowHeight: 800, align: 'LEFT', margin: 141, ...(layout ? { layout } : {}) });
   };
   rows = rows.filter((r) => !r.inAnnexTable);
   const made = rows.map((row, i) => {
@@ -609,7 +615,9 @@ export function amendParts(doc) {
   for (const id of new Set(paraIdsOf(sec2))) { const c = cloneStyle(hdr, 'paraPr', 'paraProperties', id, (x) => x.replace(/breakLatinWord="\w+"/, 'breakLatinWord="BREAK_WORD"').replace('<hh:align horizontal="JUSTIFY"', '<hh:align horizontal="LEFT"')); hdr = c.header; dashPara[id] = c.id; }
   pkg.set('Contents/header.xml', hdr);
   const gridStyle = { char: small.id, ul: smallUl.id, center: st.center, headFill: st.headFill };
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, titleCharId: fit.charId, sec2, formPara }));
+  const diagStyle = { back: st.diagBack, slash: st.diagSlash, left: st.diagLeft, right: st.diagRight };
+  const annexPages = (doc.annexPages ?? []).map((a) => (a.table?.layout ? { ...a, table: { ...a.table, diagStyle } } : a));
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, annexPages, titleCharId: fit.charId, sec2, formPara }));
   const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((b) => (b.rows ? b.rows.map((r) => r.join(' | ')) : [b.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };
@@ -651,6 +659,13 @@ function addTableStyles(header, dataChar) {
   const basePara = grab('paraPr', 20).replace(/<hh:lineSpacing type="PERCENT" value="\d+"/g, '<hh:lineSpacing type="PERCENT" value="160"');
   const left = nextId('paraPr');
   append('paraProperties', 'paraPr', basePara.replace(/id="20"/, `id="${left}"`).replace(/horizontal="CENTER"/, 'horizontal="LEFT"'));
+  const right = nextId('paraPr');
+  append('paraProperties', 'paraPr', basePara.replace(/id="20"/, `id="${right}"`).replace(/horizontal="CENTER"/, 'horizontal="RIGHT"'));
+  // 대각선 칸 글: 선으로 나뉜 삼각형 가운데 쪽으로 — 오른쪽 줄은 오른쪽 여백, 왼쪽 줄은 왼쪽 여백(약 5mm)
+  const diagRight = nextId('paraPr');
+  append('paraProperties', 'paraPr', basePara.replace(/id="20"/, `id="${diagRight}"`).replace(/horizontal="CENTER"/, 'horizontal="RIGHT"').replace(/<hc:right value="0"/g, '<hc:right value="1400"'));
+  const diagLeft = nextId('paraPr');
+  append('paraProperties', 'paraPr', basePara.replace(/id="20"/, `id="${diagLeft}"`).replace(/horizontal="CENTER"/, 'horizontal="LEFT"').replace(/<hc:left value="0"/g, '<hc:left value="1400"'));
   const center = nextId('paraPr');
   append('paraProperties', 'paraPr', basePara.replace(/id="20"/, `id="${center}"`));
   // 바탕색: 사방 선 테두리(15)에 채우기를 더한다
@@ -661,10 +676,13 @@ function addTableStyles(header, dataChar) {
     return id;
   };
   const headFill = fill('#E7E6E6'), warnFill = fill('#FFF2CC');
+  // 대각선 칸: 사방 선 테두리(15)에 ＼(backSlash) 또는 ／(slash) 선
+  const diag = (tag) => { const id = nextId('borderFill'); append('borderFills', 'borderFill', grab('borderFill', 15).replace(/id="15"/, `id="${id}"`).replace(new RegExp(`<hh:${tag} type="NONE"`), `<hh:${tag} type="CENTER"`).replace('</hh:borderFill>', '<hh:diagonal type="SOLID" width="0.12 mm" color="#000000"/></hh:borderFill>')); return id; };
+  const diagBack = diag('backSlash'), diagSlash = diag('slash');
   const warnChar = nextId('charPr');
   // 빨간 글자는 표 데이터 칸이 실제로 쓰는 글자 모양을 복제한다 (템플릿 15번은 1pt라 쓰면 글자가 안 보인다)
   append('charProperties', 'charPr', grab('charPr', dataChar).replace(new RegExp(`id="${dataChar}"`), `id="${warnChar}"`).replace(/textColor="#[0-9A-Fa-f]{6}"/, 'textColor="#C00000"').replace(/(?<!<hh:bold\/>)<hh:underline/, '<hh:bold/><hh:underline'));
-  return { header, left, center, headFill, warnFill, warnChar };
+  return { header, left, right, center, headFill, warnFill, warnChar, diagBack, diagSlash, diagLeft, diagRight };
 }
 
 /**
