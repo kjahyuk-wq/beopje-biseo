@@ -21,7 +21,8 @@ import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
 import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit, toEdit } from './ordinance/draft.js';
 import { placeDeviations } from './ordinance/place-check.js';
-import { fixPlainWords, PLAIN_BASIS } from './ordinance/plain-words.js';
+import { fixPlainWords, plainText, PLAIN_BASIS, checkTerms, TERMS_BASIS } from './ordinance/plain-words.js';
+import { checkAddenda } from './ordinance/addenda-check.js';
 import { checkDroppedHangs, checkCiteHangs, fixCiteHangs } from './ordinance/cite-narrow.js';
 import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels, loadFormTexts, checkForms, hasFormSource } from './ordinance/forms.js';
 import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
@@ -329,6 +330,8 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const plain = fixPlainWords(draft.edits.filter((e) => !isAnnexEdit(e) && !isFormEdit(e) && e.type !== 'name'));
   if (plain.fixed.length) { const m = new Map(draft.edits.filter((e) => !isAnnexEdit(e) && !isFormEdit(e) && e.type !== 'name').map((e, k) => [e, plain.edits[k]])); draft.edits = draft.edits.map((e) => m.get(e) ?? e); draft.plainFixed = [...new Set([...(draft.plainFixed ?? []), ...plain.fixed])]; }
   draft.addenda = numberAddenda(addendaForKind((draft.addenda ?? []).map(curlyQuotes), kind));
+  // 부칙의 옛말 투(날로부터 등)도 쉬운 말로
+  draft.addenda = draft.addenda.map((l) => { const r = plainText(l); if (r.fixed.length) draft.plainFixed = [...new Set([...(draft.plainFixed ?? []), ...r.fixed])]; return r.text; });
   if (draft.reason) draft.reason = curlyQuotes(draft.reason);
   if (draft.mainPoints) draft.mainPoints = draft.mainPoints.map(curlyQuotes);
   // 조문 지시와 별표 지시를 나눠 만든다. 개정문은 조문 → 별표 순, 대비표도 같은 순서
@@ -383,6 +386,13 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   // 고치지 못한 항 빠짐(맞는 항을 하나로 못 찾음)은 경고로 남긴다 — 놓침 금지
   const hangDropsLeft = hangDrops.filter((d) => !(draft.hangFixed ?? []).some((f) => f.lawName === d.lawName && f.jo === d.jo));
   warnings0.push(...hangDropsLeft.map((d) => d.message));
+  // 정비용어(법제처 알법 정비용어) — 새로 들어온 말만, 고치지 않고 확인으로
+  const termHits = [...applied.flatMap((a) => checkTerms((a.old ?? []).map((u) => u.text).join('\n'), (a.new ?? []).map((u) => u.text).join('\n'))), ...checkTerms('', (draft.addenda ?? []).join('\n'))];
+  const termSeen = new Set();
+  const termList = termHits.filter((x) => !termSeen.has(x.term) && termSeen.add(x.term));
+  if (termList.length) warnings0.push(`정비용어 확인 — ${termList.map((x) => `“${x.term}” → “${x.to.join('”, “')}”`).join(', ')}: 쉬운 말로 바꿀지 확인하세요. 근거: ${TERMS_BASIS}`);
+  // 부칙·개정 방식 확인(질의답변 근거 — 확인 필요로만)
+  warnings0.push(...checkAddenda({ kind, addenda: draft.addenda, changedText: rowsNew.map((r) => r.new).join('\n'), changedArticles: applied.length, totalArticles: st.articles.filter((a) => !a.deleted).length, changedLabels: applied.filter((a) => !a.isNew).map((a) => `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`) }).map((x) => `확인 필요 — ${x.message}`));
   // 인용한 「이름」만 바꾸는 개정(건강검진 정비안)은 조 번호·뜻이 그대로라 다른 자치법규 판정이 모두 “그대로 둬도 됨”이 된다 — 찾지 않는다(시간 절약)
   const trusted = draft.trustedNames ?? [];
   // 제명을 바꾸면 이 조례를 인용한 다른 자치법규가 모두 함께 고칠 곳이다 — 늘 찾는다(newName)
@@ -421,7 +431,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const compareRows = [...articleRows, ...buildAnnexCompareRows(annexApplied), ...buildFormCompareRows(formEdits)];
   // 별지와 같이 바꾸는 별표는 새 표를 붙인다
   const annexPages = [
-    ...annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows, ...(x.insert ? { added: true } : {}) })),
+    ...annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows, ...(x.rewrite.notes?.length ? { notes: x.rewrite.notes } : {}), ...(x.rewrite.layout ? { table: { layout: x.rewrite.layout } } : {}), ...(x.insert ? { added: true } : {}) })),
     // 새 별지 서식: 머리 줄 “■ 법규 이름 [별지 제3호서식] <신설 …>” + 제목 + 문단·표 (조문 → 별표 → 서식 순)
     ...formEdits.filter(isFormInsert).sort((a, b) => formOrder(a.label) - formOrder(b.label)).map((f) => ({ label: f.label, title: f.title, form: true, lawName: st.name, blocks: f.blocks, rows: f.blocks.flatMap((b) => b.rows ?? [[b.text]]), added: true })),
   ];

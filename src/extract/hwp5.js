@@ -96,6 +96,8 @@ function sectionBlocks(raw, blocks, count = cellBudget()) {
         const col = r.body.readUInt16LE(8), row = r.body.readUInt16LE(10), span = Math.max(1, r.body.readUInt16LE(12));
         if (!t.rows.has(row)) t.rows.set(row, new Map());
         t.cell = [];
+        // 합친 칸 짜임(가로·세로 폭, 칸 너비) — 별표를 새로 그릴 때 원래 표 그대로 (열거하지 않음, 2026. 12. 15.)
+        Object.defineProperty(t.cell, 'span', { value: { cs: span, rs: Math.max(1, r.body.readUInt16LE(14)), w: r.body.length >= 20 ? r.body.readUInt32LE(16) : 0 } });
         t.rows.get(row).set(col, { paras: t.cell, span });
       }
       continue;

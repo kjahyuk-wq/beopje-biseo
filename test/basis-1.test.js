@@ -38,7 +38,7 @@ test('조만 적은 지시가 딸린 항 한 곳에만 맞으면 그 항으로 �
   const s = structureOrdinance({ name: '시험 조례', articles: [{ jo: 5, joSub: 0, title: '위원회', text: '제5조(위원회) ① 시장은 위원회를 둔다.\n② 삭제 <2020. 1. 1.>' }] });
   const v = validateEdits(s, [{ type: 'replace', target: '제5조', find: '위원회를', replace: '심의회를' }]);
   assert.equal(v.ok.length, 1);
-  assert.equal(buildAmendment(s.name, applyEdits(s, v.ok))[1], '제5조제1항 중 “위원회를”을 “심의회를”로 한다.');
+  assert.equal(buildAmendment(s.name, applyEdits(s, v.ok))[1], '제5조제1항 중 “위원회”를 “심의회”로 한다.');
   // 두 곳 이상이면 그대로 거부(곳마다 나눠 달라고)
   const s2 = structureOrdinance({ name: '시험 조례', articles: [{ jo: 6, joSub: 0, title: '회의', text: '제6조(회의) ① 위원회를 연다.\n② 위원회를 닫는다.' }] });
   assert.equal(validateEdits(s2, [{ type: 'replace', target: '제6조', find: '위원회를', replace: '심의회를' }]).ok.length, 0);

@@ -71,12 +71,13 @@ test('별표: 개정문 — 같은 표·란 묶기·각각, 별지와 같이', (
   ]);
   const rows = buildAnnexCompareRows(applied);
   assert.deepEqual(rows[0], [['[별표 1] 시설 사용료(제7조제2항 관련)'], ['[별표 1] 시설 사용료(제7조제2항 관련)']]);
-  assert.equal(rows.length, 5); // 머리 + 바뀐 3행 + 별표 2
+  assert.equal(rows.length, 6); // 머리 + 바뀐 3행 + 별표 2(머리 + 바뀐 1행 — 별지로 통째로 바꿔도 바뀐 행 전후를 보임, 2026. 12. 15.)
   assert.match(rows[2][1][0], /25,000원/);
   // 칸을 나눠 바뀐 칸을 그대로 (24차 D1·L24 — 대시로 메우지 않음)
   assert.match(rows[2][1][0], /^ {2}대강당 \uFF5C .*25,000원/);
   assert.doesNotMatch(rows[2][1][0], /-{3,}/);
-  assert.deepEqual(rows[4][1], ['[별표 2] 냉·난방 사용료(제7조 관련)', '  (별지와 같음)']);
+  assert.deepEqual(rows[4][1], ['[별표 2] 냉·난방 사용료(제7조 관련)']);
+  assert.match(rows[5][1][0], /15,000원/);
   assert.deepEqual(applied[1].rewrite.rows, [['시설명', '사용료'], ['대강당', '15,000원']]);
   assert.deepEqual(annexCheck(applied).summary, { ops: 4, ok: 4, errors: 0 });
 });

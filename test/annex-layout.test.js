@@ -1,0 +1,52 @@
+// 별표를 별지로 새로 그릴 때 원래 표 짜임(합친 칸·너비)과 표 밖 비고를 지킨다 (2026. 12. 15. 학칙 별표 1 감점 기준표)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { tableLayout, applyAnnexEdits } from '../src/ordinance/annex.js';
+
+const cell = (lines, cs = 1, rs = 1, w = 1000) => Object.defineProperty([...lines], 'span', { value: { cs, rs, w } });
+// 2행 머리(구분·단위는 세로 2칸, 기준표는 가로 2칸) + 허가없음(세로 2칸)
+function sample() {
+  const h0 = cell(['감점구분', '감점사유'], 1, 2), h1 = cell(['단위'], 1, 2), h2 = cell(['기준표'], 2, 1);
+  const g = cell(['허가없음'], 1, 2);
+  const raw = [
+    [h0, h1, h2, h2],
+    [[], [], cell(['2주 이하']), cell(['2주 초과'])],
+    [g, cell(['일']), cell(['3점']), cell(['1.5점'])],
+    [[], cell(['시간']), cell(['0.4점']), cell(['0.2점'])],
+  ];
+  const t = raw.map((r) => r.map((c) => c.join(' ')));
+  Object.defineProperty(t, 'cont', { value: raw.map((r) => r.map((c, j) => j > 0 && c === r[j - 1])) });
+  Object.defineProperty(t, 'layout', { value: tableLayout(raw) });
+  Object.defineProperty(t, 'lines', { value: raw.map((r) => r.map((c) => (c.length > 1 ? c.join('\n') : null))) });
+  return { raw, annex: { label: '별표 1', title: '감점 기준표', header: '[별표 1]', tables: [t], paras: ['비고', '1. 시간은 입교 때부터'] } };
+}
+
+test('원래 표 짜임 — 세로·가로로 합친 칸을 한 번만, 폭과 함께', () => {
+  const L = tableLayout(sample().raw);
+  assert.deepEqual(L.cells[0], [{ c: 0, cs: 1, rs: 2 }, { c: 1, cs: 1, rs: 2 }, { c: 2, cs: 2, rs: 1 }]);
+  assert.deepEqual(L.cells[1], [{ c: 2, cs: 1, rs: 1 }, { c: 3, cs: 1, rs: 1 }]);
+  assert.deepEqual(L.cells[3], [{ c: 1, cs: 1, rs: 1 }, { c: 2, cs: 1, rs: 1 }, { c: 3, cs: 1, rs: 1 }]);
+  assert.equal(L.cols, 4);
+});
+
+test('AI가 새로 쓴 표: 끝의 비고 행은 표 밖으로, 짜임이 맞으면 원래 짜임, 현행 그대로인 칸은 원래 줄 나눔', () => {
+  const { annex } = sample();
+  const rows = [
+    ['감점구분 감점사유', '단위', '기준표', '기준표'], ['', '', '2주 이하', '2주 초과'],
+    ['허가없음', '일', '3점', '1.5점'], ['', '시간', '0.4점', '0.3점'],
+    ['비고', '', '', ''], ['1. 시간은 입교 때부터', '', '', ''],
+  ];
+  const [x] = applyAnnexEdits([annex], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows }]);
+  assert.equal(x.rewrite.rows.length, 4);
+  assert.deepEqual(x.rewrite.notes, ['비고', '1. 시간은 입교 때부터']);
+  assert.ok(x.rewrite.layout);
+  assert.equal(x.rewrite.rows[0][0], '감점구분\n감점사유');
+});
+
+test('비고를 빠뜨린 새 표는 원래 비고를 두고, 짜임이 다르면(행 수가 다름) 원래 짜임을 쓰지 않는다', () => {
+  const { annex } = sample();
+  const rows = [['구분', '단위', '점수', '점수'], ['허가없음', '일', '3점', '1.5점']];
+  const [x] = applyAnnexEdits([annex], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows }]);
+  assert.deepEqual(x.rewrite.notes, ['비고', '1. 시간은 입교 때부터']);
+  assert.equal(x.rewrite.layout, undefined);
+});

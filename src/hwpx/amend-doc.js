@@ -127,13 +127,15 @@ function tableParagraph(sec2, rows, opt = {}) {
   const width = opt.width ?? +sec2.slice(openEnd, firstTr).match(/<hp:sz width="(\d+)"/)[1];
   // r.spans: 칸마다 차지하는 열 수(가로로 합친 칸 — 대비표 칸 안의 별표 표). 없으면 칸마다 한 열
   const spansOf = (r) => r.spans ?? r.map(() => 1);
-  const cols = Math.max(...rows.map((r) => spansOf(r).reduce((a, b) => a + b, 0)));
+  // opt.layout: 원래 별표 표 짜임(합친 칸·열 너비, src/ordinance/annex.js tableLayout) — 있으면 그대로 그린다(2026. 12. 15.)
+  const L = opt.layout && opt.layout.cells.length === rows.length ? opt.layout : null;
+  const cols = L ? L.cols : Math.max(...rows.map((r) => spansOf(r).reduce((a, b) => a + b, 0)));
   // 칸 너비: opt.widths(비율)가 있으면 그대로, 없으면 고르게
-  const ratio = opt.widths?.length === cols ? opt.widths : Array(cols).fill(1);
+  const ratio = opt.widths?.length === cols ? opt.widths : L?.widths?.length === cols ? L.widths : Array(cols).fill(1);
   const sum = ratio.reduce((a, b) => a + b, 0);
   const colWs = ratio.map((x) => Math.floor((width * x) / sum));
   const H = opt.rowHeight ?? 1300;
-  const cell = (tmpl, text, c, r, span = 1) => {
+  const cell = (tmpl, text, c, r, span = 1, rspan = 1) => {
     let style = styleOf(tmpl.match(/<hp:p\b[\s\S]*?<\/hp:p>/)[0]);
     // opt.style(행, 칸) → { para: 문단모양 id, char: 글자모양 id, fill: 테두리·배경 id } 로 칸마다 모양을 바꿀 수 있다
     const o = opt.style?.(r, c) ?? {};
@@ -144,15 +146,17 @@ function tableParagraph(sec2, rows, opt = {}) {
     return tmpl.replace(/(<hp:subList\b[^>]*>)[\s\S]*?(<\/hp:subList>)/, (_, a, b) => a + content + b)
       .replace(/borderFillIDRef="\d+"/, `borderFillIDRef="${o.fill ?? border}"`)
       .replace(/<hp:cellAddr colAddr="\d+" rowAddr="\d+"\/>/, `<hp:cellAddr colAddr="${c}" rowAddr="${r}"/>`)
-      .replace(/<hp:cellSpan colSpan="\d+" rowSpan="\d+"\/>/, `<hp:cellSpan colSpan="${span}" rowSpan="1"/>`)
-      .replace(/<hp:cellSz width="\d+" height="\d+"\/>/, `<hp:cellSz width="${colWs.slice(c, c + span).reduce((x, y) => x + y, 0)}" height="${H}"/>`)
+      .replace(/<hp:cellSpan colSpan="\d+" rowSpan="\d+"\/>/, `<hp:cellSpan colSpan="${span}" rowSpan="${rspan}"/>`)
+      .replace(/<hp:cellSz width="\d+" height="\d+"\/>/, `<hp:cellSz width="${colWs.slice(c, c + span).reduce((x, y) => x + y, 0)}" height="${H * rspan}"/>`)
       // opt.margin: 칸 안 여백(좁은 칸에 글자 자리를 내려고 — 대비표 칸 안의 별표 표)
       .replace(/<hp:cellMargin left="\d+" right="\d+" top="\d+" bottom="\d+"\/>/, (m) => (opt.margin != null ? `<hp:cellMargin left="${opt.margin}" right="${opt.margin}" top="${opt.margin}" bottom="${opt.margin}"/>` : m));
   };
   // 첫 행은 머리행(header="1") — 표가 다음 쪽으로 넘어가면 열 이름이 되풀이된다(24차 D5). opt.noHeader면 머리행 없이
   const head = (tc, ri) => (ri === 0 && !opt.noHeader ? tc.replace(/<hp:tc name="" header="\d"/, '<hp:tc name="" header="1"') : tc);
   // 칸을 왼쪽부터 놓는다 — 합친 칸은 colSpan, 행이 표보다 짧으면 마지막 칸이 남은 열을 차지
-  const body = rows.map((r, ri) => {
+  // 원래 짜임이 있으면: 머리행은 첫 행 칸 가운데 가장 긴 세로 폭까지(합친 머리 2행), 칸마다 원래 열·가로·세로 폭으로
+  const headRows = L ? Math.max(1, ...L.cells[0].map((x) => x.rs)) : 1;
+  const body = L ? rows.map((r, ri) => `<hp:tr>${L.cells[ri].map((x) => { const isHead = ri < headRows && !opt.noHeader; const tc = cell(headTc, r[x.c] ?? '', x.c, ri, x.cs, x.rs); return isHead ? tc.replace(/<hp:tc name="" header="\d"/, '<hp:tc name="" header="1"') : tc; }).join('')}</hp:tr>`).join('') : rows.map((r, ri) => {
     const sp = r.spans ? [...r.spans] : Array.from({ length: cols }, () => 1);
     const used = sp.reduce((a, b) => a + b, 0);
     if (used < cols) sp[sp.length - 1] += cols - used;

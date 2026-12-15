@@ -33,6 +33,7 @@ function placeCell(t) {
   const row = t.rows.at(-1);
   if (!row || !Number.isInteger(t.addr) || row.at(-1) !== t.cell) return;
   row.pop();
+  Object.defineProperty(t.cell, 'span', { value: { cs: Math.max(1, t.span), rs: t.rs ?? 1, w: t.w ?? 0 } }); // 합친 칸 짜임(열거하지 않음)
   checkCols(t.addr, Math.max(1, t.span)); // colAddr·colSpan 값 하나로 수억 칸 배열을 만들지 않게
   for (let k = 0; k < Math.max(1, t.span); k++) row[t.addr + k] = t.cell;
 }
@@ -82,12 +83,14 @@ function sectionBlocks(xml, blocks, count = cellBudget()) {
       case 'hp:tr': if (!close && tables.length) tables.at(-1).rows.push([]); break;
       case 'hp:tc':
         if (!tables.length) break;
-        if (!close) { const t = tables.at(-1); t.cell = []; t.addr = null; t.span = 1; t.rows.at(-1)?.push(t.cell); }
+        if (!close) { const t = tables.at(-1); t.cell = []; t.addr = null; t.span = 1; t.rs = 1; t.w = 0; t.rows.at(-1)?.push(t.cell); }
         else placeCell(tables.at(-1));
         break;
       // 칸 주소·병합: 셀 내용 뒤에 온다. 위 행에서 세로로 병합된 칸은 이 행에 없으므로 열 주소로 자리를 잡는다
       case 'hp:cellAddr': if (tables.at(-1)?.cell) tables.at(-1).addr = +(m[0].match(/colAddr="(\d+)"/)?.[1] ?? NaN); break;
-      case 'hp:cellSpan': if (tables.at(-1)?.cell) tables.at(-1).span = +(m[0].match(/colSpan="(\d+)"/)?.[1] ?? 1); break;
+      case 'hp:cellSpan': if (tables.at(-1)?.cell) { const t = tables.at(-1); t.span = +(m[0].match(/colSpan="(\d+)"/)?.[1] ?? 1); t.rs = Math.max(1, +(m[0].match(/rowSpan="(\d+)"/)?.[1] ?? 1)); } break;
+      // 합친 칸 짜임 — 별표를 새로 그릴 때 원래 표 그대로 (열거하지 않음, 2026. 12. 15.)
+      case 'hp:cellSz': if (tables.at(-1)?.cell) tables.at(-1).w = +(m[0].match(/width="(\d+)"/)?.[1] ?? 0); break;
     }
   }
 }

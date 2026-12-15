@@ -1,0 +1,43 @@
+// 입안 기준 2차 반영 (2026. 12. 15.) — 길라잡이·정비기준·정비용어·법제처 질의답변
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { nounUnit, sentencePart } from '../src/ordinance/render.js';
+import { plainText, checkTerms } from '../src/ordinance/plain-words.js';
+import { checkAddenda } from '../src/ordinance/addenda-check.js';
+
+test('바꿀 글은 명사 단위로 — 같은 조사, 받침에 맞을 때만 뺀다(길라잡이 358쪽)', () => {
+  assert.deepEqual(nounUnit('시장은 위원회를 둔다', ['위원회를', '심의회를', 1]), ['위원회', '심의회', 1]);
+  assert.deepEqual(nounUnit('자녀돌봄휴가를 쓴다', ['자녀돌봄휴가를', '가족돌봄휴가를', 1]), ['자녀돌봄휴가', '가족돌봄휴가', 1]);
+  assert.deepEqual(nounUnit('법을 따른다', ['법을', '조례를', 1]), ['법을', '조례를', 1]); // 조사가 다르면 그대로
+  assert.deepEqual(nounUnit('휴가 신청', ['휴가', '연가', 1]), ['휴가', '연가', 1]); // ‘가’는 조사가 아님
+  assert.deepEqual(nounUnit('위원회를 둔다. 위원회는 연다', ['위원회를', '심의회를', 1]), ['위원회를', '심의회를', 1]); // 빼면 더 많이 걸림
+});
+
+test('본문ㆍ단서ㆍ전단ㆍ후단 자리(길라잡이 357쪽)', () => {
+  const t = '시장은 위원회를 둔다. 다만, 필요하면 협의회를 둘 수 있다.';
+  assert.equal(sentencePart(t, ['협의회']), ' 단서');
+  assert.equal(sentencePart(t, ['위원회를']), ' 본문');
+  assert.equal(sentencePart('A를 한다. 이 경우 B를 한다.', ['B']), ' 후단');
+  assert.equal(sentencePart('A를 한다.', ['A']), '');
+});
+
+test('‘날로부터’는 ‘날부터’(정비기준 부록)', () => {
+  assert.equal(plainText('이 조례는 공포한 날로부터 시행한다.').text, '이 조례는 공포한 날부터 시행한다.');
+});
+
+test('정비용어 — 새로 들어온 말만, 「」 안과 자기 자신을 바꿀 말로 둔 것은 빼고', () => {
+  assert.deepEqual(checkTerms('건물을 짓는다', '가건물을 짓는다').map((x) => x.term), ['가건물']);
+  assert.deepEqual(checkTerms('가건물을 짓는다', '가건물을 고친다'), []); // 현행에 이미 있던 말
+  assert.deepEqual(checkTerms('', '「가건물 관리법」에 따른다'), []);
+  assert.deepEqual(checkTerms('', 'A 또는 B'), []);
+});
+
+test('부칙 확인 — 개정규정, 위원 임기, 다른 입법형식, 부칙 없음, 전부개정 권고', () => {
+  const keys = (o) => checkAddenda({ kind: '조례', addenda: ['이 조례는 공포한 날부터 시행한다.'], changedText: '', changedArticles: 1, totalArticles: 20, changedLabels: ['제3조'], ...o }).map((x) => x.key);
+  assert.deepEqual(keys({ addenda: ['제1조(시행일) 이 조례는 공포한 날부터 시행한다.', '제2조(적용례) 제3조는 이 조례 시행 이후 신청하는 경우부터 적용한다.'] }), ['amended-provision']);
+  assert.deepEqual(keys({ addenda: ['제1조(시행일) 이 조례는 공포한 날부터 시행한다.', '제2조(적용례) 제3조제2항의 개정규정은 이 조례 시행 이후 적용한다.'] }), []);
+  assert.deepEqual(keys({ changedText: '위원의 임기는 2년으로 한다.' }), ['term-transition']);
+  assert.deepEqual(keys({ addenda: ['이 조례는 공포한 날부터 시행한다.', '「대전광역시 ○○ 규칙」을 폐지한다.'] }), ['other-form']);
+  assert.deepEqual(keys({ addenda: [] }), ['no-addenda']);
+  assert.deepEqual(keys({ changedArticles: 14 }), ['consider-full']);
+});

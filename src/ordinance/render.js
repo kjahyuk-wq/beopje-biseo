@@ -78,8 +78,26 @@ const lastSpec = (loc) =>locKey(loc).match(/(제\d+(?:항|호(?:의\d+)?)|[가-�
 /** 고친 곳이 호·목이 딸린 조·항·호의 머리 글이면 “ 각 호 외의 부분”·“ 각 목 외의 부분” */
 function headPart(art, g) {
   const kid = { jo: 'ho', hang: 'ho', ho: 'mok' }[g.level];
-  if (!kid || !(art.old ?? []).some((u) => u.level === kid && isUnder(u.loc, g.loc) && (g.level !== 'jo' || !u.loc.hang))) return '';
-  return kid === 'ho' ? ' 각 호 외의 부분' : ' 각 목 외의 부분';
+  const outer = kid && (art.old ?? []).some((u) => u.level === kid && isUnder(u.loc, g.loc) && (g.level !== 'jo' || !u.loc.hang)) ? (kid === 'ho' ? ' 각 호 외의 부분' : ' 각 목 외의 부분') : '';
+  return outer + sentencePart(g.unit?.text ?? (art.old ?? []).find((u) => u.key === g.key)?.text, (g.pairs ?? []).map((p) => p[0]));
+}
+
+/**
+ * 고칠 글이 단서(“다만, …”)나 후단(“이 경우 …”)이 있는 문장의 어느 쪽에 있는지 — “제5조 단서 중”, “제5조제1항 본문 중”
+ * 자치법규 입안 길라잡이 357쪽(본문ㆍ단서ㆍ전단ㆍ후단까지 위치를 밝힌다). 찾을 글이 모두 한쪽에만 있을 때만, 양쪽에 걸치거나 못 찾으면 빈 글
+ */
+export function sentencePart(text, finds) {
+  const t = String(text ?? '');
+  if (!finds.length || finds.some((x) => !x)) return '';
+  for (const [re, before, after] of [[/다만\s*[,，]/, ' 본문', ' 단서'], [/(?<=[.]\s*)이\s*경우/, ' 전단', ' 후단']]) {
+    const m = t.match(re);
+    if (!m) continue;
+    const at = (x) => { const r = []; let i = -1; while ((i = t.indexOf(x, i + 1)) !== -1) r.push(i < m.index ? 'b' : 'a'); return r; };
+    const sides = new Set(finds.flatMap(at));
+    if (sides.size === 1) return sides.has('b') ? before : after;
+    return '';
+  }
+  return '';
 }
 
 /**
@@ -119,7 +137,7 @@ export function buildAmendment(ordName, applied) {
     for (const e of edits) {
       const g = groups.at(-1);
       // 글자만 지우는 지시는 앞(없으면 뒤) 낱말을 붙여 바꾸기로 — 자치법규 입안 길라잡이 360쪽: “A”를 삭제한다(×), “A B”를 “A”로 한다(○)
-      const pair = e.type === 'replace' ? (e.replace ? [e.find, e.replace, e.times] : deletionAsReplace(e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text, e.find, e.times)) : null;
+      const pair = e.type === 'replace' ? (e.replace ? nounUnit(e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text, [e.find, e.replace, e.times]) : deletionAsReplace(e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text, e.find, e.times)) : null;
       if (e.type === 'replace' && g?.type === 'replace' && g.key === e.key) g.pairs.push(pair);
       else groups.push({ ...e, pairs: pair ? [pair] : null });
     }
@@ -227,6 +245,26 @@ export function buildAmendment(ordName, applied) {
     i = j - 1;
   }
   return lines;
+}
+
+/**
+ * 바꿀 글을 명사 단위로 — 앞뒤 글이 같은 조사로 끝나면 조사를 뺀다(“위원회를”을 “심의회를”로 → “위원회”를 “심의회”로).
+ * 자치법규 입안 길라잡이 358쪽(개정할 자구는 최소한의 명사 단위로, 조사는 넣지 않는다). 조사가 다르면(“법을” → “조례를”) 빼면 글이 틀리므로 그대로.
+ * 뺀 글이 단위 안에 같은 횟수로 나올 때만(더 많이 걸리면 다른 곳까지 바뀐다)
+ */
+export function nounUnit(text, pair) {
+  const [a, b, n = 1] = pair;
+  const t = String(text ?? '');
+  // 받침에 맞는 조사만(‘휴가’의 ‘가’, ‘마을’의 ‘을’을 조사로 잘못 보지 않게): 을ㆍ은ㆍ으로는 받침 뒤, 를ㆍ는ㆍ로는 받침 없는 말 뒤, 에게ㆍ에서는 어디든
+  const m = a.match(/(?<=[가-힣)」”])(을|를|은|는|으로|로|에게|에서)$/);
+  if (!m || !b.endsWith(m[1])) return pair;
+  const jong = (s) => { const c = s.charCodeAt(s.length - 1) - 0xac00; return c >= 0 && c < 11172 ? c % 28 : -1; };
+  const fits = (stem) => { const j = jong(stem); if (j < 0) return false; return { 을: j > 0, 은: j > 0, 으로: j > 0 && j !== 8, 를: j === 0, 는: j === 0, 로: j === 0 || j === 8, 에게: true, 에서: true }[m[1]]; };
+  if (!fits(a.slice(0, -m[1].length)) || !fits(b.slice(0, -m[1].length))) return pair;
+  const a2 = a.slice(0, -m[1].length), b2 = b.slice(0, -m[1].length);
+  if (a2.length < 2 || b2.length < 1 || /\s$/.test(a2) || /\s$/.test(b2)) return pair;
+  if (t.split(a2).length - 1 !== n) return pair;
+  return [a2, b2, n];
 }
 
 /**
