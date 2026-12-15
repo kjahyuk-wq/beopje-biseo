@@ -64,3 +64,20 @@ test('AI가 합친 칸 글을 나눠 적어도(“감점구분” | “감점사
   assert.deepEqual(x.rewrite.layout.cells[3][0], { c: 0, cs: 1, rs: 1 });
   assert.equal(x.rewrite.rows[3][0], '허가있음');
 });
+
+test('바뀐 행만 보일 때 세로로 합친 칸 이름(허가없음)을 채우고, 바뀐 칸을 말로 풀고, 보고서 표는 합친 칸 그대로', async () => {
+  const { annex } = sample();
+  const rows = [
+    ['감점구분 감점사유', '단위', '기준표', '기준표'], ['', '', '2주 이하', '2주 초과'],
+    ['허가없음', '일', '3점', '1.5점'], ['', '시간', '0.4점', '0.3점'],
+  ];
+  const [x] = applyAnnexEdits([annex], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows }]);
+  assert.equal(x.changes.length, 1);
+  assert.match(x.changes[0].new, /^허가없음/);
+  assert.deepEqual(x.rewrite.cellChanges, ['허가없음, 2주 초과: 0.2점 → 0.3점']);
+  const { annexTableHtml } = await import('../src/report/amend-html.js');
+  const html = annexTableHtml({ rows: x.rewrite.rows, table: { layout: x.rewrite.layout }, notes: x.rewrite.notes });
+  assert.match(html, /<th rowspan="2">감점구분<br>감점사유<\/th>/);
+  assert.match(html, /<td rowspan="2">허가없음<\/td>/);
+  assert.match(html, /<\/table><\/div><p>비고<\/p>/);
+});

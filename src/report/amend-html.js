@@ -16,6 +16,19 @@ const gridHtml = (grid) => `<div class="scroll"><table class="annex">${grid.map(
   const tag = i === 0 && grid.head ? 'th' : 'td', span = r.spans?.[k] ?? 1;
   return `<${tag}${span > 1 ? ` colspan="${span}"` : ''}>${Array.isArray(c) ? segHtml(c) : h(c)}</${tag}>`;
 }).join('')}</tr>`).join('')}</table></div>`;
+/**
+ * 새 별표 표 — 원래 짜임(table.layout)이 있으면 합친 칸(rowspan·colspan)과 머리행을 한글 파일과 같게, 칸 안 줄바꿈은 줄로 (2026. 12. 15.)
+ * 비고(notes)는 표 밖 글로
+ */
+const cellH = (c) => h(String(c ?? '')).replace(/\n/g, '<br>');
+export function annexTableHtml(a) {
+  const L = a.table?.layout && a.table.layout.cells.length === a.rows.length ? a.table.layout : null;
+  const heads = L ? Math.max(1, ...L.cells[0].map((x) => x.rs)) : 1;
+  const body = L
+    ? a.rows.map((r, i) => `<tr>${L.cells[i].map((x) => { const tag = i < heads ? 'th' : 'td'; return `<${tag}${x.cs > 1 ? ` colspan="${x.cs}"` : ''}${x.rs > 1 ? ` rowspan="${x.rs}"` : ''}>${cellH(r[x.c])}</${tag}>`; }).join('')}</tr>`).join('')
+    : a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${cellH(c)}</td>` : `<th>${cellH(c)}</th>`)).join('')}</tr>`).join('');
+  return `<div class="scroll"><table class="annex">${body}</table></div>${(a.notes ?? []).map((n) => `<p>${h(n)}</p>`).join('')}`;
+}
 const TYPE = { replace: '문구 수정', rewrite: '전부 고쳐 씀', insert: '신설', delete: '삭제', title: '제목 변경', name: '제명 변경', annex_replace: '별표 칸 수정', annex_rewrite: '별표 전부 바꿈(별지)', annex_insert: '별표 신설', form_replace: '별지 서식 글자 수정', form_insert: '별지 서식 신설' };
 
 /**
@@ -64,10 +77,17 @@ ${citedBy?.note ? `<p class="sub">${h(citedBy.note)}</p>` : ''}</details>`;
  */
 const RULE_PROCEDURE = `<h2>발령 절차 안내 <span class="sub">훈령·예규</span></h2><section class="card"><p>훈령·예규는 조례·규칙과 달리 입법예고, 조례규칙심의회, 공포를 거치지 않습니다. 그래서 입법예고문은 만들지 않았습니다.</p><ol><li>기관의 훈령·예규 관리 규정(법무 부서 사전 검토, 협의 대상)을 먼저 확인합니다.</li><li>개정규정안(앞장·개정문·신·구조문대비표·관계법령)으로 결재를 받아 발령합니다.</li><li>발령 뒤 자치법규정보시스템 등록과 내부 공지를 합니다.</li></ol><p class="sub">이 단계는 일반적인 흐름을 정리한 우리 판단입니다. 규제 신설·강화가 있으면 규제심사를 따로 확인하세요.</p></section>`;
 
+/** 별표를 통째로 바꾸는 지시 — 표 글을 한 줄로 늘어놓지 않고, 바뀐 칸을 말로 보이고 새 표는 ‘자세히’에 표로 */
+function annexEditHtml(e, annexPages) {
+  const a = annexPages.find((x) => !x.form && x.label === (e.label ?? e.key));
+  if (!a) return e.text ? `<div class="quote">${h(e.text)}</div>` : '';
+  const list = a.cellChanges?.length ? `<ul class="sub">${a.cellChanges.map((c) => `<li>${h(c)}</li>`).join('')}</ul>` : '';
+  return `${list}<details class="fold"><summary>새 표 전체 보기</summary>${annexTableHtml(a)}</details>`;
+}
 export function renderAmendReport({ warnings = [], citeCheck = [], relatedFixes = [], citedBy = null, st, draft, amendLines, compareRows, check, title, files, procedure, notice, annexCheck, annexPages = [], noNotice = false, formInfo = [] }) {
   const s = check.summary;
   const edits = draft.edits.map((e, i) => `<li><span class="badge">${h(TYPE[e.type] ?? e.type)}</span> <b>${h(e.key)}</b>
-      ${e.type === 'replace' || e.type === 'annex_replace' ? `<div>“${h(e.find)}” → “${h(e.replace)}”</div>` : ''}${e.type === 'title' ? `<div>(${h(e.oldTitle)}) → (${h(e.replace)})</div>` : ''}${e.type === 'name' ? `<div>「${h(e.oldName)}」 → 「${h(e.newName)}」</div>` : ''}${e.text ? `<div class="quote">${h(e.text)}</div>` : ''}${e.why ? `<div class="sub">${h(e.why)}</div>` : ''}</li>`).join('');
+      ${e.type === 'replace' || e.type === 'annex_replace' ? `<div>“${h(e.find)}” → “${h(e.replace)}”</div>` : ''}${e.type === 'title' ? `<div>(${h(e.oldTitle)}) → (${h(e.replace)})</div>` : ''}${e.type === 'name' ? `<div>「${h(e.oldName)}」 → 「${h(e.newName)}」</div>` : ''}${e.type === 'annex_rewrite' || e.type === 'annex_insert' ? annexEditHtml(e, annexPages) : e.text ? `<div class="quote">${h(e.text)}</div>` : ''}${e.why ? `<div class="sub">${h(e.why)}</div>` : ''}</li>`).join('');
   const rejected = draft.rejected?.length ? `<details class="fold"><summary>검증에서 거부된 지시 ${draft.rejected.length}건</summary><ul>${draft.rejected.map((r) => `<li><b>${h(r.edit.type)} ${h(r.edit.target)}</b> — ${h(r.message)}</li>`).join('')}</ul></details>` : '';
   const amend = amendLines.map((l, i) => `<p class="${i === 0 ? 'lead' : /^\s/.test(l) ? 'body' : ''}">${h(l.trim())}</p>`).join('');
   // 바뀐 부분 표시는 한글 파일의 밑줄과 같은 범위(compareMarks) — 현행 쪽 바뀐 글자도, 바뀌지 않은 조 제목은 칠하지 않음(24차 D14·L7)
@@ -103,7 +123,7 @@ ${check.issues.length ? `<ul>${check.issues.map((x) => `<li>${h(x.title)} ${h(x.
 ${xrefSection(st, relatedFixes, citedBy)}${citeCheck.length ? `<h2>새 문구의 인용 확인 <span class="sub">새로 쓴 글이 인용한 법령·자치법규와 조·항·호가 현행에 있는지</span></h2><section class="card"><ul class="cites">${citeCheck.map((x) => `<li>${x.level === 'error' ? '<b style="color:var(--high)">고칠 것</b> ' : x.level === 'warn' ? '<b>확인할 것</b> ' : '<span class="sub">참고</span> '}${x.article ? `${h(x.article)} — ` : ''}${h(x.title)}${x.detail ? ` <span class="sub">${h(x.detail)}</span>` : ''}</li>`).join('')}</ul></section>` : ''}
 <h2>수정 지시 ${draft.edits.length}건</h2><ol class="edits boxed">${edits}</ol>${rejected}
 ${annexCheck ? `<div class="verdict${annexCheck.summary.errors ? ' bad' : ''}">별표: 지시 ${annexCheck.summary.ops}건 중 ${annexCheck.summary.ok}건이 표에 반영됨${annexCheck.issues.filter((x) => !x.sums).map((x) => ` · ${h(x.title)}`).join('')}</div>${annexCheck.issues.filter((x) => x.sums).map((x) => `<p><b>${h(x.title.split(':')[0])}</b> <span class="sub">현행 표에서 맞던 합계 관계로 본 것 — 맞아야 할 값으로 함께 고치세요</span></p><ul>${x.sums.map((m) => `<li>${h(m)}</li>`).join('')}</ul>`).join('')}${(annexCheck.filled ?? []).map((x) => `<details class="fold"><summary>${h(x.label)} 합계 자동 맞춤 ${x.items.length}곳 <span class="sub">고친 칸에 맞춰 소계·계·총계를 셈해 채움 — 별지에 반영</span></summary><ul>${x.items.map((m) => `<li>${h(m)}</li>`).join('')}</ul></details>`).join('')}` : ''}
-<h2>개정문</h2><section class="card doc">${amend}<p style="margin-top:14px;text-align:center">부 칙</p>${draft.addenda.map((l) => `<p>${h(l)}</p>`).join('')}${annexPages.map((a) => a.form ? `<p style="margin-top:18px">■ ${h(a.lawName ?? '')} [${h(a.label)}] &lt;신설&gt;</p><p style="text-align:center;font-weight:600">${h(a.title)}</p>${(a.blocks ?? []).map((b) => (b.rows ? `<div class="scroll"><table class="annex">${b.rows.map((r) => `<tr>${r.map((c) => `<td>${h(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : `<p>${h(b.text)}</p>`)).join('')}` : `<p style="margin-top:18px">[${h(a.label)}] &lt;${a.added ? '신설' : '개정'}&gt;</p><p style="text-align:center;font-weight:600">${h(a.title)}</p><div class="scroll"><table class="annex">${a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${h(c)}</td>` : `<th>${h(c)}</th>`)).join('')}</tr>`).join('')}</table></div>`).join('')}</section>
+<h2>개정문</h2><section class="card doc">${amend}<p style="margin-top:14px;text-align:center">부 칙</p>${draft.addenda.map((l) => `<p>${h(l)}</p>`).join('')}${annexPages.map((a) => a.form ? `<p style="margin-top:18px">■ ${h(a.lawName ?? '')} [${h(a.label)}] &lt;신설&gt;</p><p style="text-align:center;font-weight:600">${h(a.title)}</p>${(a.blocks ?? []).map((b) => (b.rows ? `<div class="scroll"><table class="annex">${b.rows.map((r) => `<tr>${r.map((c) => `<td>${h(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : `<p>${h(b.text)}</p>`)).join('')}` : `<p style="margin-top:18px">[${h(a.label)}] &lt;${a.added ? '신설' : '개정'}&gt;</p><p style="text-align:center;font-weight:600">${h(a.title)}</p>${annexTableHtml(a)}`).join('')}</section>
 <h2>신·구조문대비표 <span class="sub">노란 글자가 바뀐 부분, ⋯ 는 현행과 같은 부분</span></h2>
 <div class="scroll"><table><thead><tr><th>현 행</th><th>개 정 안</th></tr></thead><tbody>${rows}</tbody></table></div>
 ${noNotice ? RULE_PROCEDURE : procedure ? `<h2>제·개정 절차 안내</h2>${procedureSection(procedure, { council: notice?.council, submitCheck: notice?.submitCheck })}` : ''}

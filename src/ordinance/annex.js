@@ -525,14 +525,46 @@ const keepLines = (rows, t) => (t?.lines ? rows.map((r, i) => r.map((c, j) => (t
  * 별표를 별지로 통째로 바꿀 때도 대비표에 바뀐 행 전후를 보이려고 — 현행 표와 새 표를 행끼리 견준다(행 수가 같을 때만, 2026. 12. 15.)
  * 법제업무편람은 별표 개정 부분에 대비표를 붙이지 않는다고 하나(5. 신ㆍ구조문대비표 등의 첨부), 검토하는 사람이 바뀐 칸을 바로 보게 덧붙인다(우리 판단)
  */
+/** 세로·가로로 합친 칸에 덮인 자리 → 원래 칸 [행, 열] (원래 짜임이 있을 때) */
+function coverMap(t) {
+  const m = new Map();
+  (t?.layout?.cells ?? []).forEach((line, i) => line.forEach((x) => { for (let y = 0; y < x.rs; y++) for (let z = 0; z < x.cs; z++) if (y || z) m.set(`${i + y}:${x.c + z}`, [i, x.c]); }));
+  return m;
+}
+/**
+ * 바뀐 행만 따로 보일 때 세로로 합친 칸 이름이 비지 않게 — 덮인 빈칸을 위 원래 칸 글로 채운다(대비표의 “허가없음” 행, 2026. 12. 15.)
+ * 가로로 이어진 칸(cont)은 own()이 한 번만 남기므로 세로로 덮인 칸만 채운다
+ */
+function fillCovered(t, i, cells, src) {
+  const m = coverMap(t);
+  return cells.map((c, j) => { const o = m.get(`${i}:${j}`); return !String(c ?? '').trim() && o && o[0] < i && !t.cont?.[i]?.[j] ? String(src[o[0]]?.[o[1]] ?? '') : c; });
+}
+/** 바뀐 칸을 말로 — “허가없음, 외출ㆍ조퇴ㆍ지각ㆍ결강, 12주 초과 과정: 1.0점 → 0.3점” (보고서 지시 목록) */
+export function cellDiffs(t, rows) {
+  if (!t || rows.length !== t.length) return [];
+  const heads = Math.max(1, ...(t.layout?.cells?.[0] ?? [{ rs: 1 }]).map((x) => x.rs));
+  const out = [];
+  for (let i = heads; i < t.length; i++) {
+    const oldR = fillCovered(t, i, t[i], t), newR = fillCovered(t, i, rows[i], rows);
+    for (let j = 0; j < Math.max(oldR.length, newR.length); j++) {
+      if (t.cont?.[i]?.[j] || norm(oldR[j] ?? '') === norm(newR[j] ?? '')) continue;
+      const label = [];
+      for (let k = 0; k < j; k++) { const v = String(newR[k] ?? '').trim(); const unitCol = Array.from({ length: heads }, (_, h) => norm(t[h]?.[k] ?? '')).includes('단위'); if (v && !unitCol && !/^[\d.,]+\s*(?:점|원|명|%)?$/.test(v) && !label.includes(v) && !t.cont?.[i]?.[k]) label.push(v); }
+      const col = [...new Set(Array.from({ length: heads }, (_, h) => String(t[h]?.[j] ?? '').trim()).filter(Boolean))].at(-1) ?? '';
+      out.push(`${[...label, col].filter(Boolean).join(', ')}: ${String(oldR[j] ?? '').trim() || '(빈칸)'} → ${String(newR[j] ?? '').trim() || '(빈칸)'}`);
+    }
+  }
+  return out;
+}
 function rowChanges(t, rows) {
   if (!t || rows.length !== t.length) return [];
   const names = rowNames(t), cols = Math.max(...t.map((x) => x.length)), out = [];
   t.forEach((r, i) => {
     const cells = Array.from({ length: Math.max(r.length, rows[i].length) }, (_, j) => String(rows[i][j] ?? '').replace(/\s*\n\s*/g, ' '));
     if (cells.map(norm).join('|') === r.map(norm).join('|')) return;
-    const ch = { name: names[i], old: own(r, t.cont?.[i]).join('  '), new: own(cells, t.cont?.[i]).join('  ') };
-    Object.defineProperty(ch, 'cells', { value: { old: own(r, t.cont?.[i]), new: own(cells, t.cont?.[i]) }, enumerable: false });
+    const oF = own(fillCovered(t, i, r, t), t.cont?.[i]), nF = own(fillCovered(t, i, cells, rows), t.cont?.[i]);
+    const ch = { name: names[i], old: oF.join('  '), new: nF.join('  ') };
+    Object.defineProperty(ch, 'cells', { value: { old: oF, new: nF }, enumerable: false });
     Object.defineProperty(ch, 'pos', { value: { table: 0, row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols) }, enumerable: false });
     out.push(ch);
   });
@@ -581,7 +613,7 @@ export function applyAnnexEdits(annexes, edits) {
     const mine = edits.filter((e) => e.label === a.label);
     if (!mine.length) continue;
     const rw = mine.find((e) => e.type === 'annex_rewrite');
-    if (rw) { out.push({ label: a.label, title: a.title, header: a.header, rewrite: rewriteLike(a, rw), changes: a.tables.length === 1 ? rowChanges(a.tables[0], rewriteLike(a, rw).rows) : [], edits: mine }); continue; }
+    if (rw) { out.push({ label: a.label, title: a.title, header: a.header, rewrite: { ...rewriteLike(a, rw), cellChanges: a.tables.length === 1 ? cellDiffs(a.tables[0], rewriteLike(a, rw).rows) : [] }, changes: a.tables.length === 1 ? rowChanges(a.tables[0], rewriteLike(a, rw).rows) : [], edits: mine }); continue; }
     const changes = [];
     const newRows = []; // 고친 뒤의 표 전체 — 칸을 골라 고친 지시(byCell)가 있으면 별지로 붙인다
     let gi = 0; // allRows 순서의 행 번호 (검증이 정한 고칠 칸과 맞춤)
@@ -598,9 +630,11 @@ export function applyAnnexEdits(annexes, edits) {
         }
         newRows.push(cells);
         if (cells.join('|') !== r.join('|')) {
-          const ch = { name: names[i], old: own(r, t.cont?.[i]).join('  '), new: own(cells, t.cont?.[i]).join('  ') };
+          const src = newRows.slice(before); // 이 표에서 지금까지 고친 행(세로로 합친 칸 이름 채우기)
+          const oF = own(fillCovered(t, i, r, t), t.cont?.[i]), nF = own(fillCovered(t, i, cells, src), t.cont?.[i]);
+          const ch = { name: names[i], old: oF.join('  '), new: nF.join('  ') };
           // 칸 나눔 — 대비표가 칸 경계를 살려 보이게(24차 D1·L24). 화면·기록에는 나가지 않게 열거하지 않는 속성으로
-          Object.defineProperty(ch, 'cells', { value: { old: own(r, t.cont?.[i]), new: own(cells, t.cont?.[i]) }, enumerable: false });
+          Object.defineProperty(ch, 'cells', { value: { old: oF, new: nF }, enumerable: false });
           // 표 안 자리 — 대비표 칸 안에 별표를 표 그대로 넣을 때 머리행·앞뒤 생략을 정하려고(열거하지 않음)
           // spans: 가로로 합친 칸이 몇 열을 차지하는지(원래 표의 이어진 칸 표시 cont로) — 합친 머리행·메모 행을 그대로 그리게(새 눈 2회 1·3)
           const cols = Math.max(...t.map((x) => x.length));
@@ -625,7 +659,7 @@ export function applyAnnexEdits(annexes, edits) {
     }
     // 칸을 골라 고친 지시가 있으면 “란 중 A를 B로”로는 정확히 쓸 수 없다 — 별표 전체를 별지로(“별표 N을 별지와 같이 한다.”)
     // 합계를 채웠으면 고친 칸이 지시보다 많다 — 별표 전체를 별지로
-    const rewrite = mine.some((e) => e.byCell) || filled.length ? { title: a.title, rows: a.tables.length === 1 ? keepLines(newRows, a.tables[0]) : newRows, notes: a.paras ?? [], ...(a.tables.length === 1 && a.tables[0].layout ? { layout: a.tables[0].layout } : {}) } : null;
+    const rewrite = mine.some((e) => e.byCell) || filled.length ? { title: a.title, rows: a.tables.length === 1 ? keepLines(newRows, a.tables[0]) : newRows, cellChanges: a.tables.length === 1 ? cellDiffs(a.tables[0], newRows) : [], notes: a.paras ?? [], ...(a.tables.length === 1 && a.tables[0].layout ? { layout: a.tables[0].layout } : {}) } : null;
     out.push({ label: a.label, title: a.title, header: a.header, rewrite, changes, edits: mine, ...(sums.length ? { sums } : {}), ...(filled.length ? { filled } : {}) });
   }
   // 새로 두는 별표(annex_insert) — 현행 표가 없으니 새 표를 그대로 별지로 붙인다. 번호순으로 현행 별표 뒤·사이에

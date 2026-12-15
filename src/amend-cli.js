@@ -431,7 +431,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const compareRows = [...articleRows, ...buildAnnexCompareRows(annexApplied), ...buildFormCompareRows(formEdits)];
   // 별지와 같이 바꾸는 별표는 새 표를 붙인다
   const annexPages = [
-    ...annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows, ...(x.rewrite.notes?.length ? { notes: x.rewrite.notes } : {}), ...(x.rewrite.layout ? { table: { layout: x.rewrite.layout } } : {}), ...(x.insert ? { added: true } : {}) })),
+    ...annexApplied.filter((x) => x.rewrite).map((x) => ({ label: x.label, title: x.rewrite.title, rows: x.rewrite.rows, ...(x.rewrite.notes?.length ? { notes: x.rewrite.notes } : {}), ...(x.rewrite.cellChanges?.length ? { cellChanges: x.rewrite.cellChanges } : {}), ...(x.rewrite.layout ? { table: { layout: x.rewrite.layout } } : {}), ...(x.insert ? { added: true } : {}) })),
     // 새 별지 서식: 머리 줄 “■ 법규 이름 [별지 제3호서식] <신설 …>” + 제목 + 문단·표 (조문 → 별표 → 서식 순)
     ...formEdits.filter(isFormInsert).sort((a, b) => formOrder(a.label) - formOrder(b.label)).map((f) => ({ label: f.label, title: f.title, form: true, lawName: st.name, blocks: f.blocks, rows: f.blocks.flatMap((b) => b.rows ?? [[b.text]]), added: true })),
   ];
