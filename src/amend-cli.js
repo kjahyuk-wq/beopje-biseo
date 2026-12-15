@@ -20,7 +20,8 @@ import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet }
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
 import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit, toEdit } from './ordinance/draft.js';
-import { placeDeviations, foldPinned, withoutPins, dropRepeatedInserts } from './ordinance/place-check.js';
+import { placeDeviations, foldPinned, withoutPins, dropRepeatedInserts, lostRequests, lostLine } from './ordinance/place-check.js';
+import { hangRewriteNote } from './ordinance/edits.js';
 import { fixPlainWords, plainText, PLAIN_BASIS, checkTerms, TERMS_BASIS } from './ordinance/plain-words.js';
 import { checkAddenda } from './ordinance/addenda-check.js';
 import { checkDroppedHangs, checkCiteHangs, fixCiteHangs } from './ordinance/cite-narrow.js';
@@ -438,6 +439,10 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const title = admin ? `${st.name} 일부개정규정안` : `${st.name} 일부개정${kind}안`;
   // 거부된 지시가 있거나 자체 대조에 오류가 있으면 결재에 그대로 올리면 안 된다 — 파일 이름·보고서·화면에 표시
   const warnings = [
+    // 요청한 자리의 지시가 모두 거부되어 통째로 빠진 곳 — 맨 앞에(놓침 금지, 2026. 12. 15.)
+    ...lostRequests(draft.edits ?? [], draft.rejected ?? []).map(lostLine),
+    // 호만 있는 조에 항을 새로 두어 조 전체 고쳐 쓰기로 바꾼 곳 — 제1항이 현행 그대로인지 확인, 꼴을 고른 것은 우리 판단
+    ...(draft.edits ?? []).filter((e) => e.fromHangInserts?.length).map(hangRewriteNote),
     ...(draft.rejected?.length ? [`수정 지시 ${draft.rejected.length}건이 검증에서 거부되어 빠졌습니다 — 남은 지시만으로 앞뒤가 맞는지 확인하세요`] : []),
     ...(check.summary.errors ? [`자체 대조 오류 ${check.summary.errors}건 — 개정문과 신·구조문대비표가 서로 맞지 않습니다`] : []),
     ...(annexChk && annexChk.summary.errors - (annexChk.summary.sumAnnexes ?? 0) > 0 ? [`별표 반영 오류 ${annexChk.summary.errors - (annexChk.summary.sumAnnexes ?? 0)}건`] : []),
@@ -674,9 +679,16 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
     const pin0 = (from) => (String(intent).match(new RegExp(`${from}[^.]*?요청한\\s*대로\\s*(제\\s*\\d+\\s*조(?:의\\s*\\d+)?)`)) ?? [])[1] ?? '요청한 조';
     if (fold.moved.length) {
       const { ok, errors } = validateAll(st, annexes, fold.edits, { formLabels: curForms.labels, formTexts });
-      if (ok.length) {
+      // 옮긴 글이 검증에서 거부되면 옮기지 않는다 — 앞선 자리(가지번호 조)를 그대로 두어 내용이 빠지지 않게(놓침 금지, 2026. 12. 15.)
+      const movedTo = new Set([...fold.moved.flatMap((m) => m.to ?? []), ...(fold.rewritten ?? []).map((r) => r.jo)]);
+      const failedMove = errors.filter((x) => movedTo.has(sq(x.edit.target)));
+      if (failedMove.length) {
+        const line = `요청한 자리로 옮기지 못했습니다 — ${fold.moved.filter((m) => m.to?.length).map((m) => m.from).join(', ')}의 글을 ${[...new Set(fold.moved.filter((m) => m.to?.length).map((m) => pin0(m.from)))].join(', ')}에 넣는 지시가 검증에서 거부되어 앞선 자리 그대로 두었습니다(까닭: ${failedMove[0].message}). 요청한 자리에 넣으려면 직접 고쳐 쓰세요`;
+        log(`⚠ ${line}`);
+        draft.warnings = [...(draft.warnings ?? []), line];
+      } else if (ok.length) {
         draft = { ...draft, edits: ok, rejected: [...(draft.rejected ?? []), ...errors], failed: false };
-        const lines = fold.moved.map((m) => (m.dropped ? `${m.from} 신설은 뺐습니다(같은 내용이 이미 요청한 대로 ${pin0(m.from)}에 들어가 있음)` : `${m.from}를 새로 두지 않고 요청한 대로 ${m.to.join(', ')}으로 넣었습니다`));
+        const lines = fold.moved.map((m) => (m.dropped ? `${m.from} 신설은 뺐습니다(같은 내용이 이미 요청한 대로 ${pin0(m.from)}에 들어가 있음)` : `${m.from}를 새로 두지 않고 요청한 대로 ${m.to.join(', ')}으로 넣었습니다${m.shifted ? ' — 옮긴 글 안의 항 인용(“제2항에 따른” 등)도 새 항 번호로 고쳤습니다' : ''}`));
         for (const l of lines) log(`· ${l}`);
         draft.warnings = [...(draft.warnings ?? []), ...lines.map((l) => `요청한 자리로 되돌림 — ${l}. 맞는지 확인하세요`)];
       }
@@ -688,6 +700,7 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
     if (rej) log(rej);
     log(draftLogLine(draft, llm));
   }
+  for (const x of lostRequests(draft.edits ?? [], draft.rejected ?? [])) log(`⚠ ${lostLine(x)}`);
   log(`요약: ${draft.summary}`);
   if (draft.failed) throw new Error(`수정 지시가 모두 검증에서 거부되어 개정안을 만들지 못했습니다 — ${draft.rejected.map((r) => `${r.edit.target}: ${r.message}`).join(' / ')}`);
   if (draft.noChange) { log('고칠 조문이 없습니다.'); return { st, draft, pkg: null }; }

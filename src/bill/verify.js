@@ -218,7 +218,8 @@ export function verifyBill(amend, table) {
       compareBody(i, op, hits.map(({ c }) => c.newUnit), hits.map(({ ci }) => ci));
     } else if (op.type === 'rewrite' && !op.loc.hang && !op.loc.ho && !op.part) {
       // “제5조를 다음과 같이 한다.” — 조 전부개정: 항이 있는 조는 조 머리에 변경이 없으므로 조 안의 변경을 모두 이 지시 몫으로
-      const inJo = changes.map((c, ci) => ({ c, ci })).filter(({ c }) => c.loc && within(c.loc, op.loc) && c.kind !== 'move');
+      // 같은 조 안에서 자리만 바뀐 것(호만 있던 조를 항으로 나누며 제1호가 제1항제1호가 됨 — “현행 …와 같음” 없이 같은 행에 놓임)도 이 지시 몫(2026. 12. 15.)
+      const inJo = changes.map((c, ci) => ({ c, ci })).filter(({ c }) => c.loc && within(c.loc, op.loc) && (c.kind !== 'move' || (c.implicit && c.from && within(c.from, op.loc))));
       if (!inJo.length) { setOp(i, 'error', '대비표에 해당 조 변경 없음'); add('error', `${locKey(op.loc)} 전부개정이 대비표에 없습니다`, { ops: [i] }); return; }
       inJo.forEach(({ ci }) => claimed.add(ci));
       setOp(i, 'unverifiable', `조 전부개정 — 대비표의 조 안 변경 ${inJo.length}건을 이 지시 몫으로 봄(본문 글자 대조는 하지 않음)`);

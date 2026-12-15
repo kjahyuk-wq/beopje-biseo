@@ -5,6 +5,8 @@
  * 놓침 금지: 확실하지 않으면 빼지 않고 ‘확인할 것’으로 둔다.
  */
 
+import { hangInsertsToRewrite } from './edits.js';
+
 const LOC = /제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*제\s*(\d+)\s*항)?(?:\s*제\s*(\d+)\s*호(?:\s*의\s*(\d+))?)?/g;
 const sq = (s) => String(s ?? '').replace(/\s+/g, '');
 
@@ -75,6 +77,8 @@ export function revertRequest(d) {
  * 요청한 자리로 되돌리기를 프로그램이 직접 — “제4조의2를 새로 두지 말고, 요청한 대로 제4조에 넣는다.”(revertRequest)가 요청에 있으면
  * AI가 또 가지번호 조를 새로 두어도 그 조의 글을 요청한 조의 새 항으로 옮긴다(2026. 12. 15. — 되돌리기를 눌렀는데 다시 제4조의2로 잡혀 헷갈림)
  * 항이 없던 조면 “제4조를 제1항으로 하고, 같은 조에 제2항을 신설”이 된다(개정문 쪽에서 처리)
+ * 호만 있는 조면 조 전체 고쳐 쓰기(rewrite 제4조 — ①은 현행 본문과 각 호, ②부터 옮긴 글)로 만든다(edits.js hangInsertsToRewrite).
+ *   전에는 새 항 지시가 검증에서 모두 거부되어 옮기려던 내용이 통째로 빠졌다(강사 규정 제4조)
  */
 const PIN = /((?:제\s*\d+\s*조(?:의\s*\d+)?(?:\s*,\s*)?)+)\s*(?:을|를)\s*새로\s*두지\s*말고\s*,?\s*요청한\s*대로\s*(제\s*\d+\s*조(?:의\s*\d+)?)\s*에\s*넣는다\.?/g;
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
@@ -112,17 +116,32 @@ export function foldPinned(st, edits, intent) {
       //   견줄 때는 숫자·빈칸·문장 부호를 뺀다(“제2항에 따른”과 “제3항에 따른”이 같게)
       const bare = (x) => String(x ?? '').replace(/[\s\d.,·ㆍ“”"'()\[\]①-⑳]/g, '');
       const there = bare(out.filter((x, k) => k !== i && same(placeOf(x.target))).map((x) => `${x.text ?? ''}${x.replace ?? ''}`).join(''));
-      const fresh = parts.filter((p) => !(bare(p).length >= 10 && there.includes(bare(p))));
+      // 항 번호가 붙어 온 글이면 옛 항 번호를 기억한다 — 옮긴 글 안의 “제2항에 따른”을 새 항 번호로 고치려고
+      const numbered = new RegExp(`^[${CIRCLED}]`).test(body);
+      const fresh = parts.map((text, k) => ({ text, k: k + 1 })).filter((p) => !(bare(p.text).length >= 10 && there.includes(bare(p.text))));
       if (!fresh.length) { out.splice(i, 1); moved.push({ from, to: [], dropped: true }); continue; }
-      parts.splice(0, parts.length, ...fresh);
-      const to = parts.map(() => `${pin.asked}제${++n}항`);
-      out.splice(i, 1, ...parts.map((text, k) => ({ type: 'insert', target: to[k], text, why: `요청한 대로 ${pin.asked}에 넣음(${from} 대신)${e.why ? ` — ${e.why}` : ''}` })));
-      // 다른 지시 글에서 옮긴 조를 가리키면 새 항으로
-      out = out.map((x) => (x.type === 'insert' && to.includes(sq(x.target)) ? x : { ...x, ...(x.text ? { text: x.text.split(from).join(to[0]) } : {}), ...(x.replace ? { replace: x.replace.split(from).join(to[0]) } : {}) }));
-      moved.push({ from, to });
+      const newNo = new Map(fresh.map((p, x) => [p.k, n + x + 1]));
+      n += fresh.length;
+      // 옮긴 글 안에서 그 조의 항을 가리키던 말은 새 항 번호로(제4조의2 ③ “제2항에 따른” → 제4조 ④ “제3항에 따른”).
+      //   다른 조·법령의 항(“제7조제2항”, “같은 조 제2항”, “「…법」 제2항”)은 그대로 둔다
+      let shifted = false;
+      const shift = (t) => (!numbered ? t : t.replace(/(^|\S)(\s*)제(\d+)항/g, (m, pre, sp, k) => {
+        if (/[조」\d법령칙례]/.test(pre) || !newNo.has(+k) || newNo.get(+k) === +k) return m;
+        shifted = true;
+        return `${pre}${sp}제${newNo.get(+k)}항`;
+      }));
+      const texts = fresh.map((p) => shift(p.text));
+      const to = fresh.map((p) => `${pin.asked}제${newNo.get(p.k)}항`);
+      out.splice(i, 1, ...texts.map((text, k) => ({ type: 'insert', target: to[k], text, why: `요청한 대로 ${pin.asked}에 넣음(${from} 대신)${e.why ? ` — ${e.why}` : ''}` })));
+      // 다른 지시의 글·까닭에서 옮긴 조를 가리키면 새 항으로(“제4조의2제1항” → “제4조제2항”, 항 없이 “제4조의2” → 첫 새 항)
+      const point = (t) => String(t).replace(new RegExp(`${from}제(\\d+)항`, 'g'), (m, k) => (newNo.has(+k) ? `${pin.asked}제${newNo.get(+k)}항` : m)).split(from).join(to[0]);
+      out = out.map((x) => (x.type === 'insert' && to.includes(sq(x.target)) ? x : { ...x, ...(x.text ? { text: point(x.text) } : {}), ...(x.replace ? { replace: point(x.replace) } : {}), ...(x.why ? { why: point(x.why) } : {}) }));
+      moved.push({ from, to, ...(shifted ? { shifted: true } : {}) });
     }
   }
-  return { edits: out, moved };
+  // 호만 있는 조로 옮긴 새 항은 조 전체 고쳐 쓰기로 — 현행 조문을 아는 때만(st.articles)
+  const lifted = moved.some((m) => m.to?.length) ? hangInsertsToRewrite(st, out) : { edits: out, converted: [] };
+  return { edits: lifted.edits, moved, rewritten: lifted.converted };
 }
 
 /**
@@ -142,3 +161,32 @@ export function dropRepeatedInserts(kept, fresh) {
   });
   return { kept: out, dropped };
 }
+
+/**
+ * 검증에서 거부되어 결과에서 통째로 빠진 자리 — 그 조(별표·서식)를 고치려던 지시가 모두 거부되고 통과한 지시가 하나도 없는 곳 (2026. 12. 15.)
+ * 놓침 금지: 다른 곳만 고친 개정문을 말없이 내지 않고, 빠진 자리와 까닭을 맨 앞에 알린다(강사 규정 제4조 — 새 항 3건이 모두 거부되고 제5조 약칭 정비만 남음).
+ * @param ok       검증을 통과한 지시
+ * @param rejected 거부된 지시 [{ edit, message }]
+ * @returns [{ place: '제4조', targets: ['제4조제2항', …], reasons: [거부 사유(같은 글은 한 번)] }]
+ */
+export function lostRequests(ok = [], rejected = []) {
+  const placeKey = (e) => {
+    const p = placeOf(e?.target);
+    return p ? `제${p.jo}조${p.joSub ? `의${p.joSub}` : ''}` : sq(e?.label ?? e?.target);
+  };
+  const done = new Set(ok.map(placeKey));
+  const out = new Map();
+  for (const r of rejected) {
+    const k = placeKey(r.edit);
+    if (!k || done.has(k)) continue;
+    if (!out.has(k)) out.set(k, { place: k, targets: [], reasons: [] });
+    const x = out.get(k);
+    x.targets.push(sq(r.edit.target));
+    const why = String(r.message ?? '').replace(new RegExp(`^${sq(r.edit.target)}\\s*[:：]\\s*`), '');
+    if (why && !x.reasons.includes(why)) x.reasons.push(why);
+  }
+  return [...out.values()];
+}
+
+/** 빠진 자리를 알리는 글 — 결재 전 확인의 맨 앞에 둔다 */
+export const lostLine = (x) => `요청한 내용이 빠졌습니다 — ${x.place}${/[조호]$|\d$/.test(x.place) ? '를' : '을'} 고치려던 지시 ${x.targets.length}건(${[...new Set(x.targets)].join(', ')})이 검증에서 모두 거부되어 아래 개정문에 없습니다. 이대로 쓰지 말고 ‘이어서 고치기’로 다시 요청하거나 직접 써 넣으세요${x.reasons.length ? ` (까닭: ${x.reasons[0]}${x.reasons.length > 1 ? ` 외 ${x.reasons.length - 1}가지` : ''})` : ''}`;

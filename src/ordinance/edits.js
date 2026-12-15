@@ -207,6 +207,76 @@ function parseTarget(target) {
   return parseRel(t, { doc: null, jo: 0, joSub: 0 });
 }
 
+/** 호만 있고 항이 없는 조인가 — 항을 새로 두면 기존 본문과 각 호가 제1항이 된다 */
+const hoOnlyArticle = (st, loc) => {
+  const mine = (u) => u.loc.jo === loc.jo && (u.loc.joSub || 0) === (loc.joSub || 0) && !u.deleted;
+  return !st.units.some((u) => mine(u) && u.level === 'hang') && st.units.some((u) => mine(u) && u.level === 'ho' && !u.loc.hang);
+};
+
+/**
+ * 호만 있고 항이 없는 조에 항을 새로 두는 지시(insert 제4조제2항, 제3항 …)를 조 전체 고쳐 쓰기(rewrite 제4조) 하나로 바꾼다 (2026. 12. 15.)
+ *   “제4조를 다음과 같이 한다.” — ①은 현행 본문과 각 호 그대로, ②부터 새 항.
+ *   전에는 “이 도구로는 지원하지 않습니다”로 거부해 AI가 포기했고, 요청한 내용이 통째로 빠졌다(강사 규정 제4조).
+ * 근거: 조를 전부 고쳐 쓰는 꼴(“제○조를 다음과 같이 한다.”)은 법제처 「자치법규 입안 길라잡이」(2022) 370쪽 ‘조ㆍ항ㆍ호 등의 전부개정방식’.
+ *   다만 같은 책 365쪽의 기본 꼴은 “제○조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.”이고 호가 있는 조를 따로 가리지 않는다.
+ *   호가 있는 조에서 전부개정 꼴을 고른 것은 우리 판단이다(이 도구가 딸린 호를 제1항 아래로 옮겨 적지 못함) — 결과에 확인 안내를 붙인다(amend-cli.js).
+ * 같은 조의 다른 지시(글자 바꾸기, 호 신설, 제목)는 새 글에 함께 반영한다 — 조 전체 고쳐 쓰기가 말없이 삼키지 않게.
+ * 바꾸지 못하는 경우(항 번호가 제2항부터 차례가 아님, 같은 조에 삭제 지시나 거부될 지시가 있음)는 그대로 두어 거부 사유가 쓰는 법을 알려 준다.
+ * @returns { edits, converted: [{ jo: '제4조', from: ['제4조제2항', …] }] }
+ */
+export function hangInsertsToRewrite(st, edits) {
+  const list = [...(edits ?? [])];
+  const converted = [];
+  if (!st?.articles?.length || !st?.units || !st?.byKey) return { edits: list, converted };
+  const locOf = (e) => (e && !isNameTarget(e.target) ? parseTarget(e.target) : null);
+  const jos = new Map(); // 조 열쇠 → 새 항 지시들
+  for (const e of list) {
+    const loc = locOf(e);
+    if (e?.type !== 'insert' || !loc || levelOf(loc) !== 'hang') continue;
+    const k = joKey(loc);
+    if (!jos.has(k)) jos.set(k, []);
+    jos.get(k).push({ e, loc });
+  }
+  for (const [k, ins] of jos) {
+    const { jo, joSub } = ins[0].loc;
+    const article = st.articles.find((x) => x.jo === jo && (x.joSub || 0) === (joSub || 0));
+    const head = st.byKey.get(k);
+    if (!article || !head || head.deleted || !hoOnlyArticle(st, ins[0].loc)) continue;
+    ins.sort((x, y) => x.loc.hang - y.loc.hang);
+    if (ins.some((x, i) => x.loc.hang !== i + 2 || !String(x.e.text ?? '').trim())) continue;
+    const hangSet = new Set(ins.map((x) => x.e));
+    const others = list.filter((e) => { const l = locOf(e); return !hangSet.has(e) && l && joKey(l) === k; });
+    if (others.some((e) => levelOf(locOf(e)) === 'jo' && e.type !== 'title' && e.type !== 'replace')) continue; // 조 자체를 고쳐 쓰거나 지우는 지시가 따로 있음
+    let units = article.units.filter((u) => !u.deleted).map((u) => ({ ...u }));
+    let title = null;
+    if (others.length) {
+      const sub = validateEdits(st, others);
+      if (sub.errors.length || sub.ok.some((e) => e.type === 'delete')) continue;
+      const art = applyEdits(st, sub.ok).find((x) => x.key === k);
+      if (!art || art.new.some((u) => u.status === 'deleted')) continue;
+      units = art.new;
+      if (art.newTitle !== art.oldTitle) title = art.newTitle;
+    }
+    const first = units.map((u) => (u.level === 'jo' ? `① ${u.text}` : `${leadOf(u.loc, u.level)} ${u.text}`));
+    const added = ins.map((x) => `${CIRCLED[x.loc.hang - 1]} ${String(x.e.text).trim().replace(/^[①-⑳]\s*/, '')}`);
+    const whys = [...new Set([...ins.map((x) => x.e.why), ...others.map((e) => e.why)].filter(Boolean))];
+    const from = ins.map((x) => locKey(x.loc));
+    const rewrite = { type: 'rewrite', target: k, ...(title ? { title } : {}), text: [...first, ...added].join('\n'), ...(whys.length ? { why: whys.join(' / ') } : {}), fromHangInserts: from };
+    const gone = new Set([...hangSet, ...others]);
+    list.splice(list.indexOf(ins[0].e), 0, rewrite);
+    for (let i = list.length - 1; i >= 0; i--) if (gone.has(list[i])) list.splice(i, 1);
+    converted.push({ jo: k, from });
+  }
+  return { edits: list, converted };
+}
+
+/** 조 전체 고쳐 쓰기로 바꾼 것을 결과에 알리는 글(결재 전 확인) — 우리 판단임을 밝힌다 */
+export const hangRewriteNote = (e) => {
+  const L = e.key ?? e.target, hangs = e.fromHangInserts.map((x) => x.slice(L.length));
+  const span = hangs.length > 2 ? `${hangs[0]}부터 ${hangs.at(-1)}까지` : hangs.join(' 및 ');
+  return `호가 있는 조(${L})에 ${span}${eulReul(span)} 새로 두어, 조 전체를 고쳐 쓰는 꼴(“${L}${eulReul(L)} 다음과 같이 한다.”)로 만들었습니다. 제1항이 현행 본문과 각 호 그대로인지 확인하세요 — 전부개정 꼴의 근거는 법제처 「자치법규 입안 길라잡이」(2022) 370쪽이고, 이 조에 그 꼴을 고른 것은 우리 판단입니다(같은 책 365쪽의 기본 꼴: “${L} 제목 외의 부분을 제1항으로 하고, 같은 조에 ${span}${eulReul(span)} … 신설한다.”)`;
+};
+
 /**
  * @returns { ok: [정규화된 edit], errors: [{ edit, message }] }
  *   정규화된 edit = { ...edit, loc, level, unit(현행 단위|null), parentKey? }
@@ -216,7 +286,8 @@ export function validateEdits(st, edits) {
   const pendingText = new Map(); // 같은 단위에 여러 replace가 올 때 앞선 치환을 반영해 검사
   const newKeys = new Set();
   let nameEdit = null; // 제명 지시는 하나로 모은다 (여러 replace면 차례로 반영)
-  const list = [...edits]; // 자리를 고쳐 다시 넣는 지시가 생길 수 있다(아래 “딸린 단위 한 곳에만 있으면”)
+  // 호만 있는 조에 항을 새로 두는 지시는 조 전체 고쳐 쓰기로 바꿔 받는다(hangInsertsToRewrite)
+  const list = hangInsertsToRewrite(st, edits).edits; // 자리를 고쳐 다시 넣는 지시가 생길 수 있다(아래 “딸린 단위 한 곳에만 있으면”)
   for (let li = 0; li < list.length; li++) {
     let e = list[li];
     const fail = (message) => errors.push({ edit: e, message });
@@ -273,7 +344,7 @@ export function validateEdits(st, edits) {
         // 항이 없는 조에 항을 더하면 기존 본문이 제1항이 된다 — “제5조에 제2항을 다음과 같이 신설한다.”
         const noHang = level === 'hang' && !siblings.length;
         if (noHang && n === 1) { fail(`${key}: 항이 없는 조에는 제1항을 신설하지 않습니다 — 기존 본문이 제1항이 되므로 제2항부터 신설하세요`); continue; }
-        if (noHang && st.units.some((u) => u.level === 'ho' && u.loc.jo === loc.jo && (u.loc.joSub || 0) === (loc.joSub || 0) && !u.loc.hang)) { fail(`${key}: 호가 있는 조에 항을 새로 두려면 조 전체를 고쳐 써야 합니다 — 이 도구로는 지원하지 않습니다`); continue; }
+        if (noHang && st.units.some((u) => u.level === 'ho' && u.loc.jo === loc.jo && (u.loc.joSub || 0) === (loc.joSub || 0) && !u.loc.hang)) { fail(`${key}: 호가 있는 조에 항을 새로 두려면 조 전체를 고쳐 씁니다 — rewrite로 target “${joKey(loc)}”, text에 “① 현행 본문과 각 호(글자 그대로)”를 쓰고 이어서 “② …”부터 새 항을 모두 쓰세요. 이 조의 다른 지시(글자 바꾸기·호 신설·삭제)도 그 text에 함께 반영하고 따로 내지 않습니다`); continue; }
         const max = noHang ? 1 : Math.max(0, ...siblings.map((u) => (level === 'hang' ? u.loc.hang : level === 'ho' ? u.loc.ho : u.loc.mok)));
         if (n !== max + 1) {
           fail(n <= max

@@ -143,3 +143,133 @@ test('담당자가 직접 쓴 “4조의2말고 4조 밑에”도 알아보고, 
   assert.equal(dropRepeatedInserts(base, [{ type: 'rewrite', target: '제4조', text: '① 다른 글만 있다.' }]).kept.length, 2);
   assert.deepEqual(placeDeviations(withoutPins('4조의2말고 4조의 밑에 항으로 넣어'), fresh), []);
 });
+
+// 호만 있는 조에 항을 새로 둘 때 — 조 전체 고쳐 쓰기로 (2026. 12. 15. 강사 규정 제4조: 새 항 3건이 모두 거부되어 요청한 내용이 통째로 빠짐)
+import { structureOrdinance } from '../src/ordinance/structure.js';
+import { validateEdits, applyEdits, hangInsertsToRewrite, hangRewriteNote } from '../src/ordinance/edits.js';
+import { buildAmendment, buildCompareRows, selfCheck } from '../src/ordinance/render.js';
+import { foldPinned as fold2, lostRequests, lostLine, placeDeviations as dev2, withoutPins as noPins } from '../src/ordinance/place-check.js';
+
+const LECT = structureOrdinance({
+  name: '시험인재개발원 강사 규정', org: '대전광역시', effective: '2023-03-10', mst: '0',
+  articles: [
+    { jo: 4, joSub: 0, title: '강사선정기준', text: '제4조(강사선정기준) 강사는 다음 각 호의 기준에 따라 선정함을 원칙으로 한다.1. 정신·소양·이론과목 등: 대학교수 등 외래강사2. 실무·시책과목 등: 자체강사 및 업무담당 공무원 등 외래강사' },
+    { jo: 5, joSub: 0, title: '강사수당 등', text: '제5조(강사수당 등) 외래강사에 대한 강사수당 지급기준은 다음 각 호와 같다.1. 시험인재개발원장(이하 “원장”이라 한다)은 지급기준을 따로 정한다.2. 원고료는 예산의 범위에서 지급한다.' },
+    { jo: 6, joSub: 0, title: '보칙', text: '제6조(보칙) 이 규정에서 정하지 않은 사항은 원장이 정한다.' },
+  ],
+});
+const P2 = '시험인재개발원장(이하 “원장”이라 한다)은 강의만족도 평가결과의 평균이 만점의 100분의 60 이상인 사람을 강사로 선정한다.';
+const P3 = '원장은 다음 각 호의 어느 하나에 해당하는 사람을 강사로 선정하려는 경우에는 내부심사를 거쳐야 한다.\n1. 강의한 적이 없는 외래강사\n2. 강의만족도 평가결과의 평균이 만점의 100분의 60 미만인 사람';
+const P4 = '제2항에 따른 내부심사의 기준과 절차 등에 필요한 사항은 원장이 따로 정한다.';
+
+test('호만 있는 조에 항 신설 → “제4조를 다음과 같이 한다.” — ①은 현행 본문과 각 호 그대로, 자체 대조 오류 없음', () => {
+  const { ok, errors } = validateEdits(LECT, [
+    { type: 'insert', target: '제4조제2항', text: P2, why: '선정기준' },
+    { type: 'insert', target: '제4조제3항', text: P3, why: '내부심사' },
+    { type: 'insert', target: '제4조제4항', text: '④ 제3항에 따른 내부심사의 기준은 원장이 따로 정한다.' },
+  ]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(ok.map((e) => `${e.type} ${e.key}`), ['rewrite 제4조']);
+  assert.deepEqual(ok[0].fromHangInserts, ['제4조제2항', '제4조제3항', '제4조제4항']);
+  const ap = applyEdits(LECT, ok);
+  const lines = buildAmendment(LECT.name, ap), rows = buildCompareRows(ap);
+  assert.deepEqual(lines.slice(1, 5), [
+    '제4조를 다음과 같이 한다.',
+    '제4조(강사선정기준) ① 강사는 다음 각 호의 기준에 따라 선정함을 원칙으로 한다.',
+    '    1. 정신·소양·이론과목 등: 대학교수 등 외래강사',
+    '    2. 실무·시책과목 등: 자체강사 및 업무담당 공무원 등 외래강사',
+  ]);
+  assert.match(lines[5], /^  ② 시험인재개발원장/);
+  assert.match(lines[6], /^  ③ 원장은 다음 각 호/);
+  assert.equal(lines[7], '    1. 강의한 적이 없는 외래강사');
+  assert.equal(lines.at(-1), '  ④ 제3항에 따른 내부심사의 기준은 원장이 따로 정한다.'); // 글 앞에 붙여 온 ④는 한 번만
+  // 호가 제1항 아래로 내려간 것(제4조제1호 → 제4조제1항제1호)을 ‘대비표에만 있는 변경’으로 잡지 않는다
+  assert.equal(selfCheck(lines, rows).check.summary.errors, 0);
+  // 결재 전 확인 글 — 전부개정 꼴의 근거 쪽과, 이 꼴을 고른 것이 우리 판단임을 밝힌다
+  const note = hangRewriteNote(ok[0]);
+  assert.match(note, /제2항부터 제4항까지를 새로 두어/);
+  assert.match(note, /길라잡이.*370쪽/);
+  assert.match(note, /우리 판단/);
+  assert.match(note, /365쪽.*제목 외의 부분을 제1항으로/);
+});
+
+test('호만 있는 조에 항 신설 — 같은 조의 다른 지시(글자 바꾸기·호 신설·제목)는 새 글에 함께 반영하고 삼키지 않는다', () => {
+  const { ok, errors } = validateEdits(LECT, [
+    { type: 'replace', target: '제4조제1호', find: '대학교수 등', replace: '대학교수, 전문가 등' },
+    { type: 'insert', target: '제4조제3호', text: '그 밖에 원장이 인정하는 과목: 외래강사' },
+    { type: 'title', target: '제4조', replace: '강사 선정기준 등' },
+    { type: 'insert', target: '제4조제2항', text: P2 },
+    { type: 'replace', target: '제5조제1호', find: '시험인재개발원장(이하 “원장”이라 한다)은', replace: '원장은' },
+  ]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(ok.map((e) => `${e.type} ${e.key}`), ['rewrite 제4조', 'replace 제5조제1호']);
+  const lines = buildAmendment(LECT.name, applyEdits(LECT, ok));
+  assert.equal(lines[2], '제4조(강사 선정기준 등) ① 강사는 다음 각 호의 기준에 따라 선정함을 원칙으로 한다.');
+  assert.equal(lines[3], '    1. 정신·소양·이론과목 등: 대학교수, 전문가 등 외래강사');
+  assert.equal(lines[5], '    3. 그 밖에 원장이 인정하는 과목: 외래강사');
+  assert.match(lines[6], /^  ② 시험인재개발원장/);
+});
+
+test('호만 있는 조에 항 신설 — 바꾸지 못하면 “지원하지 않습니다”가 아니라 rewrite 쓰는 법을 알려 준다', () => {
+  // 제2항 없이 제3항부터, 호를 지우는 지시가 함께 있는 경우는 프로그램이 바꾸지 않는다
+  for (const list of [
+    [{ type: 'insert', target: '제4조제3항', text: P2 }],
+    [{ type: 'insert', target: '제4조제2항', text: P2 }, { type: 'delete', target: '제4조제2호' }],
+  ]) {
+    const { ok, errors } = validateEdits(LECT, list);
+    assert.ok(!ok.some((e) => e.type === 'rewrite'));
+    const m = errors.find((x) => x.edit.type === 'insert').message;
+    assert.doesNotMatch(m, /지원하지 않습니다/);
+    assert.match(m, /rewrite로 target “제4조”/);
+    assert.match(m, /① 현행 본문과 각 호/);
+  }
+  // 항이 이미 있는 조, 호가 없는 조는 전과 같이 신설(“제6조를 제1항으로 하고, 같은 조에 제2항을 …”)
+  const r = validateEdits(LECT, [{ type: 'insert', target: '제6조제2항', text: '원장은 세부 기준을 정할 수 있다.' }]);
+  assert.deepEqual(r.ok.map((e) => `${e.type} ${e.key}`), ['insert 제6조제2항']);
+  assert.deepEqual(hangInsertsToRewrite(LECT, [{ type: 'insert', target: '제6조제2항', text: '가' }]).converted, []);
+});
+
+test('요청한 자리로 되돌리기 — 호만 있는 조로 옮기면 조 전체 고쳐 쓰기가 되고, 옮긴 글 안의 항 인용도 새 번호로', () => {
+  const intent = '4조의2 말고 제4조에 밑에 항으로 신설해';
+  const base = [
+    { type: 'insert', target: '제4조의2', title: '강사의 선정 등', text: `① ${P2}\n② ${P3}\n③ ${P4}`, why: '선정기준 신설' },
+    { type: 'replace', target: '제5조제1호', find: '시험인재개발원장(이하 “원장”이라 한다)은', replace: '원장은', why: '약칭을 신설 제4조의2제1항에서 처음 정의하므로 정비' },
+  ];
+  const r = fold2(LECT, base, intent);
+  assert.deepEqual(r.moved, [{ from: '제4조의2', to: ['제4조제2항', '제4조제3항', '제4조제4항'], shifted: true }]);
+  assert.deepEqual(r.rewritten, [{ jo: '제4조', from: ['제4조제2항', '제4조제3항', '제4조제4항'] }]);
+  assert.deepEqual(r.edits.map((e) => `${e.type} ${e.target}`), ['rewrite 제4조', 'replace 제5조제1호']);
+  assert.match(r.edits[1].why, /신설 제4조제2항에서/); // 다른 지시의 까닭에 남은 “제4조의2제1항”도 새 자리로
+  const { ok, errors } = validateEdits(LECT, r.edits);
+  assert.deepEqual(errors, []);
+  const lines = buildAmendment(LECT.name, applyEdits(LECT, ok));
+  assert.equal(lines[1], '제4조를 다음과 같이 한다.');
+  assert.equal(lines[2], '제4조(강사선정기준) ① 강사는 다음 각 호의 기준에 따라 선정함을 원칙으로 한다.');
+  assert.equal(lines.find((l) => /^  ④/.test(l)), '  ④ 제3항에 따른 내부심사의 기준과 절차 등에 필요한 사항은 원장이 따로 정한다.'); // 제4조의2 ③의 “제2항” → 제4조 ④의 “제3항”
+  assert.ok(!lines.some((l) => /제4조의2/.test(l)));
+  assert.deepEqual(dev2(noPins(intent), ok), []); // 요청한 자리(제4조)를 고쳤다
+  assert.deepEqual(lostRequests(ok, errors), []);
+});
+
+test('옮긴 글 안의 항 인용 — 다른 조·법령의 항은 그대로 둔다', () => {
+  const intent = '제4조의2를 새로 두지 말고, 요청한 대로 제4조에 넣는다.';
+  const st0 = { units: [{ level: 'jo', loc: { jo: 4, joSub: 0 } }] };
+  const text = '① 원장은 강의만족도 평가결과의 평균이 기준 이상인 사람을 강사로 선정한다.\n② 제1항 및 제5조제1항에 따라 선정한 강사는 「지방공무원 교육훈련법」 제2항과 같은 조 제1항을 따른다.';
+  const r = fold2(st0, [{ type: 'insert', target: '제4조의2', text }], intent);
+  assert.equal(r.edits[1].text, '제2항 및 제5조제1항에 따라 선정한 강사는 「지방공무원 교육훈련법」 제2항과 같은 조 제1항을 따른다.');
+});
+
+test('놓침 금지 — 요청한 자리의 지시가 모두 거부되어 결과에 없으면 빠진 자리와 까닭을 알린다', () => {
+  const ok = [{ type: 'replace', target: '제5조제1호', find: '가', replace: '나' }];
+  const rejected = ['제4조제2항', '제4조제3항', '제4조제4항'].map((t) => ({ edit: { type: 'insert', target: t }, message: `${t}: 번호가 맞지 않습니다` }));
+  const lost = lostRequests(ok, rejected);
+  assert.deepEqual(lost, [{ place: '제4조', targets: ['제4조제2항', '제4조제3항', '제4조제4항'], reasons: ['번호가 맞지 않습니다'] }]);
+  const line = lostLine(lost[0]);
+  assert.match(line, /^요청한 내용이 빠졌습니다 — 제4조를 고치려던 지시 3건/);
+  assert.match(line, /아래 개정문에 없습니다/);
+  assert.match(line, /까닭: 번호가 맞지 않습니다/);
+  // 같은 조에 통과한 지시가 하나라도 있으면 빠진 자리로 세지 않는다(거부 건수 안내는 따로 나간다)
+  assert.deepEqual(lostRequests([{ type: 'replace', target: '제4조제1호', find: '가', replace: '나' }], rejected), []);
+  // 별표처럼 조가 아닌 자리도
+  assert.equal(lostRequests(ok, [{ edit: { type: 'annex_replace', target: '별표 1' }, message: '칸을 찾지 못함' }])[0].place, '별표1');
+});
