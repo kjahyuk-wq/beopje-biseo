@@ -140,7 +140,7 @@ test('정비안: 항 없는 조에 제2항 신설 — 기존 본문이 ①, 제1
   const { ok } = validateEdits(st, [{ type: 'insert', target: '제5조제2항', text: '위탁 기준은 규칙으로 정한다.' }]);
   const ap = applyEdits(st, ok);
   const lines = buildAmendment(st.name, ap), rows = buildCompareRows(ap);
-  assert.equal(lines[1], '제5조를 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.'); // 법제처 입안 기준 꼴
+  assert.equal(lines[1], '제5조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.'); // 법제처 입안 기준 꼴
   assert.match(rows[0][1][0], /^제5조\(위탁\) ① -+\.$/);
   const c = selfCheck(lines, rows).check.summary;
   assert.deepEqual([c.opsOk, c.ops, c.errors], [2, 2, 0]);

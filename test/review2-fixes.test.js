@@ -116,13 +116,13 @@ test('4 [하]: 개정문 — 연속 삭제는 “부터 …까지를 각각 삭�
   const r3 = await make('2000971', [{ type: 'delete', target: '제5조제1항제2호' }, { type: 'delete', target: '제5조제1항제4호' }]);
   assert.equal(r3.lines[1], '제5조제1항제2호 및 제4호를 각각 삭제한다.');
   const r4 = await make('2000971', [{ type: 'insert', target: '제8조제2항', text: '가를 한다.' }, { type: 'insert', target: '제8조제3항', text: '나를 한다.' }, { type: 'insert', target: '제8조제4항', text: '다를 한다.' }]);
-  assert.equal(r4.lines[1], '제8조를 제1항으로 하고, 같은 조에 제2항부터 제4항까지를 각각 다음과 같이 신설한다.');
+  assert.equal(r4.lines[1], '제8조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항부터 제4항까지를 각각 다음과 같이 신설한다.');
   // 제5조의2의 끝 호는 “그 밖에 …”라 그 뒤에는 넣지 않는다 — 끝 호가 정의인 제2조로
   const r5 = await make('2000971', [{ type: 'insert', target: '제2조제4호', text: '“가”란 가를 말한다.' }, { type: 'insert', target: '제2조제5호', text: '“나”란 나를 말한다.' }, { type: 'insert', target: '제2조제6호', text: '“다”란 다를 말한다.' }]);
   assert.equal(r5.lines[1], '제2조에 제4호부터 제6호까지를 각각 다음과 같이 신설한다.');
   // 둘이면 전처럼 “및”
   const r6 = await make('2000971', [{ type: 'insert', target: '제8조제2항', text: '가를 한다.' }, { type: 'insert', target: '제8조제3항', text: '나를 한다.' }]);
-  assert.equal(r6.lines[1], '제8조를 제1항으로 하고, 같은 조에 제2항 및 제3항을 각각 다음과 같이 신설한다.');
+  assert.equal(r6.lines[1], '제8조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항 및 제3항을 각각 다음과 같이 신설한다.');
   const r7 = await make('2166025', [{ type: 'replace', target: '제2조제2호', find: '법인ㆍ단체', replace: '법인ㆍ단체ㆍ조합' }, { type: 'delete', target: '제2조제2호나목' }, { type: 'insert', target: '제2조제2호라목', text: '사회적경제 지원기관' }]);
   assert.equal(r7.lines[1], '제2조제2호 각 목 외의 부분 중 “법인ㆍ단체”를 “법인ㆍ단체ㆍ조합”으로 하고, 같은 호 나목을 삭제하며, 같은 호에 라목을 다음과 같이 신설한다.');
   for (const r of [r2, r3, r4, r5, r6, r7]) assert.equal(r.check.summary.errors, 0, r.lines.join('\n'));

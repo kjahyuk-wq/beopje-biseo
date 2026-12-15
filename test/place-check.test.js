@@ -273,3 +273,11 @@ test('놓침 금지 — 요청한 자리의 지시가 모두 거부되어 결과
   // 별표처럼 조가 아닌 자리도
   assert.equal(lostRequests(ok, [{ edit: { type: 'annex_replace', target: '별표 1' }, message: '칸을 찾지 못함' }])[0].place, '별표1');
 });
+
+test('요청한 자리로 옮긴 지시의 까닭에 “요청한 대로 … 넣음” 안내가 붙지 않는다(의안 주요내용에 섞이지 않게)', async () => {
+  const { foldPinned } = await import('../src/ordinance/place-check.js');
+  const st = { units: [{ level: 'jo', loc: { jo: 4, joSub: 0 } }, { level: 'hang', loc: { jo: 4, joSub: 0, hang: 1 } }] };
+  const r = foldPinned(st, [{ type: 'insert', target: '제4조의2', text: '원장은 강사를 선정할 때 강의만족도를 고려하여야 한다.', why: '강사 선정 기준 마련' }], '제4조의2를 새로 두지 말고, 요청한 대로 제4조에 넣는다.');
+  assert.ok(r.moved.length);
+  for (const e of r.edits) assert.doesNotMatch(e.why ?? '', /요청한 대로/);
+});

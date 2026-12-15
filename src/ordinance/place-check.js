@@ -132,7 +132,7 @@ export function foldPinned(st, edits, intent) {
       }));
       const texts = fresh.map((p) => shift(p.text));
       const to = fresh.map((p) => `${pin.asked}제${newNo.get(p.k)}항`);
-      out.splice(i, 1, ...texts.map((text, k) => ({ type: 'insert', target: to[k], text, why: `요청한 대로 ${pin.asked}에 넣음(${from} 대신)${e.why ? ` — ${e.why}` : ''}` })));
+      out.splice(i, 1, ...texts.map((text, k) => ({ type: 'insert', target: to[k], text, ...(e.why ? { why: e.why } : {}) })));
       // 다른 지시의 글·까닭에서 옮긴 조를 가리키면 새 항으로(“제4조의2제1항” → “제4조제2항”, 항 없이 “제4조의2” → 첫 새 항)
       const point = (t) => String(t).replace(new RegExp(`${from}제(\\d+)항`, 'g'), (m, k) => (newNo.has(+k) ? `${pin.asked}제${newNo.get(+k)}항` : m)).split(from).join(to[0]);
       out = out.map((x) => (x.type === 'insert' && to.includes(sq(x.target)) ? x : { ...x, ...(x.text ? { text: point(x.text) } : {}), ...(x.replace ? { replace: point(x.replace) } : {}), ...(x.why ? { why: point(x.why) } : {}) }));

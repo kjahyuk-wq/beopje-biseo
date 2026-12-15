@@ -212,10 +212,10 @@ export function buildAmendment(ordName, applied) {
         const spec = specs.length > 2 && consecutiveNew(g.locs, g.level, art) ? `${specs[0]}부터 ${specs.at(-1)}까지`
           : specs.length > 1 ? `${specs.slice(0, -1).join(', ')} 및 ${specs.at(-1)}` : specs[0];
         // 항이 없던 조에 항을 신설하면 기존 본문이 제1항이 된다 — 법제처 입안 기준 꼴:
-        // “제3조를 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.”
+        // “제3조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.”(「자치법규 입안 길라잡이」 365쪽) — 제목 없는 조는 “제3조를 제1항으로”
         if (g.level === 'hang' && !hang1 && !art.old.some((u) => u.level === 'hang')) {
           hang1 = true;
-          const J = relLoc(insertParent(g), prev);
+          const J = `${relLoc(insertParent(g), prev)}${art.oldTitle ? ' 제목 외의 부분' : ''}`;
           clauses.push({ text: `${J}${eulReul(J)} 제1항으로`, verb: '한다' });
           prev = insertParent(g);
         }

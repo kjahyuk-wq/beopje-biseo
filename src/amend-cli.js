@@ -192,7 +192,8 @@ const editPoint = (e) => {
   if (e.type === 'annex_insert' || e.type === 'form_insert') return `${e.title ? `${String(e.title).replace(/\s*\([^()]*관련\)\s*$/, '')}(${e.label}) ` : `${e.label} `}신설`;
   return { replace: '문구 정비', rewrite: '규정 정비', insert: '규정 신설', delete: '규정 삭제', title: '조 제목 변경' }[e.type] ?? (e.type === 'form_replace' ? '별지 서식 정비' : '별표 정비');
 };
-const pointsFromEdits = (edits) => edits.map((e) => `${(e.why ?? '').replace(/[.。]\s*$/, '') || editPoint(e)}(안 ${e.target})`);
+// 까닭(why)이 주요내용이 된다 — 옮긴 자리 안내(“요청한 대로 제4조에 넣음(제4조의2 대신) — ”)는 의안 글이 아니라 결재 전 확인에만 둔다
+const pointsFromEdits = (edits) => edits.map((e) => `${(e.why ?? '').replace(/^요청한 대로 [^—]*?—\s*/, '').replace(/^요청한 대로 \S+에 넣음\([^)]*\)\s*$/, '').replace(/[.。]\s*$/, '') || editPoint(e)}(안 ${e.target})`);
 
 /**
  * 바꿀 문구의 따옴표 — 현행 조문(그 조)이 곧은큰따옴표(")만 쓰면 새 문구도 곧은따옴표로, 아니면 둥근따옴표(“”)로.

@@ -127,7 +127,7 @@ export function verifyBill(amend, table) {
     inlineGroups.get(k).push(i);
   });
   // “제3조 중 “A”를 “B”로 하고, 같은 조를 제1항으로 하고, …” — 대비표는 고친 본문을 ① 행에 둔다
-  const toHang1 = (loc) => levelOf(loc) === 'jo' && ops.some((o) => o.type === 'move' && levelOf(o.loc) === 'jo' && !o.part && sameJo(o.loc, loc) && o.to?.hang === 1 && !o.to.ho);
+  const toHang1 = (loc) => levelOf(loc) === 'jo' && ops.some((o) => o.type === 'move' && levelOf(o.loc) === 'jo' && (!o.part || o.part === '제목 외의 부분') && sameJo(o.loc, loc) && o.to?.hang === 1 && !o.to.ho);
   for (const [k, idxs] of inlineGroups) {
     let ci = changes.findIndex((c) => c.kind === 'modify' && locKey(c.loc) === k);
     const loc0 = ops[idxs[0]].loc;
@@ -240,7 +240,7 @@ export function verifyBill(amend, table) {
       if (ci < 0) { setOp(i, 'error', '대비표에 삭제 표시 없음'); add('error', `개정문은 ${locKey(op.loc)}을(를) 삭제하는데 대비표에 <삭 제> 표시가 없습니다`, { ops: [i] }); return; }
       claimed.add(ci);
       setOp(i, 'ok', '삭제 표시 일치');
-    } else if (op.type === 'move' && levelOf(op.loc) === 'jo' && !op.part && op.to?.hang === 1 && !op.to.ho && sameJo(op.to, op.loc)) {
+    } else if (op.type === 'move' && levelOf(op.loc) === 'jo' && (!op.part || op.part === '제목 외의 부분') && op.to?.hang === 1 && !op.to.ho && sameJo(op.to, op.loc)) {
       // “제3조를 제1항으로 하고, 같은 조에 제2항을 …” — 항이 없던 조의 본문이 제1항이 된다. 대비표 개정안은 그 본문 앞에 “①”
       let ci = changes.findIndex((c) => (c.kind === 'insert' || c.kind === 'modify') && c.loc && locKey(c.loc) === locKey(op.to));
       // 관행 꼴 “제6조(사업) ① ------.” + “1. (현행과 같음)”을 한 칸에 쓰면 ① 대시 줄이 현행 제1호와 줄 짝이 되어 ① 변경이 따로 잡히지 않는다
@@ -595,7 +595,7 @@ export function verifyBill(amend, table) {
     // 그 지시 없이 대비표에만 “①”이 붙어 있으면 빠진 지시로 드러낸다
     if (c.kind === 'insert' && c.loc?.hang === 1 && !c.loc.ho && ops.some((o) => o.type === 'insert' && sameJo(o.loc, c.loc) && o.loc.hang === 2 && !o.loc.ho)) {
       const J = locKey({ ...c.loc, hang: 0 });
-      add('error', `${J}: 항이 없던 조에 제2항을 신설하는데 개정문에 “${J}${/(?:조|[2459])$/.test(J) ? '를' : '을'} 제1항으로 하고”가 없습니다 — 대비표는 현행 본문을 ①로 둡니다`, { change: ci, detail: describeChange(c) });
+      add('error', `${J}: 항이 없던 조에 제2항을 신설하는데 개정문에 “${J} 제목 외의 부분을 제1항으로 하고”가 없습니다 — 대비표는 현행 본문을 ①로 둡니다`, { change: ci, detail: describeChange(c) });
       return;
     }
     // 장·절 머리 행은 앞 조 위치에 붙어 읽힌다 — 어느 머리 행인지로 적는다

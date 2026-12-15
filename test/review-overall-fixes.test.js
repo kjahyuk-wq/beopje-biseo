@@ -162,7 +162,7 @@ test('4 [중]: 항 없는 조에 항을 신설하는 개정문(법제처 꼴) �
   assert.deepEqual([ok.summary.errors, ok.summary.opsOk, ok.summary.ops], [0, 2, 2]); // 전에는 이 꼴이 “번호 이동 없음” 오류
   const miss = check(['제3조에 제2항을 다음과 같이 신설한다.', '  ② 나는 다.'], T);
   assert.equal(miss.summary.errors, 1); // 전에는 일치로 통과
-  assert.match(miss.issues[0].title, /제3조: 항이 없던 조에 제2항을 신설하는데 개정문에 “제3조를 제1항으로 하고”가 없습니다/);
+  assert.match(miss.issues[0].title, /제3조: 항이 없던 조에 제2항을 신설하는데 개정문에 “제3조 제목 외의 부분을 제1항으로 하고”가 없습니다/);
 });
 
 /* ── 조례 정비안 (3·4·9) ─────────────────────────── */
@@ -198,11 +198,11 @@ test('3 [중]: 삭제 조 대비표 — 첫 항을 조 제목 줄에 붙이고 �
 
 test('4 [중]: 항 없는 조에 항 신설 — “제3조를 제1항으로 하고, 같은 조에 제2항을 …”, 본문 문구도 함께 고치면 “제3조 중 … 같은 조를 제1항으로”', () => {
   const x = make([{ type: 'insert', target: '제3조제2항', text: '원장은 사용 시기를 공고하여야 한다.' }]);
-  assert.equal(x.lines[1], '제3조를 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.');
+  assert.equal(x.lines[1], '제3조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.');
   assert.match(x.rows[0][1][0], /^제3조\(사용의 시기\) ① -+\.$/);
   assert.deepEqual([x.check.summary.errors, x.check.summary.opsOk, x.check.summary.ops], [0, 2, 2]);
   const y = make([{ type: 'replace', target: '제3조', find: '개방한다', replace: '개방할 수 있다' }, { type: 'insert', target: '제3조제2항', text: '원장은 사용 시기를 공고하여야 한다.' }]);
-  assert.equal(y.lines[1], '제3조 중 “개방한다”를 “개방할 수 있다”로 하고, 같은 조를 제1항으로 하며, 같은 조에 제2항을 다음과 같이 신설한다.');
+  assert.equal(y.lines[1], '제3조 중 “개방한다”를 “개방할 수 있다”로 하고, 같은 조 제목 외의 부분을 제1항으로 하며, 같은 조에 제2항을 다음과 같이 신설한다.');
   assert.deepEqual([y.check.summary.errors, y.check.summary.opsOk, y.check.summary.ops], [0, 3, 3]);
   // 옛 개정문(“제3조를 제1항으로 하고” 없음)을 같은 대비표에 대면 자체 대조가 잡음
   const old = selfCheck([x.lines[0], '제3조에 제2항을 다음과 같이 신설한다.', ...x.lines.slice(2)], x.rows).check;

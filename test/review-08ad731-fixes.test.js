@@ -106,10 +106,10 @@ test('6 [하]: 세 절 이상 잇는 개정문은 “하고”·“하며”를 
   ] });
   const make = (edits) => { const ap = applyEdits(st, validateEdits(st, edits).ok); const lines = buildAmendment(st.name, ap); return { lines, check: selfCheck(lines, buildCompareRows(ap)).check }; };
   const three = make([{ type: 'replace', target: '제3조', find: '개방한다', replace: '개방할 수 있다' }, { type: 'insert', target: '제3조제2항', text: '원장은 사용 시기를 공고하여야 한다.' }]);
-  assert.equal(three.lines[1], '제3조 중 “개방한다”를 “개방할 수 있다”로 하고, 같은 조를 제1항으로 하며, 같은 조에 제2항을 다음과 같이 신설한다.');
+  assert.equal(three.lines[1], '제3조 중 “개방한다”를 “개방할 수 있다”로 하고, 같은 조 제목 외의 부분을 제1항으로 하며, 같은 조에 제2항을 다음과 같이 신설한다.');
   assert.deepEqual([three.check.summary.errors, three.check.summary.opsOk], [0, 3]);
   const two = make([{ type: 'insert', target: '제3조제2항', text: '원장은 사용 시기를 공고하여야 한다.' }]);
-  assert.equal(two.lines[1], '제3조를 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.');
+  assert.equal(two.lines[1], '제3조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.');
   // 별표 개정문도 같은 규칙
   const E = (row, find, replace) => ({ row, find, replace, times: 1 });
   assert.deepEqual(buildAnnexAmendment([{ label: '별표 1', edits: [E('대강당', '2만원', '3만원'), E('소강당', '1만원', '2만원'), E('세미나실', '5천원', '')] }]),
