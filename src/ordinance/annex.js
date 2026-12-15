@@ -538,6 +538,26 @@ function rowChanges(t, rows) {
   });
   return out;
 }
+/**
+ * 원래 합친 칸에 새 표를 맞춘다 — 합친 자리 안의 글이
+ *   비었거나 같은 글이면 그대로 합치고, 나눠 적은 글을 이으면 현행 칸 글과 같으면(“감점구분” | “감점사유”) 합쳐 현행 글로,
+ *   정말 다른 글이 들어갔으면 그 칸만 풀어 낱칸으로 둔다(다른 칸은 그대로 합침) (2026. 12. 15.)
+ */
+function fitLayout(t, rows0) {
+  const rows = rows0.map((r) => [...r]);
+  const txt = (i, j) => String(rows[i]?.[j] ?? '').trim();
+  const cells = t.layout.cells.map(() => []);
+  t.layout.cells.forEach((line, i) => line.forEach((x) => {
+    if (x.cs === 1 && x.rs === 1) { cells[i].push(x); return; }
+    const parts = [];
+    for (let y = 0; y < x.rs; y++) for (let z = 0; z < x.cs; z++) { const v = txt(i + y, x.c + z); if (v && !parts.some((p) => norm(p) === norm(v))) parts.push(v); }
+    const merged = parts.length <= 1 || norm(parts.join('')) === norm(t[i][x.c] ?? '');
+    if (merged) { rows[i][x.c] = parts.length <= 1 ? parts[0] ?? '' : t[i][x.c]; cells[i].push(x); return; }
+    for (let y = 0; y < x.rs; y++) for (let z = 0; z < x.cs; z++) cells[i + y].push({ c: x.c + z, cs: 1, rs: 1 });
+  }));
+  cells.forEach((l) => l.sort((p, q) => p.c - q.c));
+  return { rows, layout: { ...t.layout, cells } };
+}
 function rewriteLike(a, rw) {
   let rows = rw.rows ?? [];
   const cols = Math.max(0, ...rows.map((r) => r.length));
@@ -548,10 +568,7 @@ function rewriteLike(a, rw) {
   rows = rows.slice(0, k);
   const t = a.tables.length === 1 ? a.tables[0] : null;
   let layout = null;
-  if (t?.layout && rows.length === t.length && rows.every((r) => r.length <= t.layout.cols)) {
-    const ok = t.layout.cells.every((line, i) => line.every((x) => { for (let y = 0; y < x.rs; y++) for (let z = 0; z < x.cs; z++) { if (!y && !z) continue; const v = String(rows[i + y]?.[x.c + z] ?? '').trim(); if (v && v !== String(rows[i][x.c] ?? '').trim()) return false; } return true; }));
-    if (ok) layout = t.layout;
-  }
+  if (t?.layout && rows.length === t.length && rows.every((r) => r.length <= t.layout.cols)) ({ rows, layout } = fitLayout(t, rows));
   return { title: rw.title || a.title, rows: keepLines(rows, t), notes: notes.length ? notes : a.paras ?? [], ...(layout ? { layout } : {}) };
 }
 

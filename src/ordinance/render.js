@@ -548,15 +548,18 @@ export function numberAddenda(addenda) {
   const split = list.flatMap((s) => s.split(/(?<=다\.)\s+(?![0-9]+\.|[가-하]\.|이\s*경우|이때)(?=\S)/));
   let groups = group(split);
   if (groups.length < 2) groups = group(list); // 쪼개도 조가 하나면 원래 글 그대로
-  if (groups.length < 2) return groups.flat();
+  if (groups.length < 2) return groups.flat().map((x, k) => (k === 0 ? x.replace(/^[(（]\s*(?:시행일|경과조치|적용례|다른\s*\S+의\s*개정)\s*[)）]\s*/, '') : x)); // 부칙이 하나면 제목 없이
   // 제목은 조 전체 글로 — 단서를 붙인 시행일 조(“… 시행한다. 다만, …”)도 시행일
   const title = (t, i) => (i === 0 && /시행한다(?:\.|$)/.test(t) ? '시행일'
     : /적용한다(?:\.|$)/.test(t) ? '적용례'
     : /종전의|종전 규정|에\s*따른\s*것으로\s*본다|으로\s*본다(?:\.|$)/.test(t) ? '경과조치'
     : /일부를\s*다음과\s*같이\s*개정한다/.test(t) ? '다른 조례의 개정' : '');
   return groups.flatMap((g, i) => {
-    const t = title(g.join(' '), i);
-    return [`제${i + 1}조${t ? `(${t})` : ''} ${g[0]}`, ...g.slice(1)];
+    // AI가 문장 앞에 제목만 괄호로 붙였으면(“(경과조치) 이 학칙 시행 당시 …”) 그 제목을 쓰고 괄호는 뗀다 — 제목이 두 번 붙지 않게(2026. 12. 15.)
+    const own = g[0].match(/^[(（]\s*([^()（）]{1,20}?)\s*[)）]\s*/);
+    const body = own ? g[0].slice(own[0].length) : g[0];
+    const t = own ? own[1].replace(/\s+/g, '') : title([body, ...g.slice(1)].join(' '), i);
+    return [`제${i + 1}조${t ? `(${t})` : ''} ${body}`, ...g.slice(1)];
   });
 }
 

@@ -50,3 +50,17 @@ test('비고를 빠뜨린 새 표는 원래 비고를 두고, 짜임이 다르�
   assert.deepEqual(x.rewrite.notes, ['비고', '1. 시간은 입교 때부터']);
   assert.equal(x.rewrite.layout, undefined);
 });
+
+test('AI가 합친 칸 글을 나눠 적어도(“감점구분” | “감점사유”) 이으면 현행 글이라 합치고, 정말 다른 글이 든 합친 칸만 푼다', () => {
+  const { annex } = sample();
+  const rows = [
+    ['감점구분', '단위', '기준표', '기준표'], ['감점사유', '', '2주 이하', '2주 초과'],
+    ['허가없음', '일', '3점', '1.5점'], ['허가있음', '시간', '0.4점', '0.3점'],
+  ];
+  const [x] = applyAnnexEdits([annex], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows }]);
+  assert.equal(x.rewrite.rows[0][0], '감점구분\n감점사유');
+  assert.deepEqual(x.rewrite.layout.cells[0][0], { c: 0, cs: 1, rs: 2 }); // 머리 칸은 그대로 합침
+  assert.deepEqual(x.rewrite.layout.cells[2][0], { c: 0, cs: 1, rs: 1 }); // 허가없음 칸은 다른 글(허가있음)이 들어 풂
+  assert.deepEqual(x.rewrite.layout.cells[3][0], { c: 0, cs: 1, rs: 1 });
+  assert.equal(x.rewrite.rows[3][0], '허가있음');
+});

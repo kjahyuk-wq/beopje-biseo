@@ -41,3 +41,10 @@ test('부칙 확인 — 개정규정, 위원 임기, 다른 입법형식, 부칙
   assert.deepEqual(keys({ addenda: [] }), ['no-addenda']);
   assert.deepEqual(keys({ changedArticles: 14 }), ['consider-full']);
 });
+
+test('부칙 — AI가 붙인 괄호 제목은 조 제목으로 쓰고 두 번 붙이지 않는다', async () => {
+  const { numberAddenda } = await import('../src/ordinance/render.js');
+  assert.deepEqual(numberAddenda(['이 학칙은 발령한 날부터 시행한다.', '(경과조치) 이 학칙 시행 당시 교육 중인 교육생은 종전의 규정에 따른다.']),
+    ['제1조(시행일) 이 학칙은 발령한 날부터 시행한다.', '제2조(경과조치) 이 학칙 시행 당시 교육 중인 교육생은 종전의 규정에 따른다.']);
+  assert.deepEqual(numberAddenda(['(시행일) 이 조례는 공포한 날부터 시행한다.']), ['이 조례는 공포한 날부터 시행한다.']);
+});
