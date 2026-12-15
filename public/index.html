@@ -572,9 +572,22 @@
       <!-- 작업 중에 나온 알림(⚠·※) — 예전에 펼쳐 보던 기록 칸 대신 결과에 바로 보인다 -->
       <ul class="job-notes" id="jobNotes" hidden></ul>
       <div class="downloads" id="downloads"></div>
+      <!-- 이어서 고치기: 만든 개정안에 더하거나 바꿀 것만 AI가 새로 쓴다. 앞서 만든 수정 지시는 그대로 (2026. 12. 15.) -->
+      <!-- 요청 기록과 요청과 다르게 잡은 곳(2026. 12. 15.) -->
+      <div class="more-log" id="moreLog" hidden></div>
+      <div class="more-dev" id="moreDev" hidden></div>
+      <div class="more-edit" id="moreEdit" hidden>
+        <label for="moreIntent"><b>이어서 고치기</b> <span class="muted">더 고치거나 바꿀 것만 적으세요. 앞서 만든 수정 지시는 그대로 둡니다.</span></label>
+        <textarea id="moreIntent" rows="2" placeholder="예: 별지 제4호서식의 교학과장도 교육운영과장으로 바꾼다"></textarea>
+        <details class="more-drop" id="moreDropBox"><summary>뺄 지시 고르기</summary><ul id="moreDrop"></ul></details>
+        <p class="more-err" id="moreErr" role="alert" hidden></p>
+        <button type="button" class="primary" id="moreRun">이 부분만 고쳐 다시 만들기</button>
+      </div>
       <div class="dg-list" id="dgList" hidden></div>
       <div class="procedure" id="procedure" hidden></div>
       <div class="report-bar"><span>보고서</span><a id="reportOpen" target="_blank" rel="noopener">크게 보기 ↗</a></div>
+      <!-- 보고서는 다른 칸보다 늦게 뜬다 — 빈 칸만 보이면 멈춘 줄 안다(2026. 12. 15.) -->
+      <p class="report-loading" id="reportLoading" role="status" hidden><span class="spin" aria-hidden="true"></span>보고서를 불러오는 중입니다. 내용이 많으면 몇 초 걸립니다.</p>
       <!-- 보고서는 이 화면과 떨어뜨려 연다(sandbox): 보고서 안 스크립트는 목차 전환만, 이 화면의 설정·작업에는 손대지 못함 -->
       <iframe id="report" title="보고서" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>
     </div>

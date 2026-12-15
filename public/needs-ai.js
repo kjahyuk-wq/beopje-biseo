@@ -5,7 +5,8 @@
  */
 export function jobNeedsAi(type, p = {}) {
   p = p ?? {};
-  if (type === 'amend') return !p.edits;
+  // 이어서 고치기에서 지시만 뺀 것(고칠 글 없음)은 남은 지시로 다시 만들 뿐 AI를 부르지 않는다
+  if (type === 'amend') return !p.edits && !(p.base != null && !String(p.intent ?? '').trim());
   if (type === 'enact') return !p.inspect && !p.selfcheckAll;
   if (type === 'review') return p.opinion !== false || !!p.amend;
   return false;

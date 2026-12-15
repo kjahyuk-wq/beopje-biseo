@@ -101,7 +101,9 @@ function relatedParas(pkg, S, related) {
   const sec2 = pkg.get('Contents/section2.xml');
   const n14 = S.char(), b14 = S.char({ bold: true }), b15 = S.char({ height: 1500, bold: true }), b16 = S.char({ height: 1600, bold: true }), w14 = S.char({ warn: true });
   const plain = S.para(), art = S.para({ intent: -2944 });
-  const box = tableParagraph(sec2, [['관계법령']], { width: 9138, rowHeight: 2980, style: () => ({ char: b16 }) }).replace(/pageBreak="0"/, 'pageBreak="1"');
+  const box = tableParagraph(sec2, [['관계법령']], { width: 9138, rowHeight: 2980, style: () => ({ char: b16 }) }).replace(/pageBreak="0"/, 'pageBreak="1"')
+    // 상자는 글자처럼(treatAsChar) — 떠 있는 표면 쪽 나눔이 상자에 걸리지 않아 상자만 앞 쪽 대비표 아래에 남았다(2026. 12. 15. 학칙 개정안)
+    .replace(/treatAsChar="0"/, 'treatAsChar="1"');
   const out = [box, S.p(plain, [{ s: '', c: n14 }])];
   for (const law of related) {
     out.push(S.p(S.para({ keep: true }), [{ s: `□ ${law.name}`, c: b15 }]));

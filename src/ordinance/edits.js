@@ -216,7 +216,9 @@ export function validateEdits(st, edits) {
   const pendingText = new Map(); // 같은 단위에 여러 replace가 올 때 앞선 치환을 반영해 검사
   const newKeys = new Set();
   let nameEdit = null; // 제명 지시는 하나로 모은다 (여러 replace면 차례로 반영)
-  for (let e of edits) {
+  const list = [...edits]; // 자리를 고쳐 다시 넣는 지시가 생길 수 있다(아래 “딸린 단위 한 곳에만 있으면”)
+  for (let li = 0; li < list.length; li++) {
+    let e = list[li];
     const fail = (message) => errors.push({ edit: e, message });
     if (isNameTarget(e.target)) {
       const r = nameEditOf(st, e, nameEdit?.newName ?? st.name);
@@ -295,6 +297,8 @@ export function validateEdits(st, edits) {
       if (found.error === 'missing') {
         // 그 단위 글에는 없고 딸린 항·호·목에만 있으면 실제 자리를 알려 준다 — 지시를 그 단위로 다시 주게
         const below = st.units.filter((u) => u !== unit && !u.deleted && isUnder(u.loc, loc) && findAll(pendingText.get(u.key) ?? u.text ?? '', e.find).length);
+        // 한 곳에만 있으면 그 자리로 찾아 들어간다 — “제5조”라고만 해도 제1항만 남은 조는 “제5조제1항”으로(자치법규 입안 길라잡이 359쪽: 제1항만 남은 조도 “제○조제1항”으로 인용)
+        if (below.length === 1 && !e.retargetedFrom) { list.splice(li + 1, 0, { ...e, target: below[0].key, retargetedFrom: e.target }); continue; }
         if (below.length) { fail(`${key}의 본문에는 “${e.find}”이(가) 없고 ${below.map((u) => u.key).join(', ')}에 있습니다 — target을 그 단위로 주세요(여러 곳이면 곳마다 지시를 나눠서)`); continue; }
         fail(`${key}에 “${e.find}”이(가) 없습니다`);
         continue;

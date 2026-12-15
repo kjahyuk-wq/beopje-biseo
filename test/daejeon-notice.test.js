@@ -143,7 +143,7 @@ test('관계법령 발췌: 인용한 조만, 항을 적었으면 그 항만 — 
   const r = await relatedLaws(['지방자치법', '시험법'], ['이 조례는 「지방자치법」 제28조제2항 및 제34조, 같은 법 제99조에 따라 정한다.', '「시험법」에 따른다.'], { lookup });
   assert.equal(r[0].name, '지방자치법');
   assert.deepEqual(r[0].articles.map((a) => a.label), ['제28조', '제34조']);
-  assert.deepEqual(r[0].articles[0].lines, ['제28조(조례) ② 법령에서 조례로 정하도록 위임한 사항은 그 법령의 하위 법령에서 직접 규정할 수 없다.']);
+  assert.deepEqual(r[0].articles[0].lines, ['제28조(조례) ① (생 략)', '  ② 법령에서 조례로 정하도록 위임한 사항은 그 법령의 하위 법령에서 직접 규정할 수 없다.']);
   assert.match(r[0].articles[1].lines[0], /^제34조\(조례 위반에 대한 과태료\) 지방자치단체는/);
   assert.match(r[0].note, /제99조의 현행 조문을 받지 못했습니다.*확인 필요/);
   // 조 번호 없이 이름만 인용한 법령 — 조회하지 않고 확인 줄
@@ -166,7 +166,7 @@ test('관계법령 발췌: 인용한 조만, 항을 적었으면 그 항만 — 
   const m = await relatedLaws(['큰법'], [`「큰법」 ${many.articles.map((a) => a.label).join(', ')}`], { lookup: async () => many });
   assert.equal(m[0].articles.length, RELATED_MAX);
   assert.match(m[0].note, /그 밖의 인용 조문 제9조ㆍ제10조ㆍ제11조ㆍ제12조/);
-  assert.deepEqual(pickLines('제5조(정의)\n① 가\n1. 호\n② 나', [1]), ['제5조(정의) ① 가', '  1. 호']);
+  assert.deepEqual(pickLines('제5조(정의)\n① 가\n1. 호\n② 나', [1]), ['제5조(정의) ① 가', '  1. 호', '  ② (생 략)']);
   assert.deepEqual(pickLines('제5조(정의)\n① 가\n② 나', []), ['제5조(정의) ① 가', '  ② 나']);
   assert.deepEqual(relatedNamesOnly(['가법']), [{ name: '가법', articles: [], note: '관계 조문을 붙이세요(확인 필요)' }]);
 });
@@ -270,11 +270,11 @@ test('관계법령 발췌: 항 고르기는 법령마다 — 다른 법령의 �
   const lookup = async (n) => laws[n] ?? null;
   const r = await relatedLaws(['가법', '나법'], ['이 조례는 「가법」 제13조 및 「나법」 제13조제2항에 따라 정한다.'], { lookup });
   assert.deepEqual(r[0].articles[0].lines, ['제13조(가) ① 가 첫째 항', '  ② 가 둘째 항', '  ③ 가 셋째 항']);
-  assert.deepEqual(r[1].articles[0].lines, ['제13조(나) ② 나 둘째 항']);
+  assert.deepEqual(r[1].articles[0].lines, ['제13조(나) ① (생 략)', '  ② 나 둘째 항', '  ③ (생 략)']);
   // 약칭으로 인용한 항도 그 법령 몫으로
   const ab = await relatedLaws(['가법', '나법'], ['법 제13조제3항에 따른 사항과 「나법」 제13조제1항'], { abbrText: '「가법」(이하 “법”이라 한다)', lookup });
-  assert.deepEqual(ab[0].articles[0].lines, ['제13조(가) ③ 가 셋째 항']);
-  assert.deepEqual(ab[1].articles[0].lines, ['제13조(나) ① 나 첫째 항']);
+  assert.deepEqual(ab[0].articles[0].lines, ['제13조(가) ① ~ ② (생 략)', '  ③ 가 셋째 항']);
+  assert.deepEqual(ab[1].articles[0].lines, ['제13조(나) ① 나 첫째 항', '  ② ~ ③ (생 략)']);
   // 같은 조를 항 없이도 인용했으면 조 전체, 여러 항이면 그 항들
   const abbrs = new Map();
   assert.deepEqual([...citedHangs('「가법」 제13조제2항 … 「가법」 제13조', '가법', abbrs)], []);

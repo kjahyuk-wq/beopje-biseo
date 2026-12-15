@@ -11,7 +11,7 @@ const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 const key = (s) => String(s ?? '').replace(/[\s·ㆍ]/g, '');
 const labelNum = (l) => { const m = l.match(/제(\d+)조(?:의(\d+))?/); return m ? +m[1] * 1000 + +(m[2] ?? 0) : 0; };
 
-/** 조문 글에서 실을 줄 — 인용한 항이 있으면 그 항(딸린 호·목 포함)만, 없으면 조 전체. 첫 줄은 “제N조(제목) ② …”로 잇는다 */
+/** 조문 글에서 실을 줄 — 인용한 항이 있으면 그 항(딸린 호·목 포함)만(나머지 항은 “(생 략)”), 없으면 조 전체. 첫 줄은 “제N조(제목) ② …”로 잇는다 */
 export function pickLines(text, hangs = []) {
   const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return [];
@@ -24,9 +24,16 @@ export function pickLines(text, hangs = []) {
     const want = new Set(hangs.map((n) => CIRCLED[n - 1]));
     // 인용한 항 가운데 이 조문에 없는 것이 하나라도 있으면(항 번호가 바뀌었거나 잘못 읽은 것) 고르지 않고 조 전체 — 말없이 빠뜨리지 않는다
     if (![...want].every((c) => c && body.some((l) => l[0] === c))) return [`${lines[0]} ${body[0]}`, ...body.slice(1).map((l) => `  ${l}`)];
-    let on = false;
-    const sel = body.filter((l) => { if (CIRCLED.includes(l[0])) on = want.has(l[0]); return on; });
-    if (sel.length) picked = sel;
+    // 싣지 않은 항은 “② ~ ⑥ (생 략)”으로 자리를 남긴다 — 법제업무편람(2026) Ⅶ 3. 마. 1) 관계법령 예시(160~161쪽, 정부 법령안 서식 — 자치법규 적용은 우리 판단)
+    const sel = [];
+    let on = false, skip = [];
+    const flush = () => { if (skip.length) sel.push(`${skip[0]}${skip.length > 1 ? ` ~ ${skip.at(-1)}` : ''} (생 략)`); skip = []; };
+    for (const l of body) {
+      if (CIRCLED.includes(l[0])) { on = want.has(l[0]); if (on) flush(); else skip.push(l[0]); }
+      if (on) sel.push(l);
+    }
+    flush();
+    if (sel.some((l) => !/\(생 략\)$/.test(l))) picked = sel;
   }
   if (!picked.length) return [lines[0]];
   return [`${lines[0]} ${picked[0]}`, ...picked.slice(1).map((l) => `  ${l}`)];

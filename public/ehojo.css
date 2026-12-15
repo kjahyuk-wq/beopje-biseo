@@ -72,7 +72,7 @@ button,a,input,select,textarea,summary,.file,.drop{transition:background-color .
 .tree li button.on{background:var(--accent-soft);color:var(--navy);font-weight:bold;box-shadow:inset 3px 0 0 var(--accent)}
 .tree li button.on::before{border-top-color:var(--accent)}
 .tree li button:focus-visible{outline-offset:-2px}
-.tree .foot{margin-top:auto;padding:9px 14px 10px;color:var(--sub);font-size:11.5px;border-top:1px solid var(--line-weak);line-height:1.5}
+.tree .foot{margin-top:auto;padding:9px 10px 10px;color:var(--sub);font-size:10.5px;letter-spacing:-.3px;white-space:nowrap;border-top:1px solid var(--line-weak);line-height:1.5}
 main{flex:1;min-width:0;max-width:none;margin:0;padding:14px 18px 48px}
 /* 메뉴에 ‘처음 화면’이 있으니 ‘‹ 처음으로’는 좁은 화면(메뉴 숨김)에서만 */
 .back{font-size:14px;margin:0 0 8px;color:var(--accent)}
@@ -561,3 +561,36 @@ button[aria-busy=true]{cursor:progress}
 .hb-cap.sub{background:#fff;box-shadow:none;border-bottom:1px solid var(--line-weak)}.hb-cap.sub h3{margin:0;font-size:14px;color:var(--fg-head)}
 .watch-foot{margin:0;padding:6px 12px;border-top:1px dashed var(--line);font-size:13px;color:var(--sub)}
 @media (max-width:720px){.watch-law{grid-template-columns:1fr}.wl-act{min-width:0}}
+
+/* 이어서 고치기(2026. 12. 15.) */
+.more-edit{margin:12px 0;padding:12px 14px;border:1px solid var(--line-weak);background:#fafbfd;display:flex;flex-direction:column;gap:8px}
+.more-edit label{font-size:14px}
+.more-edit label .muted{font-size:13px;margin-left:6px}
+.more-edit textarea{width:100%;min-height:56px;font:inherit;padding:8px 10px;border:1px solid var(--line);box-sizing:border-box}
+.more-edit button{align-self:flex-start}
+/* 보고서 불러오는 중(2026. 12. 15.) */
+.report-loading{margin:8px 0;padding:10px 14px;border:1px solid var(--line-weak);background:#fafbfd;color:var(--sub);font-size:14px;display:flex;align-items:center;gap:10px}
+.report-loading[hidden]{display:none}
+.report-loading .spin{width:14px;height:14px;border:2px solid #c9d3e3;border-top-color:var(--navy);border-radius:50%;animation:rl-spin .8s linear infinite;flex:none}
+@keyframes rl-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.report-loading .spin{animation:none}}
+/* 요청 기록·다르게 잡은 곳·뺄 지시(2026. 12. 15.) */
+.more-log,.more-dev{margin:12px 0;padding:12px 14px;border:1px solid var(--line-weak);background:#fff;font-size:14px}
+.more-dev{border-color:#e7c27a;background:#fffdf6}
+.more-h{margin:0 0 8px;font-weight:700;color:var(--navy)}
+.more-h.warn{color:#8a5a00}
+.more-log ol{list-style:none;margin:0;padding:0}
+.more-log li{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:6px 0;border-top:1px solid var(--line-weak)}
+.more-log li:first-child{border-top:0}
+.more-log .tag{grid-row:span 2;font-size:12px;color:var(--sub);background:#f1f3f7;padding:1px 8px;align-self:start}
+.more-log .note{color:var(--sub);font-size:13px}
+.more-dev .dev{padding:8px 0;border-top:1px solid #f0e2c0}
+.more-dev .dev:first-of-type{border-top:0}
+.more-dev p{margin:2px 0}
+.more-dev .sub{color:var(--sub);font-size:13px}
+.more-dev .ours{font-size:12px;background:#f1f3f7;padding:1px 6px;margin-right:4px}
+.more-dev .btns{display:flex;gap:8px;margin-top:6px}
+.more-drop summary{cursor:pointer;color:var(--accent);font-size:14px}
+.more-drop ul{list-style:none;margin:6px 0 0;padding:0;font-size:13px}
+.more-drop li{padding:2px 0}
+.more-err{margin:0;color:#b42318;font-size:13px}

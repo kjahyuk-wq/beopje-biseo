@@ -126,9 +126,11 @@ export function schemaFor(intent, annexes = []) {
   return s;
 }
 /** 개정 요청이 별지 서식(양식)을 말하는가 — 서식 글자 바꾸기를 쓸 수 있게 */
-export const asksFormEdit = (intent) => /서식|양식/.test(intent ?? '');
+// ‘별지’만 써도 서식 파일을 읽는다(2026. 12. 15. 학칙 개정에서 ‘별지’만 써서 서식을 안 읽음). ‘별표’는 넣지 않는다 — 별표 요청마다 AI에 보내는 글이 바뀐다
+export const asksFormEdit = (intent) => /서식|양식|별지/.test(intent ?? '');
 /** 현행 서식 글을 AI에 보일 모양으로 — 서식마다 머리 [별지 제N호서식], 번호를 모르는 글은 한데. 길면 자른다 */
-export function renderForms(loaded, max = 6000) {
+// 6000자에서 잘라 뒤 서식(별지 제4호서식)을 AI가 못 본 일이 있어 넉넉히(2026. 12. 15.) — 그래도 놓친 서식은 amend-cli가 코드로 찾아 더한다
+export function renderForms(loaded, max = 40000) {
   if (!loaded) return '';
   const parts = [...loaded.forms].map(([label, t]) => `### [${label}]\n${t.trim()}`);
   if (loaded.pool?.trim()) parts.push(`### (서식 번호를 나누지 못한 글)\n${loaded.pool.trim()}`);
@@ -183,7 +185,7 @@ async function call(llm, system, user, schema = EDIT_SCHEMA) {
   return res;
 }
 
-const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, where: e.where || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
+export const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, where: e.where || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
 
 /**
  * 조문 지시와 별표 지시, 별지 서식 지시를 나눠 각각 검증

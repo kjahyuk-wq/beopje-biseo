@@ -110,7 +110,9 @@ const more = (html) => `<details class="more"><summary>자세히</summary><p>${h
 // 폴링 중인 작업(여럿일 수 있음)과 화면에 보고 있는 작업은 따로 둔다
 const pollers = new Map(); // id → { timer, shown, misses, type, title }
 // 돌고 있는 작업 종류 → 그 일을 시작하는 단추들 (단추에 “진행 중…”을 보인다)
-const KIND_BUTTONS = { review: ['runReview', 'rvExample'], amend: ['runAmend'], enact: ['runEnact'], inspect: ['runInspect', 'ckExample'], selfcheck: ['scRun', 'ckAll'], delegation: ['runDelegation', 'dgExample'], checkup: ['runCheckup'], fix: ['makeFix'] };
+// 이어서 고치기 — 지금 보는 개정안 작업(finish에서 정함)
+let moreBase = null, moreTitle = '';
+const KIND_BUTTONS = { review: ['runReview', 'rvExample'], amend: ['runAmend', 'moreRun'], enact: ['runEnact'], inspect: ['runInspect', 'ckExample'], selfcheck: ['scRun', 'ckAll'], delegation: ['runDelegation', 'dgExample'], checkup: ['runCheckup'], fix: ['makeFix'] };
 const jobKind = (type, title = '') => (type === 'enact' ? (/자가진단\(조례 전체\)/.test(title) ? 'selfcheck' : /초안 검사/.test(title) ? 'inspect' : 'enact') : type);
 const busyButtons = () => new Set([...pollers.values()].flatMap((p) => KIND_BUTTONS[jobKind(p.type, p.title)] ?? []));
 let viewing = null;
@@ -379,9 +381,16 @@ $('#homeForm').addEventListener('submit', async (e) => {
   // 이 브라우저에서 처음 고르는 것이거나(서버 설정을 미리 채워 보여 준 것) 전 기관 이름 그대로면 서식의 기관명도 새 기관으로
   if (!me.author || !author.org || author.org === status.home.org) author.org = jurisdiction;
   saveMe({ home: jurisdiction, author });
-  await loadStatus();
-  $('#homeSaved').textContent = `${jurisdiction}(으)로 바꿨습니다 — 이 브라우저에 저장됩니다`;
-  await loadHistory(); // 처음 화면의 지난 검진 숫자를 새 기관 것으로 — 옛 기관 검진 결과가 잠깐이라도 남지 않게 기다린다
+  // 기관을 바꾸면 자료를 새로 불러오느라 몇 초~수십 초 걸린다 — 아무것도 안 뜨면 멈춘 줄 안다(2026. 12. 15.)
+  const btn = e.submitter ?? $('#homeForm button[type=submit]');
+  const btnText = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = '바꾸는 중…'; }
+  $('#homeSaved').textContent = `${jurisdiction}(으)로 바꾸는 중입니다. 자료를 불러오느라 잠시 걸립니다.`;
+  try {
+    await loadStatus();
+    $('#homeSaved').textContent = `${jurisdiction}(으)로 바꿨습니다 — 이 브라우저에 저장됩니다`;
+    await loadHistory(); // 처음 화면의 지난 검진 숫자를 새 기관 것으로 — 옛 기관 검진 결과가 잠깐이라도 남지 않게 기다린다
+  } finally { if (btn) { btn.disabled = false; btn.textContent = btnText; } }
   // 기관이 바뀌었으면 할 일 화면의 입력·고른 조례·예시 순번을 비운다 — 전 기관 조례가 남아 새 기관 개정안에 섞이지 않게 (시연 점검 2026. 11. 21.)
   if (status.home.org !== prevOrg) for (const name of ['amend', 'enact', 'review', 'delegation']) resetPanel(name);
   // 저장하면 처음 화면으로 — 바꾼 기관을 거기서 바로 확인한다
@@ -1325,6 +1334,8 @@ function setBusy(on) {
 /** 보고서 틀의 주소를 바꾼다 — 브라우저 기록에 칸을 남기지 않게(남기면 ‘뒤로’가 화면이 아니라 보고서 틀만 되돌린다) */
 function setReport(url) {
   const f = $('#report');
+  // 빈 쪽(about:blank)이 아니면 다 뜰 때까지 ‘불러오는 중’을 보인다 — load가 오면 감춘다(아래)
+  $('#reportLoading').hidden = url === 'about:blank';
   try { f.contentWindow.location.replace(new URL(url, location.href).href); } catch { f.src = url; }
 }
 function showRunning(title, kind = null) {
@@ -1685,11 +1696,67 @@ function finish(j, title) {
   $('#downloads').innerHTML = (hwp.length ? `<p class="dl-title">한글 파일 내려받기 <span class="muted">— 내려받아 한글에서 열어 고쳐 쓰세요</span></p>` : '')
     + hwpHtml
     + other.map((f) => `<a href="${esc(f.url)}" target="_blank" title="${esc(f.name)}"><span class="ext">보기</span>${esc(fileLabel(j.type, f.name))}</a>`).join('');
+  // 이어서 고치기 — 다 만든 개정안에만. 다른 결과를 열면 적던 글을 비운다
+  const more = j.type === 'amend' && j.status === 'done' && !!r.canContinue && !!j.id;
+  if (moreBase !== j.id) $('#moreIntent').value = '';
+  moreBase = more ? j.id : null;
+  moreTitle = j.title ?? '개정안';
+  $('#moreEdit').hidden = !more;
+  $('#moreErr').hidden = true;
+  // 뺄 지시 고르기 — 지금 개정안의 수정 지시마다 체크
+  const list = more ? r.editList ?? [] : [];
+  $('#moreDrop').innerHTML = list.map((x, i) => `<li><label><input type="checkbox" value="${i}"> ${esc(x)}</label></li>`).join('');
+  $('#moreDropBox').hidden = !list.length; $('#moreDropBox').open = false;
+  // 요청 기록 — 이어서 고친 개정안에만(첫 개정안은 위 요약과 같아 되풀이하지 않는다)
+  const hist = more ? r.history ?? [] : [];
+  $('#moreLog').hidden = hist.length < 2;
+  $('#moreLog').innerHTML = hist.length < 2 ? '' : `<p class="more-h">요청 기록</p><ol>${hist.map((h, i) => `<li><span class="tag">${i + 1}차 요청</span><span class="ask">${esc(h.asked)}</span><span class="note">${esc(h.note)}</span></li>`).join('')}</ol>`;
+  // 요청과 다르게 잡은 곳 — 그대로 두기는 이 브라우저에 기억, 되돌리기는 이어서 고치기 칸에 글을 넣는다
+  const kept = new Set(JSON.parse(localStorage.getItem('devKept') ?? '[]'));
+  const devs = (more ? r.deviations ?? [] : []).map((d, i) => ({ ...d, id: `${j.id}:${i}` })).filter((d) => !kept.has(d.id));
+  $('#moreDev').hidden = !devs.length;
+  const kindText = { branch: '요청한 자리를 고치고 가지번호로 새로 둠', elsewhere: '같은 조의 다른 자리를 고침', untouched: '요청한 자리를 고치지 않음' };
+  $('#moreDev').innerHTML = devs.length ? `<p class="more-h warn">요청과 다르게 잡은 곳 ${devs.length}건</p>${devs.map((d) => `<div class="dev" data-dev="${esc(d.id)}">
+    <p>요청: <b>${esc(d.asked)}</b></p>
+    <p>이렇게 잡음: ${d.made.length ? `<b>${esc(d.made.join(', '))}</b> — ` : ''}${esc(kindText[d.kind] ?? '')}</p>
+    ${d.why ? `<p class="sub">까닭: ${esc(d.why)}</p>` : ''}
+    <p class="sub">근거: ${d.basis ? `${esc(d.basis.source)} — ${esc(d.basis.summary)}` : '<span class="ours">우리 판단</span> 법제처 책자에서 쪽까지 확인한 근거가 없습니다. 맞는지 확인하세요.'}</p>
+    <p class="btns"><button type="button" data-dev-keep>그대로 두기</button><button type="button" data-dev-revert="${esc(d.revert)}">요청한 자리로 되돌리기</button></p></div>`).join('')}` : '';
   if (r.report) { setReport(r.report); $('#reportOpen').href = r.report; }
   $('.report-bar').hidden = !r.report; $('#report').hidden = !r.report;
   $('#result').hidden = false;
   loadHistory();
 }
+
+$('#moreRun').addEventListener('click', () => {
+  const intent = $('#moreIntent').value.trim();
+  const drop = [...document.querySelectorAll('#moreDrop input:checked')].map((x) => +x.value);
+  if (!intent && !drop.length) { $('#moreErr').textContent = '고칠 것을 적거나 뺄 지시를 고르세요'; $('#moreErr').hidden = false; $('#moreIntent').focus(); return; }
+  if (!moreBase) return;
+  startJob(`${moreTitle.replace(/ 개정(?: 이어서)?(?: — .*)?$/, '')} 개정안 이어서`, { type: 'amend', params: { base: moreBase, intent, drop } });
+});
+$('#moreIntent').addEventListener('input', () => { $('#moreErr').hidden = true; });
+$('#moreDrop').addEventListener('change', () => { $('#moreErr').hidden = true; });
+$('#moreDev').addEventListener('click', (e) => {
+  const box = e.target.closest('[data-dev]');
+  if (!box) return;
+  if (e.target.closest('[data-dev-keep]')) {
+    const kept = new Set(JSON.parse(localStorage.getItem('devKept') ?? '[]'));
+    kept.add(box.dataset.dev);
+    localStorage.setItem('devKept', JSON.stringify([...kept].slice(-200)));
+    box.remove();
+    if (!$('#moreDev .dev')) $('#moreDev').hidden = true;
+  }
+  const rv = e.target.closest('[data-dev-revert]');
+  if (rv) {
+    const t = $('#moreIntent');
+    t.value = [t.value.trim(), rv.dataset.devRevert].filter(Boolean).join('\n');
+    t.focus();
+    $('#moreErr').hidden = true;
+  }
+});
+
+$('#report').addEventListener('load', () => { $('#reportLoading').hidden = true; });
 
 /** 내려받기 단추 이름 — 한 건짜리 작업(개정·제정·정비안)은 종류만, 여러 의안이 섞이는 의견조회는 전체 이름 */
 function fileLabel(type, name) {

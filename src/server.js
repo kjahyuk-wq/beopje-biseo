@@ -47,6 +47,8 @@ import { runReview } from './pipeline/review.js';
 import { aiModeLine } from './llm/replay.js';
 import { jobNeedsAi } from '../public/needs-ai.js';
 import { runAmend } from './amend-cli.js';
+import { toEdit } from './ordinance/draft.js';
+import { revertRequest } from './ordinance/place-check.js';
 import { runEnact } from './enact-cli.js';
 import { runDraftCheck } from './enact/inspect.js';
 import { runSelfCheckAll } from './enact/selfcheck-all.js';
@@ -81,6 +83,12 @@ const PORT = +(process.env.PORT || 3000);
 // 윈도우 cmd의 `set HOST=0.0.0.0 && npm start`는 값 끝에 빈칸이 붙는다 — 떼고 쓴다
 const HOST = (process.env.HOST || '').trim() || '127.0.0.1';
 const PUBLIC = path.join(ROOT, 'public');
+// 요청과 다르게 잡은 곳의 근거(법제처 책자 쪽까지 확인한 것만) — src/ordinance/place-check.js
+const DRAFTING_BASIS = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'drafting-basis.json'), 'utf8')); } catch { return {}; } })();
+// 수정 지시 한 줄 이름 — 화면의 ‘뺄 지시’ 목록과 요청 기록에
+const EDIT_KIND = { replace: '문구 수정', rewrite: '전부 고쳐 씀', insert: '신설', delete: '삭제', title: '제목 수정', name: '제명 수정', form_replace: '문구 수정', form_insert: '신설' };
+const editLabel = (e) => `${e.target ?? ''} ${EDIT_KIND[e.type] ?? (String(e.type).startsWith('annex') ? '별표 수정' : e.type)}${e.find ? ` “${clipText(e.find)}”${e.replace != null ? ` → “${clipText(e.replace)}”` : ''}` : ''}`.trim();
+const clipText = (s, n = 24) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n)}…` : t; };
 // 작업 폴더 — 자동 시험은 JOBS_DIR로 임시 폴더를 준다(저장소 out/jobs에 시험 작업을 남기지 않게)
 const JOBS = process.env.JOBS_DIR ? path.resolve(process.env.JOBS_DIR) : path.join(ROOT, 'out', 'jobs');
 const MAX_BODY = 60 * 1024 * 1024;
@@ -214,12 +222,33 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     if (results.length) job.title = `의견조회 ${results[0].bill.title ?? results[0].bill.lawName ?? results[0].file}${results.length > 1 ? ` 외 ${results.length - 1}건` : ''}`;
   } else if (job.type === 'amend') {
     const billFile = params.billFile ? inside(inputDir, params.billFile) : null;
-    const { st, draft, pkg } = await runAmend({ query: params.ordinance, intent: params.intent ?? '', billPath: billFile, upstream: params.upstream ? String(params.upstream).slice(0, 120) : null, edits: params.edits ?? null, outDir, noticeDate: validDate(params.noticeDate), log });
+    // 이어서 고치기 — 앞서 만든 개정안의 수정 지시(edits.json)를 두고 이번 요청만 더한다(작업을 만들 때 내 것인지 확인함)
+    const baseJob = params.base ? jobs.get(String(params.base)) : null;
+    let base = baseJob ? JSON.parse(fs.readFileSync(path.join(baseJob.dir, 'edits.json'), 'utf8')) : null;
+    // 뺄 지시(화면에서 고른 번호) — 앞선 지시에서 먼저 뺀다
+    const drop = new Set((Array.isArray(params.drop) ? params.drop : []).map(Number).filter(Number.isInteger));
+    const dropped = base ? base.edits.filter((_, i) => drop.has(i)) : [];
+    if (base && drop.size) base = { ...base, edits: base.edits.filter((_, i) => !drop.has(i)) };
+    if (dropped.length) log(`이어서 고치기: 앞선 지시 ${dropped.length}건을 뺐습니다`);
+    // 빼기만 하면 AI를 부르지 않는다 — 남은 지시로 다시 만든다
+    const onlyDrop = base && !params.intent?.trim();
+    const edits = onlyDrop ? { edits: base.edits, summary: base.summary, reason: base.reason, addenda: base.addenda } : params.edits ?? null;
+    const { st, draft, pkg } = await runAmend({ query: params.ordinance, intent: onlyDrop ? '' : params.intent ?? '', billPath: billFile, upstream: params.upstream ? String(params.upstream).slice(0, 120) : null, edits, ...(onlyDrop ? { editsFrom: '이어서 고치기(지시 빼기)' } : { base }), outDir, noticeDate: validDate(params.noticeDate), log });
+    // 요청 기록 — 요청마다 무엇이 바뀌었는지 한 줄
+    const mi = draft.mergeInfo;
+    const note = onlyDrop ? `${dropped.length}건 뺌 · 남은 지시 ${draft.edits.length}건`
+      : base ? `${mi?.fresh ?? 0}건 더하거나 바꿈${mi?.replaced ? `(앞선 지시 ${mi.replaced}건 바뀜)` : ''}${dropped.length ? ` · ${dropped.length}건 뺌` : ''} · 앞선 ${mi?.kept ?? 0}건 그대로`
+      : `수정 지시 ${draft.edits?.length ?? 0}건 만듦`;
+    const asked = onlyDrop ? `지시 빼기: ${dropped.map(editLabel).join(', ')}` : params.upstream ? `「${clip(params.upstream, 40)}」 개정 반영` : clip(params.intent ?? '', 300) || (params.edits ? '수정 지시 파일' : '');
+    const history = [...(base?.history ?? []), { asked, note }];
+    // 다음에 이어서 고칠 수 있게 이번 수정 지시를 남긴다
+    if (pkg) fs.writeFileSync(path.join(job.dir, 'edits.json'), JSON.stringify({ ordinance: params.ordinance, edits: draft.edits.map(toEdit), reason: draft.reason ?? '', summary: draft.summary ?? '', addenda: draft.addenda ?? [], history }));
+    const deviations = (draft.deviations ?? []).map((d) => ({ ...d, basis: DRAFTING_BASIS[d.rule] ?? null, revert: revertRequest(d) }));
     // 같은 조례를 두 번 고쳐도 구분되게 — 요청 앞부분(상위법 반영이면 그 법)을 붙인다
     const what = params.upstream ? `「${clip(params.upstream, 30)}」 개정 반영` : clip(params.intent || draft?.summary || '');
-    job.title = `${st.name} 개정${what ? ` — ${what}` : ''}`;
+    job.title = `${st.name} 개정${base ? ' 이어서' : ''}${what ? ` — ${what}` : ''}`;
     job.result = pkg
-      ? { report: url(pkg.files.html), files: [hwpxFile(pkg.files.hwpx, url), ...(pkg.noNotice ? [] : [hwpxFile(pkg.files.notice, url)])], warnings: pkg.warnings, summary: draft.summary, procedure: pkg.noNotice ? RULE_STEPS : stepsBrief(pkg.procedure, pkg.notice), rejected: draft.rejected.map((r) => `${r.edit.type} ${r.edit.target}: ${r.message}`), related: pkg.xrefCount ?? 0 }
+      ? { canContinue: true, history, deviations, editList: draft.edits.map(editLabel), report: url(pkg.files.html), files: [hwpxFile(pkg.files.hwpx, url), ...(pkg.noNotice ? [] : [hwpxFile(pkg.files.notice, url)])], warnings: pkg.warnings, summary: draft.summary, procedure: pkg.noNotice ? RULE_STEPS : stepsBrief(pkg.procedure, pkg.notice), rejected: draft.rejected.map((r) => `${r.edit.type} ${r.edit.target}: ${r.message}`), related: pkg.xrefCount ?? 0 }
       : { summary: draft.summary, noChange: true, rejected: draft.rejected.map((r) => `${r.edit.type} ${r.edit.target}: ${r.message}`) };
   } else if (job.type === 'enact' && params.selfcheckAll) {
     // 필수 위임조례 자가진단을 우리 기관 지금 자치법규 전체에 — 후보 목록 (enact/selfcheck-all.js)
@@ -417,8 +446,16 @@ async function createJob(body, owner = null) {
   }
   if (type === 'review' && !body.files?.length) throw new Error('의안원문 한글 파일을 올려 주세요');
   if (type === 'delegation' && !(body.files ?? []).some((f) => /\.xlsx$/i.test(String(f.path ?? f.name ?? '')))) throw new Error('위임사항 목록(엑셀 .xlsx)을 올려 주세요');
+  if (type === 'amend' && p.base != null) {
+    // 이어서 고치기 — 내가 만든(볼 수 있는) 개정안만. 조례는 그 개정안 것을 그대로 쓴다
+    const src = /^[a-f0-9]+$/.test(String(p.base)) ? visibleJob(String(p.base), owner) : null;
+    const file = src ? path.join(src.dir, 'edits.json') : null;
+    if (!src || src.type !== 'amend' || src.status !== 'done' || !fs.existsSync(file)) throw new Error('이어서 고칠 개정안을 찾지 못했습니다. 개정안을 다시 만들어 주세요.');
+    if (!p.intent?.trim() && !(Array.isArray(p.drop) && p.drop.length)) throw new Error('더 고치거나 바꿀 것을 적거나 뺄 지시를 골라 주세요');
+    p.ordinance = JSON.parse(fs.readFileSync(file, 'utf8')).ordinance;
+  }
   if (type === 'amend' && !p.ordinance) throw new Error('고칠 조례를 골라 주세요');
-  if (type === 'amend' && !p.intent?.trim() && !p.billFile && !p.edits && !p.upstream) throw new Error('무엇을 고칠지 적거나 상위법 의안원문을 올려 주세요');
+  if (type === 'amend' && !p.intent?.trim() && !p.billFile && !p.edits && !p.upstream && !(p.base != null && p.drop?.length)) throw new Error('무엇을 고칠지 적거나 상위법 의안원문을 올려 주세요');
   if (type === 'enact' && !p.inspect && !p.selfcheckAll && (!p.name?.trim() || !p.purpose?.trim())) throw new Error('조례 제명과 제정 목적을 적어 주세요');
   if (type === 'enact' && p.inspect && !(body.files ?? []).some((f) => /\.(hwpx|hwp)$/i.test(String(f.path ?? f.name ?? '')))) throw new Error('검사할 조례안 한글 파일(.hwpx·.hwp)을 올려 주세요');
   // 서버 AI 끄기: 내 키 없이 온 AI 작업은 여기서 돌려보낸다 (작업 기록·폴더를 남기지 않게 만들기 전에)

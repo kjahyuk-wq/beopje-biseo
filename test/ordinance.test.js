@@ -164,7 +164,8 @@ test('정비안: 문구 삭제는 대비표에 지운 자리 앞뒤 어절을 �
   assert.equal(selfCheck(buildAmendment(s.name, del), rows).check.summary.errors, 0);
   const mix = applyEdits(s, validateEdits(s, [{ type: 'replace', target: '제3조', find: '경비를', replace: '비용을' }, { type: 'replace', target: '제3조', find: '즉시 ', replace: '' }]).ok);
   const lines = buildAmendment(s.name, mix);
-  assert.equal(lines[1], '제3조 중 “경비를”을 “비용을”로 하고, 같은 조 중 “즉시”를 삭제한다.');
+  // 글자 지우기는 앞 낱말을 붙여 바꾸기로(자치법규 입안 길라잡이 360쪽: “A”를 삭제한다 ×, 2026. 12. 15.)
+  assert.equal(lines[1], '제3조 중 “경비를”을 “비용을”로, “결과를 즉시”를 “결과를”로 한다.');
   assert.equal(selfCheck(lines, buildCompareRows(mix)).check.summary.errors, 0);
 });
 

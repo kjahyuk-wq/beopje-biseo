@@ -118,8 +118,10 @@ export function buildAmendment(ordName, applied) {
     const groups = [];
     for (const e of edits) {
       const g = groups.at(-1);
-      if (e.type === 'replace' && g?.type === 'replace' && g.key === e.key) g.pairs.push([e.find, e.replace ?? '', e.times]);
-      else groups.push({ ...e, pairs: e.type === 'replace' ? [[e.find, e.replace ?? '', e.times]] : null });
+      // 글자만 지우는 지시는 앞(없으면 뒤) 낱말을 붙여 바꾸기로 — 자치법규 입안 길라잡이 360쪽: “A”를 삭제한다(×), “A B”를 “A”로 한다(○)
+      const pair = e.type === 'replace' ? (e.replace ? [e.find, e.replace, e.times] : deletionAsReplace(e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text, e.find, e.times)) : null;
+      if (e.type === 'replace' && g?.type === 'replace' && g.key === e.key) g.pairs.push(pair);
+      else groups.push({ ...e, pairs: pair ? [pair] : null });
     }
     // 같은 곳에 이어서 신설하는 항·호·목은 한 절로: “제8조에 제3호 및 제4호를 각각 다음과 같이 신설”
     for (let i = groups.length - 1; i > 0; i--) {
@@ -225,6 +227,26 @@ export function buildAmendment(ordName, applied) {
     i = j - 1;
   }
   return lines;
+}
+
+/**
+ * 글자 지우기를 바꾸기로: 지울 글 앞의 낱말(없으면 뒤 낱말)을 함께 잡아 “A B”를 “A”로.
+ * 붙인 글이 단위 안에 지울 글과 같은 횟수로 나와야 한다 — 아니면(곳마다 앞 낱말이 다름) 그대로 삭제 문형(놓침 없이 원래대로)
+ * @returns [찾을 글, 바꿀 글, 횟수] — 바꿀 글이 빈 문자열이면 삭제 문형
+ */
+export function deletionAsReplace(text, find, times = 1) {
+  const t = String(text ?? ''), keep = [find, '', times];
+  const i = t.indexOf(find);
+  if (!find || i < 0) return keep;
+  const count = (s) => t.split(s).length - 1;
+  const before = t.slice(0, i).match(/[^\s“”"「」()<>]+\s*$/)?.[0];
+  // 지울 글이 띄어쓰기로 끝나면(“매년 ”) 뒤 낱말을 붙인다 — “매년 계획을”을 “계획을”로(따옴표 안 끝 칸 없이)
+  const tailSpace = /\s$/.test(find);
+  if (tailSpace) { const after = t.slice(i + find.length).match(/^[^\s“”"「」()<>,.]+/)?.[0]; if (after && count(find + after) === times) return [find + after, after, times]; }
+  if (before && count(before + find) === times) return [before + find, (/^(\s|$)/.test(t.slice(i + find.length)) ? before.replace(/\s+$/, '') : before), times];
+  const after = t.slice(i + find.length).match(/^\s*[^\s“”"「」()<>,.]+/)?.[0];
+  if (after && count(find + after) === times) return [find + after, after.replace(/^\s+/, ''), times];
+  return keep;
 }
 
 /** 조문 전체 줄: 머리 본문이 없으면 첫 항을 조 머리 줄에 붙인다 — “제7조(위원회) ① …” */
