@@ -96,7 +96,7 @@ else
     echo "MCP_PUBLIC_URL=https://$HOST" >> "$ENV_FILE"
   fi
   # 예전 기본값(분당 60, 하루 2000)이면 넉넉한 값으로 올린다 — 여러 사람이 AI 회사 주소 하나를 나눠 쓰기 때문
-  sed -i -e "s#^MCP_RATE_MINUTE=60$#MCP_RATE_MINUTE=600#" -e "s#^MCP_RATE_DAY=2000$#MCP_RATE_DAY=30000#" "$ENV_FILE"
+  sed -i -e 's/^MCP_RATE_MINUTE=60$/MCP_RATE_MINUTE=600/' -e 's/^MCP_RATE_DAY=2000$/MCP_RATE_DAY=30000/' "$ENV_FILE"
 fi
 chown "$SVC_USER:$SVC_USER" "$ENV_FILE"
 chmod 0600 "$ENV_FILE"
