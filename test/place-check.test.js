@@ -126,3 +126,20 @@ test('요청한 자리로 되돌리기: 가지번호 조를 요청한 조의 항
   // 되돌리기 글이 없으면 손대지 않는다
   assert.equal(foldPinned(st, [branch], '제4조에 넣자').edits[0].target, '제4조의2');
 });
+
+test('담당자가 직접 쓴 “4조의2말고 4조 밑에”도 알아보고, 다른 자리로 다 들어간 앞선 신설은 뺀다', async () => {
+  const { pinnedPlaces, dropRepeatedInserts, withoutPins, placeDeviations } = await import('../src/ordinance/place-check.js');
+  for (const t of ['4조의2말고 4조의 밑에 항으로 넣어', '제4조의2 대신 제4조에 항으로', '제4조의2를 두지 말고 제4조에 넣어']) {
+    assert.deepEqual(pinnedPlaces(t), [{ asked: '제4조', made: ['제4조의2'] }], t);
+  }
+  const A = '원장은 교육운영계획을 수립할 때 강의만족도 평가결과의 평균이 만점의 100분의 60 이상인 사람을 강사로 선정한다.';
+  const B = '원장은 강의한 적이 없는 외래강사를 강사로 선정하려는 경우에는 내부심사를 거쳐야 한다.';
+  const base = [{ type: 'insert', target: '제4조의2', text: `① ${A}\n② ${B}` }, { type: 'replace', target: '제5조제1호', find: '가', replace: '나' }];
+  const fresh = [{ type: 'rewrite', target: '제4조', text: `① 강사는 원칙으로 한다.\n② ${A}\n③ ${B}` }];
+  const r = dropRepeatedInserts(base, fresh);
+  assert.deepEqual(r.dropped, ['제4조의2']);
+  assert.equal(r.kept.length, 1);
+  // 글이 다르면 그대로 둔다
+  assert.equal(dropRepeatedInserts(base, [{ type: 'rewrite', target: '제4조', text: '① 다른 글만 있다.' }]).kept.length, 2);
+  assert.deepEqual(placeDeviations(withoutPins('4조의2말고 4조의 밑에 항으로 넣어'), fresh), []);
+});

@@ -20,7 +20,7 @@ import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet }
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
 import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit, toEdit } from './ordinance/draft.js';
-import { placeDeviations, foldPinned, withoutPins } from './ordinance/place-check.js';
+import { placeDeviations, foldPinned, withoutPins, dropRepeatedInserts } from './ordinance/place-check.js';
 import { fixPlainWords, plainText, PLAIN_BASIS, checkTerms, TERMS_BASIS } from './ordinance/plain-words.js';
 import { checkAddenda } from './ordinance/addenda-check.js';
 import { checkDroppedHangs, checkCiteHangs, fixCiteHangs } from './ordinance/cite-narrow.js';
@@ -728,7 +728,11 @@ export function mergeBase(st, annexes, base, draft, { formLabels = [], formTexts
   const fresh = draft.edits ?? [];
   const keys = new Set(fresh.map(editKey));
   const whole = new Set(fresh.filter((e) => !e.find && !e.row && !isFormEdit(e) && !isAnnexEdit(e)).map((e) => sq(e.target)));
-  const kept = base.edits.filter((e) => !keys.has(editKey(e)) && !(whole.has(sq(e.target)) && !isFormEdit(e) && !isAnnexEdit(e)));
+  const kept0 = base.edits.filter((e) => !keys.has(editKey(e)) && !(whole.has(sq(e.target)) && !isFormEdit(e) && !isAnnexEdit(e)));
+  // 앞선 지시가 새로 둔 글이 이번 지시에 다른 자리로 다 들어가 있으면 앞선 지시는 뺀다(같은 글 두 번 금지)
+  const rep = dropRepeatedInserts(kept0, fresh);
+  const kept = rep.kept;
+  for (const d of rep.dropped) log(`· 앞선 지시 ${d} 신설은 뺐습니다 — 같은 글이 이번 지시에 다른 자리로 들어가 있음`);
   const replaced = base.edits.length - kept.length;
   const { ok, errors } = validateAll(st, annexes, [...kept.map(toEdit), ...fresh.map(toEdit)], { formLabels, formTexts });
   log(`이어서 고치기: 앞선 지시 ${kept.length}건 유지${replaced ? ` · ${replaced}건은 새 지시로 바뀜` : ''} · 새 지시 ${fresh.length}건`);

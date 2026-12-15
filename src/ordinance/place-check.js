@@ -78,11 +78,16 @@ export function revertRequest(d) {
  */
 const PIN = /((?:제\s*\d+\s*조(?:의\s*\d+)?(?:\s*,\s*)?)+)\s*(?:을|를)\s*새로\s*두지\s*말고\s*,?\s*요청한\s*대로\s*(제\s*\d+\s*조(?:의\s*\d+)?)\s*에\s*넣는다\.?/g;
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+// 담당자가 직접 쓴 말 — “4조의2말고 4조 밑에 항으로”, “제4조의2 대신 제4조에”, “제4조의2를 두지 말고 제4조에”(‘제’ 빠져도)
+const SAY = /(?:제\s*)?(\d+)\s*조\s*의\s*(\d+)\s*(?:(?:을|를)\s*)?(?:(?:새로\s*)?(?:두지|만들지|신설하지)\s*)?(?:말고|대신(?:에)?)\s*,?\s*[^.\n]{0,20}?(?:제\s*)?(\d+)\s*조(?!\s*의\s*\d)/g;
 export function pinnedPlaces(intent) {
-  return [...String(intent ?? '').matchAll(PIN)].map((m) => ({ asked: sq(m[2]), made: [...m[1].matchAll(/제\s*\d+\s*조(?:의\s*\d+)?/g)].map((x) => sq(x[0])) }));
+  const t = String(intent ?? '');
+  const out = [...t.matchAll(PIN)].map((m) => ({ asked: sq(m[2]), made: [...m[1].matchAll(/제\s*\d+\s*조(?:의\s*\d+)?/g)].map((x) => sq(x[0])) }));
+  for (const m of t.matchAll(SAY)) if (m[1] === m[3]) out.push({ asked: `제${m[3]}조`, made: [`제${m[1]}조의${m[2]}`] });
+  return out;
 }
 /** 되돌리기 글을 뺀 요청 — 요청과 다르게 잡은 곳을 다시 셀 때 “제4조의2”를 요청한 자리로 보지 않게 */
-export const withoutPins = (intent) => String(intent ?? '').replace(PIN, (m, made, asked) => `${asked}에 넣는다.`);
+export const withoutPins = (intent) => String(intent ?? '').replace(PIN, (m, made, asked) => `${asked}에 넣는다.`).replace(SAY, (m, a, b, c) => (a === c ? `제${c}조` : m));
 
 /** @returns { edits, moved: [{ from, to: [자리] }] } — edits는 검증 전 지시(toEdit 꼴) */
 export function foldPinned(st, edits, intent) {
@@ -118,4 +123,22 @@ export function foldPinned(st, edits, intent) {
     }
   }
   return { edits: out, moved };
+}
+
+/**
+ * 이어서 고치기에서 앞선 지시가 새로 둔 조·항의 글이 이번 지시에 다른 자리로 다 들어가 있으면 앞선 지시는 뺀다 — 같은 글이 두 번 실리지 않게
+ * (2026. 12. 15. — 제4조를 통째로 다시 쓰며 ②③④를 넣었는데 앞선 ‘제4조의2 신설’이 남아 같은 내용이 두 번 나옴)
+ */
+export function dropRepeatedInserts(kept, fresh) {
+  const bare = (x) => String(x ?? '').replace(/[\s\d.,·ㆍ“”"'()\[\]①-⑳]/g, '');
+  const freshText = bare(fresh.map((e) => `${e.text ?? ''}${e.replace ?? ''}`).join(''));
+  const dropped = [];
+  const out = kept.filter((e) => {
+    if (e.type !== 'insert' || !e.text) return true;
+    const parts = String(e.text).split(/(?=[①-⑳])|\n/).map(bare).filter((p) => p.length >= 10);
+    if (!parts.length || !parts.every((p) => freshText.includes(p))) return true;
+    dropped.push(sq(e.target));
+    return false;
+  });
+  return { kept: out, dropped };
 }
