@@ -1311,24 +1311,26 @@ $('#authorForm').addEventListener('submit', async (e) => {
 /* ── 작업 진행·결과 ───────────────────────────────── */
 // 작업을 시작하는 단추만 끈다 (설정 저장 단추는 작업 중에도 쓸 수 있게). makeFix는 결과 화면에 그때그때 생긴다
 function setBusy(on) {
+  // 다른 일은 함께 돌릴 수 있다(서버도 3개까지 받음) — 같은 일의 단추만 끄고, 3개가 차면 모두 끈다(2026. 12. 15.)
+  const full = on && pollers.size + (starting ? 1 : 0) >= MAX_PARALLEL;
+  const busy = busyButtons();
   for (const id of START) {
     const b = $('#' + id);
     const need = NEEDS[id];
     const keyOk = !status || !need || (need === 'llm' ? aiOk(id) : !!(status.lawOc || status.lawSnapshot));
     const ready = id === 'runReview' ? reviewFiles.length > 0 : id === 'runDelegation' ? keyOk && !!$('#dgFile').files[0] : id === 'runInspect' ? keyOk && !!$('#ckFile').files[0] : keyOk;
-    b.disabled = on || !ready;
+    b.disabled = full || busy.has(id) || !ready;
   }
-  const mk = $('#makeFix'); if (mk) mk.disabled = on;
+  const mk = $('#makeFix'); if (mk) mk.disabled = full;
   // 예시로 해 보기도 작업을 시작하는 단추 — 진행 중이면 끈다
-  for (const id of ['rvExample', 'dgExample', 'ckExample']) { const b = $('#' + id); if (b) b.disabled = on; }
+  for (const id of ['rvExample', 'dgExample', 'ckExample']) { const b = $('#' + id); if (b) b.disabled = full || busy.has(id); }
   // 지금 돌고 있는 일의 시작 단추에는 “진행 중…” — 끝나면 원래 글로
-  const busy = busyButtons();
   for (const id of new Set(Object.values(KIND_BUTTONS).flat())) {
     const b = $('#' + id); if (!b) continue;
     if (busy.has(id)) { if (!b.dataset.label) b.dataset.label = b.textContent; b.textContent = '진행 중…'; b.setAttribute('aria-busy', 'true'); b.disabled = true; }
     else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; b.removeAttribute('aria-busy'); }
     // 이어서 고치기 단추는 위 START에 없어 따로 켠다 — 개정안 작업이 끝났는데 꺼진 채로 남던 것(2026. 12. 15.)
-    if (id === 'moreRun' && !busy.has(id)) b.disabled = false;
+    if (id === 'moreRun' && !busy.has(id)) b.disabled = full;
   }
   updateRunning();
 }
@@ -1475,8 +1477,10 @@ function focusResult(j) {
   el.focus({ preventScroll: false });
 }
 let starting = false;
+const MAX_PARALLEL = 3; // 서버 MAX_RUNNING과 같게
 async function startJob(title, body) {
-  if (starting || pollers.size) return; // 이미 돌고 있는 작업이 있으면 다시 시작하지 않는다(단추가 꺼지기 전에 두 번 눌린 경우)
+  // 두 번 눌림, 같은 일이 이미 도는 중, 3개가 다 찬 경우에는 시작하지 않는다
+  if (starting || pollers.size >= MAX_PARALLEL || [...pollers.values()].some((p) => jobKind(p.type, p.title) === jobKind(body.type, title))) return;
   starting = true;
   viewing = null;
   jobFrom = current;

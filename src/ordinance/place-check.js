@@ -70,3 +70,52 @@ export function revertRequest(d) {
   if (d.kind === 'elsewhere') return `${d.made.join(', ')} 대신 요청한 대로 ${d.asked}를 고친다.`;
   return `${d.asked}도 요청한 대로 고친다.`;
 }
+
+/*
+ * 요청한 자리로 되돌리기를 프로그램이 직접 — “제4조의2를 새로 두지 말고, 요청한 대로 제4조에 넣는다.”(revertRequest)가 요청에 있으면
+ * AI가 또 가지번호 조를 새로 두어도 그 조의 글을 요청한 조의 새 항으로 옮긴다(2026. 12. 15. — 되돌리기를 눌렀는데 다시 제4조의2로 잡혀 헷갈림)
+ * 항이 없던 조면 “제4조를 제1항으로 하고, 같은 조에 제2항을 신설”이 된다(개정문 쪽에서 처리)
+ */
+const PIN = /((?:제\s*\d+\s*조(?:의\s*\d+)?(?:\s*,\s*)?)+)\s*(?:을|를)\s*새로\s*두지\s*말고\s*,?\s*요청한\s*대로\s*(제\s*\d+\s*조(?:의\s*\d+)?)\s*에\s*넣는다\.?/g;
+const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+export function pinnedPlaces(intent) {
+  return [...String(intent ?? '').matchAll(PIN)].map((m) => ({ asked: sq(m[2]), made: [...m[1].matchAll(/제\s*\d+\s*조(?:의\s*\d+)?/g)].map((x) => sq(x[0])) }));
+}
+/** 되돌리기 글을 뺀 요청 — 요청과 다르게 잡은 곳을 다시 셀 때 “제4조의2”를 요청한 자리로 보지 않게 */
+export const withoutPins = (intent) => String(intent ?? '').replace(PIN, (m, made, asked) => `${asked}에 넣는다.`);
+
+/** @returns { edits, moved: [{ from, to: [자리] }] } — edits는 검증 전 지시(toEdit 꼴) */
+export function foldPinned(st, edits, intent) {
+  const pins = pinnedPlaces(intent);
+  if (!pins.length) return { edits, moved: [] };
+  let out = [...edits];
+  const moved = [];
+  for (const pin of pins) {
+    const a = placeOf(pin.asked);
+    if (!a || a.hang) continue;
+    const same = (p) => p && p.jo === a.jo && p.joSub === a.joSub;
+    // 지금 그 조의 마지막 항 번호(항이 없으면 1 — 본문이 제1항이 된다), 이미 새로 두는 항까지
+    let n = Math.max(1, ...(st.units ?? []).filter((u) => u.level === 'hang' && same(u.loc)).map((u) => u.loc.hang),
+      ...out.filter((e) => e.type === 'insert').map((e) => placeOf(e.target)).filter((p) => same(p) && p.hang && !p.ho).map((p) => p.hang));
+    for (const from of pin.made) {
+      const i = out.findIndex((e) => e.type === 'insert' && sq(e.target) === from);
+      if (i < 0) continue;
+      const e = out[i];
+      const body = String(e.text ?? '').trim();
+      const parts = new RegExp(`^[${CIRCLED}]`).test(body) ? body.split(new RegExp(`(?=[${CIRCLED}])`)).map((x) => x.replace(new RegExp(`^[${CIRCLED}]\\s*`), '').trim()).filter(Boolean) : [body];
+      // 요청한 조에 같은 내용이 이미 들어가 있으면(앞선 지시가 남은 경우 — 제4조 ②③④와 제4조의2 ①②③) 옮기지 않고 뺀다.
+      //   견줄 때는 숫자·빈칸·문장 부호를 뺀다(“제2항에 따른”과 “제3항에 따른”이 같게)
+      const bare = (x) => String(x ?? '').replace(/[\s\d.,·ㆍ“”"'()\[\]①-⑳]/g, '');
+      const there = bare(out.filter((x, k) => k !== i && same(placeOf(x.target))).map((x) => `${x.text ?? ''}${x.replace ?? ''}`).join(''));
+      const fresh = parts.filter((p) => !(bare(p).length >= 10 && there.includes(bare(p))));
+      if (!fresh.length) { out.splice(i, 1); moved.push({ from, to: [], dropped: true }); continue; }
+      parts.splice(0, parts.length, ...fresh);
+      const to = parts.map(() => `${pin.asked}제${++n}항`);
+      out.splice(i, 1, ...parts.map((text, k) => ({ type: 'insert', target: to[k], text, why: `요청한 대로 ${pin.asked}에 넣음(${from} 대신)${e.why ? ` — ${e.why}` : ''}` })));
+      // 다른 지시 글에서 옮긴 조를 가리키면 새 항으로
+      out = out.map((x) => (x.type === 'insert' && to.includes(sq(x.target)) ? x : { ...x, ...(x.text ? { text: x.text.split(from).join(to[0]) } : {}), ...(x.replace ? { replace: x.replace.split(from).join(to[0]) } : {}) }));
+      moved.push({ from, to });
+    }
+  }
+  return { edits: out, moved };
+}

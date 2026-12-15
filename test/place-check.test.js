@@ -106,3 +106,23 @@ test('새로 쓴 인용의 항 — 안 적었으면 채우고, 틀렸으면 고�
   // 조만 적은 바꿀 글 → 항을 채운다
   assert.equal(fixCiteHangs([{ type: 'rewrite', text: '「지방공무원 복무규정」 제7조의7에 따른 가족돌봄휴가' }], fill).edits[0].text, '「지방공무원 복무규정」 제7조의7제9항에 따른 가족돌봄휴가');
 });
+
+test('요청한 자리로 되돌리기: 가지번호 조를 요청한 조의 항으로 옮기고, 같은 내용이 이미 있으면 뺀다', async () => {
+  const { foldPinned, withoutPins, placeDeviations } = await import('../src/ordinance/place-check.js');
+  const st = { units: [{ level: 'jo', loc: { jo: 4, joSub: 0 } }] };
+  const A = '원장은 교육운영계획을 수립할 때 강의만족도 평가결과의 평균이 만점의 100분의 60 이상인 사람을 강사로 선정한다.';
+  const B = '원장은 강의한 적이 없는 외래강사를 강사로 선정하려는 경우에는 내부심사를 거쳐야 한다.';
+  const intent = '제4조(강사선정기준)안에 항으로 넣자\n제4조의2를 새로 두지 말고, 요청한 대로 제4조에 넣는다.';
+  const branch = { type: 'insert', target: '제4조의2', text: `① ${A}\n② ${B}` };
+  // 제4조의2만 있으면 제4조 제2항·제3항으로
+  let r = foldPinned(st, [branch], intent);
+  assert.deepEqual(r.edits.map((e) => e.target), ['제4조제2항', '제4조제3항']);
+  assert.equal(r.edits[1].text, B);
+  assert.deepEqual(placeDeviations(withoutPins(intent), r.edits), []);
+  // 앞선 지시로 제4조에 이미 같은 항이 있으면 제4조의2는 빼기만(두 번 나오지 않게)
+  r = foldPinned(st, [{ type: 'insert', target: '제4조제2항', text: A }, { type: 'insert', target: '제4조제3항', text: B }, branch], intent);
+  assert.deepEqual(r.edits.map((e) => e.target), ['제4조제2항', '제4조제3항']);
+  assert.equal(r.moved[0].dropped, true);
+  // 되돌리기 글이 없으면 손대지 않는다
+  assert.equal(foldPinned(st, [branch], '제4조에 넣자').edits[0].target, '제4조의2');
+});

@@ -20,7 +20,7 @@ import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet }
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
 import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit, toEdit } from './ordinance/draft.js';
-import { placeDeviations } from './ordinance/place-check.js';
+import { placeDeviations, foldPinned, withoutPins } from './ordinance/place-check.js';
 import { fixPlainWords, plainText, PLAIN_BASIS, checkTerms, TERMS_BASIS } from './ordinance/plain-words.js';
 import { checkAddenda } from './ordinance/addenda-check.js';
 import { checkDroppedHangs, checkCiteHangs, fixCiteHangs } from './ordinance/cite-narrow.js';
@@ -669,7 +669,19 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
     draft = await draftOrdinanceEdits(st, llm, { intent, context, annexes, formLabels: curForms.labels, formTexts });
     if (base) draft = mergeBase(st, annexes, base, draft, { formLabels: curForms.labels, formTexts, log });
     // 담당자가 말한 자리와 다르게 잡은 곳(가지번호 신설 등) — 결과 화면에 따로 보인다(2026. 12. 15.)
-    draft.deviations = placeDeviations(intent, draft.edits);
+    // 요청한 자리로 되돌리기 — AI가 또 가지번호 조를 두었으면 프로그램이 요청한 조의 새 항으로 옮긴다
+    const fold = foldPinned(st, (draft.edits ?? []).map(toEdit), intent);
+    const pin0 = (from) => (String(intent).match(new RegExp(`${from}[^.]*?요청한\\s*대로\\s*(제\\s*\\d+\\s*조(?:의\\s*\\d+)?)`)) ?? [])[1] ?? '요청한 조';
+    if (fold.moved.length) {
+      const { ok, errors } = validateAll(st, annexes, fold.edits, { formLabels: curForms.labels, formTexts });
+      if (ok.length) {
+        draft = { ...draft, edits: ok, rejected: [...(draft.rejected ?? []), ...errors], failed: false };
+        const lines = fold.moved.map((m) => (m.dropped ? `${m.from} 신설은 뺐습니다(같은 내용이 이미 요청한 대로 ${pin0(m.from)}에 들어가 있음)` : `${m.from}를 새로 두지 않고 요청한 대로 ${m.to.join(', ')}으로 넣었습니다`));
+        for (const l of lines) log(`· ${l}`);
+        draft.warnings = [...(draft.warnings ?? []), ...lines.map((l) => `요청한 자리로 되돌림 — ${l}. 맞는지 확인하세요`)];
+      }
+    }
+    draft.deviations = placeDeviations(withoutPins(intent), draft.edits);
     for (const d of draft.deviations) log(`· 요청과 다르게 잡은 곳: ${d.asked} → ${d.made.join(', ') || '고치지 않음'}`);
     if (formWarn.length && draft.edits?.some((e) => e.type === 'form_insert')) draft.warnings = [...(draft.warnings ?? []), ...formWarn];
     const rej = firstRejectLine(draft);
