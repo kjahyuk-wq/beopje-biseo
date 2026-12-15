@@ -281,3 +281,13 @@ test('요청한 자리로 옮긴 지시의 까닭에 “요청한 대로 … 넣
   assert.ok(r.moved.length);
   for (const e of r.edits) assert.doesNotMatch(e.why ?? '', /요청한 대로/);
 });
+
+test('조 전체 고쳐 쓰기와 같은 조 제목 바꾸기가 함께 오면 새 제목으로 쓴다(주요내용과 개정문·대비표가 어긋나지 않게)', async () => {
+  const { applyEdits } = await import('../src/ordinance/edits.js');
+  const { structureOrdinance } = await import('../src/ordinance/structure.js');
+  const st = structureOrdinance({ name: '시험 규정', articles: [{ jo: 4, joSub: 0, label: '제4조', title: '강사선정기준', text: '제4조(강사선정기준) 강사는 다음 각 호의 기준에 따라 선정한다.\n1. 외래강사\n2. 자체강사' }] });
+  const arts = applyEdits(st, [
+    { type: 'title', target: '제4조', find: '강사선정기준', replace: '강사선정기준 등', level: 'jo', loc: { jo: 4, joSub: 0 }, key: '제4조' },
+    { type: 'rewrite', target: '제4조', level: 'jo', loc: { jo: 4, joSub: 0 }, key: '제4조', text: '① 강사는 다음 각 호의 기준에 따라 선정한다.\n1. 외래강사\n2. 자체강사\n② 원장은 내부심사를 거쳐야 한다.' }]);
+  assert.equal(arts[0].newTitle, '강사선정기준 등');
+});

@@ -445,10 +445,12 @@ export function applyEdits(st, validEdits) {
     const joRewrite = edits.find((e) => e.type === 'rewrite' && e.level === 'jo');
     if (joRewrite) {
       const L = `제${jo}조${joSub ? '의' + joSub : ''}`;
-      const title = (joRewrite.title || article.title || '').replace(/^\(|\)$/g, '');
+      // 같은 조의 제목 바꾸기 지시도 함께 — 전에는 고쳐 쓰기만 남고 제목 지시가 버려져 주요내용(“제목을 … 등으로 변경”)과 개정문·대비표가 어긋남(2026. 12. 15.)
+      const titleEdit = edits.find((e) => e.type === 'title');
+      const title = (joRewrite.title || titleEdit?.replace || article.title || '').replace(/^\(|\)$/g, '');
       const body = String(joRewrite.text).trim().replace(new RegExp(`^${L}\\s*(\\([^)]*\\))?\\s*`), '');
       const art = parseArticle({ jo, joSub, text: `${L}(${title}) ${body}` });
-      out.push({ jo, joSub, key: k, isRewrite: true, oldTitle: article.title, newTitle: art.title, old: article.units, new: art.units.map((u) => ({ ...u, status: 'changed' })), edits: [joRewrite] });
+      out.push({ jo, joSub, key: k, isRewrite: true, oldTitle: article.title, newTitle: art.title, old: article.units, new: art.units.map((u) => ({ ...u, status: 'changed' })), edits: [joRewrite, ...(titleEdit ? [titleEdit] : [])] });
       continue;
     }
     const joDelete = edits.find((e) => e.type === 'delete' && e.level === 'jo');
