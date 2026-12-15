@@ -288,6 +288,12 @@ export function validateEdits(st, edits) {
   let nameEdit = null; // 제명 지시는 하나로 모은다 (여러 replace면 차례로 반영)
   // 호만 있는 조에 항을 새로 두는 지시는 조 전체 고쳐 쓰기로 바꿔 받는다(hangInsertsToRewrite)
   const list = hangInsertsToRewrite(st, edits).edits; // 자리를 고쳐 다시 넣는 지시가 생길 수 있다(아래 “딸린 단위 한 곳에만 있으면”)
+  // 신설 지시는 번호 차례로 검사한다 — 제3항 신설이 제2항 신설보다 먼저 와도 둘 다 받게(전반검토3 페이블 10, 우리 판단). 다른 지시의 자리는 그대로
+  {
+    const at = list.map((e, i) => (e?.type === 'insert' && parseTarget(e.target) ? i : -1)).filter((i) => i >= 0);
+    const sorted = at.map((i) => list[i]).sort((a, b) => unitOrder(parseTarget(a.target), parseTarget(b.target)));
+    at.forEach((i, k) => { list[i] = sorted[k]; });
+  }
   for (let li = 0; li < list.length; li++) {
     let e = list[li];
     const fail = (message) => errors.push({ edit: e, message });
@@ -307,7 +313,8 @@ export function validateEdits(st, edits) {
     const article = st.articles.find((a) => a.jo === loc.jo && (a.joSub || 0) === (loc.joSub || 0));
 
     if (e.type === 'insert') {
-      if (unit && !unit.deleted) { fail(`${key}은(는) 이미 있습니다 — 신설이 아니라 replace·rewrite를 쓰세요`); continue; }
+      // 항은 가지번호가 없다 — 가운데 항을 새로 두려면 뒤 항을 한 칸씩 옮기거나 조 전체를 고쳐 써야 한다(길라잡이, 전반검토3 페이블 9). 기존 항을 덮어쓰라고 이끌지 않는다
+      if (unit && !unit.deleted) { fail(level === 'hang' ? `${key}은(는) 이미 있습니다 — 항은 가지번호를 쓸 수 없으니, 기존 항 사이에 넣으려면 조 전체를 rewrite로 고쳐 쓰고(현행 항을 모두 그대로 담아), 끝에 더하려면 맨 뒤 번호로 신설하세요` : `${key}은(는) 이미 있습니다 — 신설이 아니라 replace·rewrite를 쓰세요`); continue; }
       if (level === 'jo') {
         // 삭제된 조의 자리에 새로 두는 것은 신설(길라잡이 367~369쪽) — 뒤 조가 있어도 된다
         if (!loc.joSub && !unit?.deleted && st.articles.some((a) => a.jo > loc.jo)) { fail(`${key} 뒤에 조가 이미 있어 번호를 밀어야 합니다 — 가지번호(예: 제${loc.jo - 1 || loc.jo}조의2)를 쓰세요`); continue; }
@@ -510,6 +517,16 @@ function isUnder(loc, parent) {
 export { isUnder };
 
 /**
+ * 고친 뒤 조문을 글로 — 항이 없던 조에 제2항을 새로 두면 본문은 제1항이 된다(“① 본문”).
+ *   ①을 붙이지 않으면 다시 읽을 때 ②가 항으로 읽히지 않아 “제6조제2항이 없습니다”라는 틀린 경고가 났다(전반검토3 7번 재현에서 확인, 2026. 12. 15.)
+ */
+function articleText(units) {
+  const live = units.filter((u) => u.status !== 'deleted' && !(u.level === 'jo' && !String(u.text ?? '').trim()));
+  const hasHang = live.some((u) => u.level === 'hang');
+  return live.map((u) => (u.level === 'jo' ? (hasHang ? `① ${u.text}` : u.text) : `${leadOf(u.loc, u.level)} ${u.text}`)).join('\n');
+}
+
+/**
  * 이어서 고치기에서 같은 조를 앞선 지시와 이번 지시가 함께 고칠 때 — 차례로 얹어 조 전체 고쳐 쓰기 하나로 (2026. 12. 15. 전반검토3)
  *   전에는 한쪽이 통째로 버려졌다: 제목만 다시 고치면 앞서 넣은 제2항이 사라지고(Codex 1),
  *   조 전체 고쳐 쓰기가 같은 조의 다른 지시를 말없이 삼켰다(페이블 1).
@@ -538,8 +555,7 @@ export function composeArticleEdits(st, base, fresh) {
     if (v2.errors.length) continue; // 이번 지시가 지금 조문에 맞지 않으면 원래대로(거부 사유가 그대로 드러난다)
     const a2 = applyEdits(st1, v2.ok).find((x) => x.key === k);
     if (!a2 || a2.deleted) continue;
-    const textOf = (units) => units.filter((u) => u.status !== 'deleted' && !(u.level === 'jo' && !String(u.text ?? '').trim()))
-      .map((u) => (u.level === 'jo' ? u.text : `${leadOf(u.loc, u.level)} ${u.text}`)).join('\n');
+    const textOf = articleText;
     const orig = st.articles.find((a) => joKey({ jo: a.jo, joSub: a.joSub }) === k);
     const whys = [...new Set([...b, ...f].map((e) => e.why).filter(Boolean))];
     // 처음 현행에 있던 조는 조 전체 고쳐 쓰기, 앞서 새로 둔 조는 다시 신설 지시로
@@ -566,8 +582,7 @@ export function structureWith(st, edits) {
   const v = validateEdits(st, edits);
   if (!v.ok.length) return st;
   const changed = new Map(applyEdits(st, v.ok).map((a) => [a.key, a]));
-  const textOf = (units) => units.filter((u) => u.status !== 'deleted' && !(u.level === 'jo' && !String(u.text ?? '').trim()))
-    .map((u) => (u.level === 'jo' ? u.text : `${leadOf(u.loc, u.level)} ${u.text}`)).join('\n');
+  const textOf = articleText;
   const articles = [];
   const seen = new Set();
   for (const a of st.articles) {

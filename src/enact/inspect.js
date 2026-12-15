@@ -52,7 +52,7 @@ export function draftFromBlocks(blocks) {
   for (const l of lines.slice(first)) {
     const ad = l.match(ADDENDA);
     if (ad && !(ad[1] && ADDENDA_REF.test(ad[1]))) { inAddenda = true; if (ad[1]) addenda.push(ad[1].trim()); continue; }
-    if (inAddenda) { if (/^(?:신ㆍ구조문|신·구조문|제정이유|주요내용|참고사항)/.test(l)) break; addenda.push(l); continue; }
+    if (inAddenda) { if (/^(?:신ㆍ구조문|신·구조문|제정이유|주요내용|참고사항)/.test(l) || /^\[\s*(?:별표|별지)[^\]]*\]/.test(l)) break; /* 별표·별지 쪽 머리(“[별표 1]”)에서 부칙을 끝냄(전반검토3 Codex 14) */ addenda.push(l); continue; }
     if (/^제\d+(?:장|절)\s/.test(l)) continue; // 장·절 제목
     const del = l.match(JO_DELETED);
     if (del) { articles.push({ jo: +del[1], joSub: del[2] ? +del[2] : 0, title: '삭제', text: '', deleted: true }); continue; }

@@ -89,7 +89,11 @@ export function deadlineIn(text, noticedAt = '') {
     if (!realDate(y, m, d)) return;
     const s = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     if (noticedAt && (s < noticedAt || s > addDays(noticedAt, 100))) return;
-    found.push({ at, s, near: OPINION.test(t.slice(Math.max(0, at - 60), at)) });
+    // 날짜 바로 앞 마디(앞 쉼표·마침표 뒤)에 ‘의견’이 있으면 가장 먼저, ‘제출·예고기간’이면 다음 — 같은 글의 설명회 신청일 같은 다른 기한을 고르지 않게(전반검토3 Codex 12)
+    const before = t.slice(Math.max(0, at - 60), at);
+    const clause = before.split(/[.,，、;]/).pop();
+    const rank = /의견/.test(clause) ? 3 : OPINION.test(clause) ? 2 : OPINION.test(before) ? 1 : 0;
+    found.push({ at, s, rank });
   };
   // ① “…까지”
   for (const m of t.matchAll(new RegExp(DATE + '까지', 'g'))) add(m.index, m[1], m[2], m[3]);
@@ -98,8 +102,8 @@ export function deadlineIn(text, noticedAt = '') {
     const y = m[4] ? +m[4] : +m[5] < +m[2] ? +m[1] + 1 : +m[1];
     add(m.index, y, m[5], m[6]);
   }
-  found.sort((a, b) => a.at - b.at);
-  return (found.find((x) => x.near) ?? found[0])?.s ?? null;
+  found.sort((a, b) => b.rank - a.rank || a.at - b.at);
+  return found[0]?.s ?? null;
 }
 
 /** 상세 화면의 붙임 [{ name, real }] — fnFileDown('보이는 이름','저장 이름') */

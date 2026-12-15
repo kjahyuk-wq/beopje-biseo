@@ -160,7 +160,12 @@ export async function checkCitations(articles, { home = null, known = [], truste
     if (!c.locs?.length || isLocal(shown) || missing.has(shown) || !LEGAL_NAME.test(shown) || trustedSet.has(compact(shown))) continue;
     const law = await lawOf(shown);
     if (law === undefined) {
-      if (!out.some((x) => x.kind === 'unverified' && compact(x.name) === compact(shown))) out.push(unverified(shown, c.article?.label ?? null));
+      // 조회하지 못한 법령의 조·항·호 인용은 그 조마다 '확인할 것'으로 — 참고로 한 번만 남기면 다른 조의 인용을 놓친다(전반검토3 Codex 15)
+      const label = c.article?.label ?? null;
+      const locs = c.locs.filter((l) => !l.annex && l.jo).map(locText).join(', ');
+      if (locs && !out.some((x) => x.kind === 'unverifiedLoc' && compact(x.name) === compact(shown) && x.article === label)) {
+        out.push({ level: 'warn', kind: 'unverifiedLoc', name: shown, article: label, title: `「${shown}」 ${locs}${eulReulOr(locs)} 확인하지 못했습니다 — 법령을 조회하지 못했으니 조 번호를 직접 확인하세요`, detail: null });
+      } else if (!out.some((x) => x.kind === 'unverified' && compact(x.name) === compact(shown))) out.push(unverified(shown, label));
       continue;
     }
     if (!law?.structure) continue;

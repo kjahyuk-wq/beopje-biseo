@@ -112,3 +112,161 @@ test('제정안이 인용한 별표가 비면 파일 이름에 _검토필요(Cod
   assert.equal(pkg.review, '_검토필요');
   assert.deepEqual(pkg.annexEmpty, ['별표']);
 });
+
+// ---- 전반검토3 페이블 6번: 별표를 통째로 바꾸면서 행 수가 달라져도 합친 칸과 대각선을 둔다
+const acell = (lines, cs = 1, rs = 1, diag = null) => Object.defineProperty([...lines], 'span', { value: { cs, rs, w: 1000, ...(diag ? { diag } : {}) } });
+async function annexSample() {
+  const { tableLayout } = await import('../src/ordinance/annex.js');
+  // 머리 2행(대각선 칸은 가로 2·세로 2, 단위는 세로 2, 기준표는 가로 2) + 가로로 합친 이름 칸 + 세로로 합친 묶음(허가없음)
+  const d = acell(['감점구분', '감점사유'], 2, 2, 'back'), u = acell(['단위'], 1, 2), k = acell(['기준표'], 2, 1);
+  const late = acell(['등록지연'], 2, 1), g = acell(['허가없음'], 1, 2), bad = acell(['태도불량'], 2, 1);
+  const raw = [
+    [d, d, u, k, k],
+    [[], [], [], acell(['2주 이하']), acell(['2주 초과'])],
+    [late, late, acell(['시간']), acell(['1점']), acell(['0.5점'])],
+    [g, acell(['결석']), acell(['일']), acell(['3점']), acell(['1.5점'])],
+    [[], acell(['지각']), acell(['시간']), acell(['0.4점']), acell(['0.2점'])],
+    [bad, bad, acell(['회']), acell(['1점']), acell(['1점'])],
+  ];
+  const t = raw.map((r) => r.map((c) => c.join(' ')));
+  Object.defineProperty(t, 'cont', { value: raw.map((r) => r.map((c, j) => j > 0 && c === r[j - 1])) });
+  Object.defineProperty(t, 'layout', { value: tableLayout(raw) });
+  Object.defineProperty(t, 'lines', { value: raw.map((r) => r.map((c) => (c.length > 1 ? c.join('\n') : null))) });
+  return { label: '별표 1', title: '감점 기준표', header: '[별표 1]', tables: [t], paras: ['비고'] };
+}
+// 짜임의 칸이 표를 빈틈없이, 겹치지 않게 덮는지
+function covers(layout, nRows) {
+  const seen = new Set();
+  layout.cells.forEach((line, i) => line.forEach((x) => { for (let y = 0; y < x.rs; y++) for (let z = 0; z < x.cs; z++) { const k = `${i + y}:${x.c + z}`; assert.ok(!seen.has(k), `겹친 칸 ${k}`); seen.add(k); } }));
+  assert.equal(layout.cells.length, nRows);
+  assert.equal(seen.size, nRows * layout.cols);
+}
+const HEAD = [['감점구분', '감점사유', '단위', '기준표', '기준표'], ['', '', '', '2주 이하', '2주 초과']];
+
+test('별표 통째로 바꾸기: 행을 더해도 머리 행의 합친 칸과 대각선, 몸통의 합친 칸이 남는다(페이블 6)', async () => {
+  const { applyAnnexEdits } = await import('../src/ordinance/annex.js');
+  const annex = await annexSample();
+  const rows = [...HEAD,
+    ['등록지연', '등록지연', '시간', '1점', '0.5점'],
+    ['허가없음', '결석', '일', '3점', '2점'], ['', '지각', '시간', '0.4점', '0.2점'],
+    ['휴대전화 사용', '휴대전화 사용', '회', '0.2점', '0.1점'],
+    ['태도불량', '태도불량', '회', '1점', '1점']];
+  const [x] = applyAnnexEdits([annex], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows }]);
+  const L = x.rewrite.layout;
+  assert.ok(L, '원래 짜임을 쓴다');
+  covers(L, 7);
+  assert.deepEqual(L.cells[0], [{ c: 0, cs: 2, rs: 2, diag: 'back' }, { c: 2, cs: 1, rs: 2 }, { c: 3, cs: 2, rs: 1 }]);
+  assert.equal(x.rewrite.rows[0][0], '감점구분\n감점사유'); // 대각선 칸의 두 줄
+  assert.deepEqual(L.cells[3][0], { c: 0, cs: 1, rs: 2 }); // 허가없음 묶음
+  assert.deepEqual(L.cells[5][0], { c: 0, cs: 2, rs: 1 }); // 새 행도 이름 칸을 가로로 합침
+  assert.deepEqual(L.cells[6][0], { c: 0, cs: 2, rs: 1 });
+  assert.equal(x.rewrite.layoutWarn, undefined);
+  assert.deepEqual(x.rewrite.notes, ['비고']);
+});
+
+test('별표 통째로 바꾸기: 세로 묶음 안에 행을 더하면 묶음이 늘고, 행을 빼면 줄어든다(페이블 6)', async () => {
+  const { applyAnnexEdits } = await import('../src/ordinance/annex.js');
+  const more = [...HEAD, ['등록지연', '등록지연', '시간', '1점', '0.5점'],
+    ['허가없음', '결석', '일', '3점', '1.5점'], ['', '지각', '시간', '0.4점', '0.2점'], ['', '조퇴', '시간', '0.3점', '0.1점'],
+    ['태도불량', '태도불량', '회', '1점', '1점']];
+  const [a] = applyAnnexEdits([await annexSample()], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows: more }]);
+  covers(a.rewrite.layout, 7);
+  assert.deepEqual(a.rewrite.layout.cells[3][0], { c: 0, cs: 1, rs: 3 });
+  assert.equal(a.rewrite.layoutWarn, undefined);
+  const less = [...HEAD, ['등록지연', '등록지연', '시간', '1점', '0.5점'], ['허가없음', '결석', '일', '3점', '1.5점'], ['태도불량', '태도불량', '회', '1점', '1점']];
+  const [b] = applyAnnexEdits([await annexSample()], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows: less }]);
+  covers(b.rewrite.layout, 5);
+  assert.deepEqual(b.rewrite.layout.cells[3][0], { c: 0, cs: 1, rs: 1 });
+  assert.equal(b.rewrite.layout.cells[0][0].diag, 'back');
+  assert.equal(b.rewrite.layoutWarn, undefined);
+});
+
+test('별표 통째로 바꾸기: 짜임을 못 맞추면 경고와 _검토필요(페이블 6)', async () => {
+  process.env.LAW_OFFLINE = '1';
+  const { applyAnnexEdits } = await import('../src/ordinance/annex.js');
+  const { validateAll } = await import('../src/ordinance/draft.js');
+  const { composeAmendPackage } = await import('../src/amend-cli.js');
+  // 열을 하나 더함 — 원래 짜임에 맞출 수 없다
+  const wide = [['감점구분', '감점사유', '단위', '기준표', '기준표', '비고'], ['', '', '', '2주 이하', '2주 초과', ''],
+    ['등록지연', '등록지연', '시간', '1점', '0.5점', ''], ['허가없음', '결석', '일', '3점', '1.5점', ''], ['', '지각', '시간', '0.4점', '0.2점', ''],
+    ['휴대전화 사용', '휴대전화 사용', '회', '0.2점', '0.1점', ''], ['태도불량', '태도불량', '회', '1점', '1점', '']];
+  const [x] = applyAnnexEdits([await annexSample()], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows: wide }]);
+  assert.equal(x.rewrite.layout, undefined);
+  assert.match(x.rewrite.layoutWarn, /열 수가 원래 표와 달라/);
+  // 합친 자리에 서로 다른 글 — 그 칸만 풀고 알린다
+  const split = [...HEAD, ['등록지연', '등록 늦음', '시간', '1점', '0.5점'], ['허가없음', '결석', '일', '3점', '1.5점'], ['', '지각', '시간', '0.4점', '0.2점'],
+    ['휴대전화 사용', '휴대전화 사용', '회', '0.2점', '0.1점'], ['태도불량', '태도불량', '회', '1점', '1점']];
+  const [y] = applyAnnexEdits([await annexSample()], [{ type: 'annex_rewrite', label: '별표 1', title: '감점 기준표', rows: split }]);
+  covers(y.rewrite.layout, 7);
+  assert.match(y.rewrite.layoutWarn, /낱칸으로 풀었습니다/);
+  assert.equal(y.rewrite.layout.cells[0][0].diag, 'back'); // 머리 행은 그대로
+  // 개정 묶음: 결재 전 경고에 올라 파일 이름에 _검토필요가 붙는다(경고가 있으면 붙음)
+  const annexes = [await annexSample()];
+  const v = validateAll(st, annexes, [{ type: 'annex_rewrite', target: '별표 1', title: '감점 기준표', text: wide.map((r) => r.join(' | ')).join('\n') }]);
+  assert.deepEqual(v.errors.map((e) => e.message), []);
+  const pkg = await composeAmendPackage(st, { summary: '시험', reason: '', mainPoints: [], addenda: ['이 규정은 발령한 날부터 시행한다.'], edits: v.ok, rejected: [] }, { xref: false, annexes });
+  assert.ok(pkg.warnings.some((w) => /별표 1: 별표 표의 짜임을 확인하세요/.test(w)), pkg.warnings.join(' / '));
+  // 맞춘 표는 경고 없이 짜임과 함께 별지로
+  const ok = [...HEAD, ['등록지연', '등록지연', '시간', '1점', '0.5점'], ['허가없음', '결석', '일', '3점', '1.5점'], ['', '지각', '시간', '0.4점', '0.2점'],
+    ['휴대전화 사용', '휴대전화 사용', '회', '0.2점', '0.1점'], ['태도불량', '태도불량', '회', '1점', '1점']];
+  const annexes2 = [await annexSample()];
+  const v2 = validateAll(st, annexes2, [{ type: 'annex_rewrite', target: '별표 1', title: '감점 기준표', text: ok.map((r) => r.join(' | ')).join('\n') }]);
+  const pkg2 = await composeAmendPackage(st, { summary: '시험', reason: '', mainPoints: [], addenda: ['이 규정은 발령한 날부터 시행한다.'], edits: v2.ok, rejected: [] }, { xref: false, annexes: annexes2 });
+  assert.doesNotMatch(pkg2.warnings.join(' / '), /짜임/);
+  assert.equal(pkg2.annexPages[0].table.layout.cells.length, 7);
+});
+
+// ---- 전반검토3 페이블 7번: 자리를 옮겨 달라고 하면 앞선 신설은 뺀다(글을 조금 바꿔 적어도)
+test('“5조의2 말고 제5조 밑에 항으로” — 글을 조금 줄여 제5조제2항으로 신설하면 앞선 제5조의2는 빠진다(페이블 7)', async () => {
+  const { mergeBase } = await import('../src/amend-cli.js');
+  const { validateAll, toEdit } = await import('../src/ordinance/draft.js');
+  const { placeDeviations, withoutPins, foldPinned, movedAwayPlaces, alikeText } = await import('../src/ordinance/place-check.js');
+  const first = [{ type: 'insert', target: '제5조의2', title: '강사 평가', text: '원장은 강의 만족도 조사 결과를 다음 연도 강사 선정에 반영할 수 있다.' }];
+  const base = { edits: validateAll(st, [], first).ok.map(toEdit), reason: '', summary: '', addenda: [] };
+  const second = [{ type: 'insert', target: '제5조제2항', text: '원장은 강의 만족도 조사 결과를 강사 선정에 반영할 수 있다.' }];
+  const round2 = (intent) => {
+    const v = validateAll(structureWith(st, base.edits), [], second);
+    assert.deepEqual(v.errors.map((e) => e.message), []);
+    return mergeBase(st, [], base, { edits: v.ok, rejected: [], summary: '', reason: '' }, { intent });
+  };
+  const intent = '5조의2 말고 제5조 밑에 항으로 넣어줘';
+  assert.deepEqual(movedAwayPlaces(intent), ['제5조의2']);
+  assert.deepEqual(movedAwayPlaces('제4조제3항이 아니라 제5조에 넣어 줘'), ['제4조제3항']);
+  assert.ok(alikeText(first[0].text, second[0].text));
+  assert.ok(!alikeText(first[0].text, '수당은 예산의 범위에서 지급하며 그 기준은 원장이 따로 정한다.'));
+  const d = round2(intent);
+  assert.deepEqual(d.edits.map((e) => `${e.type} ${String(e.target).replace(/\s+/g, '')}`), ['insert 제5조제2항']);
+  assert.deepEqual(d.rejected, []);
+  assert.ok(d.warnings.some((w) => /요청한 자리로 옮김 — 앞선 제5조의2 신설은 뺐습니다\(같은 내용이 제5조제2항에/.test(w)));
+  // 뒤이은 되돌리기·안내가 실제 결과와 맞는다: 옮길 것도, 요청과 다르게 잡은 곳도 없다
+  const fold = foldPinned(st, d.edits.map(toEdit), intent);
+  assert.deepEqual(fold.moved, []);
+  assert.deepEqual(placeDeviations(withoutPins(intent), d.edits), []);
+  // 개정 뒤 조문: 제5조 ②만 있고 제5조의2는 없다
+  const arts = applyEdits(st, validateEdits(st, d.edits.map(toEdit)).ok);
+  assert.ok(!arts.some((a) => a.jo === 5 && a.joSub === 2));
+  assert.ok(arts.find((a) => a.jo === 5 && !a.joSub).new.some((u) => u.loc.hang === 2));
+  // 놓침 금지: 옮겨 달라는 말이 없으면 글이 비슷해도 앞선 신설을 빼지 않는다
+  const keep = round2('제5조에 강사 평가 항도 넣어줘');
+  assert.equal(keep.edits.length, 2);
+  // 지금 조문: 항이 없던 조에 제2항을 넣으면 본문은 제1항으로 읽힌다(틀린 “그 자리가 없습니다” 경고가 났다)
+  assert.ok(structureWith(st, d.edits.map(toEdit)).byKey.has('제5조제2항'));
+  assert.ok(structureWith(st, d.edits.map(toEdit)).byKey.has('제5조제1항'));
+});
+
+test('되돌리기: 이미 요청한 조에 든 비슷한 글은 다시 옮기지 않고, 다른 글은 새 항 지시 뒤에 넣어 검증을 통과한다(페이블 7)', async () => {
+  const { validateAll } = await import('../src/ordinance/draft.js');
+  const { foldPinned, revertRequest } = await import('../src/ordinance/place-check.js');
+  const intent = '제5조의2를 새로 두지 말고, 요청한 대로 제5조에 넣는다.';
+  const branch = { type: 'insert', target: '제5조의2', title: '강사 평가', text: '원장은 강의 만족도 조사 결과를 다음 연도 강사 선정에 반영할 수 있다.' };
+  // 비슷한 글이 이미 제5조제2항에 — 제5조의2는 빼고 ③으로 또 넣지 않는다
+  const a = foldPinned(st, [branch, { type: 'insert', target: '제5조제2항', text: '원장은 강의 만족도 조사 결과를 강사 선정에 반영할 수 있다.' }], intent);
+  assert.deepEqual(a.edits.map((e) => e.target), ['제5조제2항']);
+  assert.equal(a.moved[0].dropped, true);
+  // 다른 글이면 제3항으로 옮기되 제2항 지시 뒤에 — 번호 차례대로라 거부되지 않는다(전에는 “제5조제3항 앞에 번호가 비어 있습니다”)
+  const b = foldPinned(st, [branch, { type: 'insert', target: '제5조제2항', text: '수당의 지급 시기는 원장이 따로 정할 수 있다.' }], intent);
+  assert.deepEqual(b.edits.map((e) => e.target), ['제5조제2항', '제5조제3항']);
+  assert.deepEqual(validateAll(st, [], b.edits).errors.map((e) => e.message), []);
+  // 되돌리기 글에는 가지번호로 둔 자리만 — 요청한 조 안에 든 제5조제2항은 적지 않는다
+  assert.equal(revertRequest({ kind: 'branch', asked: '제5조', made: ['제5조제2항', '제5조의2'] }), '제5조의2를 새로 두지 말고, 요청한 대로 제5조에 넣는다.');
+});

@@ -27,6 +27,7 @@
  * 서버의 API 키는 서버(.env)에만 있고 브라우저로 보내지 않는다. 서버 AI를 끈 서버(AI_MODE=off)에서는 쓰는 사람이 자기 키를
  * 작업을 시작할 때 요청 머리로 보낸다 — 그 작업이 도는 동안 메모리에만 두고 파일·기록·응답에 적지 않는다 (src/llm/personal.js). 기본은 이 PC에서만 접속(127.0.0.1) — HOST=0.0.0.0이면 내부망 공유.
  */
+import { verdict } from './report/html.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -87,7 +88,8 @@ const PUBLIC = path.join(ROOT, 'public');
 const DRAFTING_BASIS = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'drafting-basis.json'), 'utf8')); } catch { return {}; } })();
 // 수정 지시 한 줄 이름 — 화면의 ‘뺄 지시’ 목록과 요청 기록에
 const EDIT_KIND = { replace: '문구 수정', rewrite: '전부 고쳐 씀', insert: '신설', delete: '삭제', title: '제목 수정', name: '제명 수정', form_replace: '문구 수정', form_insert: '신설' };
-const editLabel = (e) => `${e.target ?? ''} ${EDIT_KIND[e.type] ?? (String(e.type).startsWith('annex') ? '별표 수정' : e.type)}${e.find ? ` “${clipText(e.find)}”${e.replace != null ? ` → “${clipText(e.replace)}”` : ''}` : ''}`.trim();
+// 별표 행·열, 서식 고칠 곳도 — 같은 글자 바꾸기가 두 행에 있으면 둘이 똑같이 보였다(전반검토3 Codex 6)
+const editLabel = (e) => `${e.target ?? ''}${[e.row && `${e.row}란`, e.col && `${e.col}열`, e.where].filter(Boolean).map((x) => ` ${clipText(x, 20)}`).join('')} ${EDIT_KIND[e.type] ?? (String(e.type).startsWith('annex') ? '별표 수정' : e.type)}${e.find ? ` “${clipText(e.find)}”${e.replace != null ? ` → “${clipText(e.replace)}”` : ''}` : ''}`.trim();
 const clipText = (s, n = 24) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n)}…` : t; };
 // 작업 폴더 — 자동 시험은 JOBS_DIR로 임시 폴더를 준다(저장소 out/jobs에 시험 작업을 남기지 않게)
 const JOBS = process.env.JOBS_DIR ? path.resolve(process.env.JOBS_DIR) : path.join(ROOT, 'out', 'jobs');
@@ -217,7 +219,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     job.result = {
       report: `/jobs/${job.id}/report.html`,
       files: listOutputs(outDir, job.id).filter((f) => f.kind === 'hwpx' || (f.group === 'amend' && f.kind === 'html')),
-      bills: results.map((r) => ({ title: r.bill.title ?? r.file, verdict: r.opinion?.rows?.length ? `회신 필요 ${r.opinion.rows.length}건` : r.bill.meta?.promulgated ? '공포됨' : fails(r).length ? '확인 필요 — 일부 단계 실패' : r.check.summary.mode === 'guideline' ? '대조 안 함 (개정문 없는 지침·행정규칙형)' : '의견 없음', ordinances: r.impact?.ordinances?.length ?? 0, fail: fails(r) })),
+      bills: results.map((r) => ({ title: r.bill.title ?? r.file, verdict: r.opinion?.rows?.length ? `회신 필요 ${r.opinion.rows.length}건` : r.bill.meta?.promulgated ? '공포됨' : fails(r).length ? '확인 필요 — 일부 단계 실패' : r.check.summary.mode === 'guideline' ? '대조 안 함 (개정문 없는 지침·행정규칙형)' : verdict(r).key === 'check' ? '회신 여부 확인' : '의견 없음', ordinances: r.impact?.ordinances?.length ?? 0, fail: fails(r) })),
     };
     if (results.length) job.title = `의견조회 ${results[0].bill.title ?? results[0].bill.lawName ?? results[0].file}${results.length > 1 ? ` 외 ${results.length - 1}건` : ''}`;
   } else if (job.type === 'amend') {

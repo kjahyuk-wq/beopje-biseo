@@ -592,6 +592,69 @@ function fitLayout(t, rows0) {
   cells.forEach((l) => l.sort((p, q) => p.c - q.c));
   return { rows, layout: { ...t.layout, cells } };
 }
+/**
+ * 행 수가 달라진 새 표(행을 더하거나 뺌)에도 원래 짜임을 맞춘다 (전반검토3 6번, 2026. 12. 15.)
+ *   머리 행(첫 행의 가장 긴 세로 폭까지)은 원래 칸 그대로 — 합친 칸과 대각선을 둔다
+ *   몸통은 현행 행과 새 행을 차례대로 짝지어(칸 글이 절반 이상 같은 행), 짝이 있는 행은 원래 칸을, 새로 든 행은
+ *     세로로 합친 묶음 사이에 끼었거나 묶음 바로 아래에서 그 칸을 비웠으면 묶음에 넣고,
+ *     같은 글을 나란히 적은 칸은 현행에 같은 자리의 가로로 합친 칸이 있을 때만 합친다
+ *   합친 자리에 서로 다른 글이 들어 풀 수밖에 없으면 loose에 적는다 — 호출한 쪽이 “짜임을 확인하세요” 경고를 띄운다
+ * @returns {{ rows, layout, loose: string[] }} | null (열 수가 늘었거나 머리 행뿐이라 맞출 수 없음)
+ */
+function fitLayoutRows(t, rows0) {
+  const L = t.layout, cols = L.cols;
+  const heads = Math.max(1, ...L.cells[0].map((x) => x.rs));
+  if (rows0.length <= heads || t.length <= heads || rows0.some((r) => r.length > cols)) return null;
+  const rows = rows0.map((r) => [...r]);
+  const txt = (i, j) => String(rows[i]?.[j] ?? '').trim();
+  // 현행 행 ↔ 새 행 짝짓기: 같은 칸 수가 가장 많게, 차례는 지키면서
+  const sim = (o, n) => { let same = 0; for (let j = 0; j < cols; j++) if (norm(t[o]?.[j] ?? '') === norm(rows[n]?.[j] ?? '')) same++; return same / cols; };
+  const O = t.length - heads, N = rows.length - heads;
+  const dp = Array.from({ length: O + 1 }, () => new Float64Array(N + 1));
+  for (let i = O - 1; i >= 0; i--) for (let j = N - 1; j >= 0; j--) { const v = sim(heads + i, heads + j); dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1], v >= 0.5 ? dp[i + 1][j + 1] + v : 0); }
+  const toNew = new Map(), fresh = new Set(); // 현행 행 → 새 행, 새로 든 행
+  for (let i = 0; i < heads; i++) toNew.set(i, i);
+  for (let i = 0, j = 0; i < O || j < N;) {
+    const v = i < O && j < N ? sim(heads + i, heads + j) : 0;
+    if (i < O && j < N && v >= 0.5 && dp[i][j] === dp[i + 1][j + 1] + v) { toNew.set(heads + i, heads + j); i++; j++; }
+    else if (j < N && (i >= O || dp[i][j] === dp[i][j + 1])) { fresh.add(heads + j); j++; }
+    else i++;
+  }
+  const cells = rows.map(() => []), taken = new Set(), loose = [];
+  const put = (i, x) => { cells[i].push(x); for (let y = 0; y < x.rs; y++) for (let z = 0; z < x.cs; z++) taken.add(`${i + y}:${x.c + z}`); };
+  const blank = (i, x) => { for (let z = 0; z < x.cs; z++) if (txt(i, x.c + z)) return false; return true; };
+  L.cells.forEach((line, o) => line.forEach((x) => {
+    const hit = []; for (let y = 0; y < x.rs; y++) if (toNew.has(o + y)) hit.push(toNew.get(o + y));
+    if (!hit.length) return; // 그 행이 모두 빠짐
+    let from = hit[0], to = hit.at(-1);
+    if (x.rs > 1 && o >= heads) {
+      // 묶음 바로 아래에 새로 든 행이 그 칸을 비웠으면 묶음에 넣는다. 묶음 이름을 새로 든 윗행에 적고 원래 첫 행을 비웠을 때도 같다
+      while (fresh.has(to + 1) && blank(to + 1, x) && !taken.has(`${to + 1}:${x.c}`)) to++;
+      while (blank(from, x) && fresh.has(from - 1) && !blank(from - 1, x) && !taken.has(`${from - 1}:${x.c}`)) from--;
+    }
+    const rs = to - from + 1;
+    if (x.cs === 1 && rs === 1) { put(from, { ...x, rs }); return; }
+    const parts = [];
+    for (let y = 0; y < rs; y++) for (let z = 0; z < x.cs; z++) { const v = txt(from + y, x.c + z); if (v && !parts.some((p) => norm(p) === norm(v))) parts.push(v); }
+    if (parts.length <= 1 || norm(parts.join('')) === norm(t[o][x.c] ?? '')) { rows[from][x.c] = parts.length <= 1 ? parts[0] ?? '' : t[o][x.c]; put(from, { ...x, rs }); return; }
+    loose.push(parts.slice(0, 3).join(', '));
+    for (let y = 0; y < rs; y++) for (let z = 0; z < x.cs; z++) put(from + y, { c: x.c + z, cs: 1, rs: 1 });
+  }));
+  // 새로 든 행의 남은 칸 — 현행 몸통에 같은 자리의 가로로 합친 칸이 있고 같은 글을 나란히 적었으면 합친다
+  const wide = new Set(L.cells.slice(heads).flatMap((line) => line.filter((x) => x.cs > 1).map((x) => `${x.c}:${x.cs}`)));
+  for (let i = heads; i < rows.length; i++) for (let j = 0; j < cols; j++) {
+    if (taken.has(`${i}:${j}`)) continue;
+    let cs = 1;
+    for (const key of wide) { const [c, w] = key.split(':').map(Number); if (c === j && w > cs && txt(i, j) && Array.from({ length: w }, (_, z) => !taken.has(`${i}:${j + z}`) && norm(txt(i, j + z)) === norm(txt(i, j))).every(Boolean)) cs = w; }
+    put(i, { c: j, cs, rs: 1 });
+  }
+  cells.forEach((l) => l.sort((p, q) => p.c - q.c));
+  // 칸이 표를 빈틈없이, 겹치지 않게 덮을 때만 쓴다 — 어긋난 짜임으로 한글 표를 그리지 않게(못 맞춘 것으로 보고 경고)
+  if (cells.reduce((n, l) => n + l.reduce((m, x) => m + x.cs * x.rs, 0), 0) !== rows.length * cols || taken.size !== rows.length * cols) return null;
+  return { rows, layout: { ...L, cells }, loose };
+}
+/** 원래 표에 합친 칸이나 대각선이 있는지 — 짜임을 잃으면 알릴 표 */
+const hasMerged = (t) => !!t?.layout?.cells.some((line) => line.some((x) => x.cs > 1 || x.rs > 1 || x.diag));
 function rewriteLike(a, rw) {
   let rows = rw.rows ?? [];
   const cols = Math.max(0, ...rows.map((r) => r.length));
@@ -602,8 +665,14 @@ function rewriteLike(a, rw) {
   rows = rows.slice(0, k);
   const t = a.tables.length === 1 ? a.tables[0] : null;
   let layout = null;
+  let layoutWarn = null; // 합친 칸·대각선을 원래대로 두지 못함 — 결재 전 경고로(놓침 금지)
   if (t?.layout && rows.length === t.length && rows.every((r) => r.length <= t.layout.cols)) ({ rows, layout } = fitLayout(t, rows));
-  return { title: rw.title || a.title, rows: keepLines(rows, t), notes: notes.length ? notes : a.paras ?? [], ...(layout ? { layout } : {}) };
+  else if (t?.layout && rows.length) {
+    const fit = fitLayoutRows(t, rows);
+    if (fit) { ({ rows, layout } = fit); if (fit.loose.length) layoutWarn = `합친 칸 ${fit.loose.length}곳에 서로 다른 글이 들어 낱칸으로 풀었습니다(${fit.loose[0]})`; }
+    else if (hasMerged(t)) layoutWarn = rows.some((r) => r.length > t.layout.cols) ? '열 수가 원래 표와 달라 합친 칸과 대각선을 원래대로 두지 못했습니다' : '원래 표와 행을 맞추지 못해 합친 칸과 대각선을 원래대로 두지 못했습니다';
+  }
+  return { title: rw.title || a.title, rows: keepLines(rows, t), notes: notes.length ? notes : a.paras ?? [], ...(layout ? { layout } : {}), ...(layoutWarn ? { layoutWarn } : {}) };
 }
 
 /**

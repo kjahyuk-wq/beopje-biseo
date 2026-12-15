@@ -48,11 +48,14 @@ const STATUS = { ok: ['일치', 'ok'], error: ['불일치', 'high'], warn: ['확
 
 /* ── 판정 ─────────────────────────────────────────── */
 
-function verdict(r) {
+export function verdict(r) {
   const op = r.opinion;
   if (r.check.summary.mode === 'guideline') return { key: 'guide', label: '지침형', note: '개정문 없이 대비표만 있는 행정규칙 개정안' };
   if (r.bill.meta?.promulgated) return { key: 'done', label: '공포됨', note: `${r.bill.meta.promulgated} — 영향 조례 확인용` };
   if (op?.rows?.length) return { key: 'reply', label: `회신 필요 ${op.rows.length}건`, note: op.file ? '검토의견서 작성됨' : '서식 없음' };
+  // 의견 행은 없어도 영향이 큰 자치법규나 업무·재정 판단이 남으면 '의견 없음'으로 끝내지 않는다(전반검토3 Codex 13) — 소관 부서 확인
+  const heavy = attention(r.impact);
+  if (op && heavy) return { key: 'check', label: '회신 여부 확인', note: `의견 초안은 없지만 영향 높음·중간 자치법규 ${heavy}건 — 업무·재정 영향을 소관 부서가 판단한 뒤 회신 여부를 정하세요` };
   if (op) return { key: 'none', label: '의견 없음', note: r.impact?.errors?.length ? '회신 불필요 — 단, 영향 조회 일부 실패(확인 필요)' : '회신 불필요' };
   return { key: 'todo', label: '검토 전', note: '' };
 }
@@ -303,7 +306,7 @@ let fileUrl = localFileUrl;
 export function renderReport(results, { fileUrl: link, home } = {}) {
   HOME = home ?? getHome();
   fileUrl = link ?? localFileUrl;
-  const order = { reply: 0, none: 1, done: 2, guide: 3, todo: 4 };
+  const order = { reply: 0, check: 0.5, none: 1, done: 2, guide: 3, todo: 4 };
   const items = results.map((r, idx) => ({ r, idx, v: verdict(r) })).sort((a, b) => order[a.v.key] - order[b.v.key]);
   const count = (k) => items.filter((x) => x.v.key === k).length;
   const totalAttn = results.reduce((n, r) => n + attention(r.impact), 0);
@@ -343,7 +346,7 @@ main{max-width:none;margin:0;padding:12px 18px 64px;min-width:0}
 .tab:focus-visible{outline-offset:-2px}
 .panel{max-width:1040px}
 .verdict{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;margin:0 0 8px;padding:7px 10px;border:1px solid var(--line);border-left:3px solid var(--sub);background:var(--stripe);font-size:13px}
-.verdict b{font-size:14px}.verdict.reply{border-color:var(--orange-line);border-left-color:var(--medium);background:var(--medium-bg)}.verdict.reply b{color:var(--medium)}.verdict.none{border-color:#c4e0cf;border-left-color:var(--ok);background:var(--ok-bg)}.verdict.none b{color:var(--ok)}
+.verdict b{font-size:14px}.verdict.reply{border-color:var(--orange-line);border-left-color:var(--medium);background:var(--medium-bg)}.verdict.reply b{color:var(--medium)}.verdict.none{border-color:#c4e0cf;border-left-color:var(--ok);background:var(--ok-bg)}.verdict.none b{color:var(--ok)}.verdict.check{border-color:var(--orange-line);border-left-color:var(--medium);background:var(--medium-bg)}.verdict.check b{color:var(--medium)}
 .callout{margin:0 0 8px;padding:8px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);background:#fff;font-size:13.5px}
 .callout.soft{border-left-color:#a9bbdb}.callout p{margin:4px 0}.callout-title{font-size:13px;font-weight:700;color:var(--navy)}
 /* 의견 한 건 — 번호 줄 + 개정안·수정안·사유 표 */
@@ -398,7 +401,7 @@ main{padding:10px 10px 56px}.op-card dl{grid-template-columns:56px 1fr}.org-sum{
 </style></head><body>
 <header class="top${items.length === 1 ? ' single' : ''}">
   <h1>법령 제·개정안 검토 보고서</h1>
-  <div class="stats"><span><b>${results.length}</b>건 검토</span><span><b style="color:var(--medium)">${count('reply')}</b>회신 필요</span><span><b style="color:var(--ok)">${count('none')}</b>의견 없음</span>${count('done') ? `<span><b>${count('done')}</b>이미 공포</span>` : ''}${totalAttn ? `<span><b style="color:var(--low)">${totalAttn}</b>확인할 ${h(HOME.short)} 조례·규칙</span>` : ''}<span>${h(date)} 작성</span></div>
+  <div class="stats"><span><b>${results.length}</b>건 검토</span><span><b style="color:var(--medium)">${count('reply')}</b>회신 필요</span>${count('check') ? `<span><b style="color:var(--medium)">${count('check')}</b>회신 여부 확인</span>` : ''}<span><b style="color:var(--ok)">${count('none')}</b>의견 없음</span>${count('done') ? `<span><b>${count('done')}</b>이미 공포</span>` : ''}${totalAttn ? `<span><b style="color:var(--low)">${totalAttn}</b>확인할 ${h(HOME.short)} 조례·규칙</span>` : ''}<span>${h(date)} 작성</span></div>
   <select class="side-select" aria-label="의안 선택">${items.map(({ r, idx, v }) => `<option value="${idx}">[${h(v.label)}] ${h(r.bill.lawName ?? r.file)}</option>`).join('')}</select>
 </header>
 <div class="layout${items.length === 1 ? ' single' : ''}">

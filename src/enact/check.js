@@ -448,6 +448,13 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       // 삭제한 조를 가리키면 확인(36차 1-4) — “제33조부터 제44조까지”의 끝 번호는 범위라 뺀다
       else if (deleted.has(`${m[1]}-${m[2] ?? 0}`) && !/^\s*(?:부터|까지)/.test(internal.slice(m.index + m[0].length))) add('warn', `삭제한 조(${m[0]})를 가리킵니다`, '삭제된 조이니 인용을 고치거나 빼세요', label);
     }
+    // 다른 조의 없는 항(“제7조제3항에 따라” — 제7조는 제2항까지)도(전반검토3 페이블 21)
+    for (const m of internal.matchAll(/제(\d+)조(?:의(\d+))?제(\d+)항/g)) {
+      const k = draft.articles.findIndex((x) => x.jo === +m[1] && (x.joSub || 0) === +(m[2] ?? 0) && !x.deleted);
+      if (k < 0) continue;
+      const hangsThere = parsed[k].units.filter((u) => u.level === 'hang').length;
+      if (+m[3] > Math.max(hangsThere, 1)) add('warn', `제${m[1]}조${m[2] ? `의${m[2]}` : ''}에 없는 제${m[3]}항을 가리킵니다`, `제${m[1]}조${m[2] ? `의${m[2]}` : ''}는 ${hangsThere ? `제${hangsThere}항까지` : '항이 없음'}`, label);
+    }
     // “법 제55조제2항부터 제4항까지”의 끝 항은 앞 조의 항 — 앞 조를 외부 인용으로 지운 뒤 남은 “부터 제4항”은 보지 않는다
     for (const m of internal.replace(/(?<!제\d+항)부터\s*제\d+항/g, '').matchAll(/(?<!조)제(\d+)항/g)) if (+m[1] > Math.max(maxHang, 1)) add('warn', `이 조에 없는 제${m[1]}항을 가리킵니다`, '다른 조의 항이면 “제N조제M항”으로 쓰세요', label);
 
@@ -492,6 +499,8 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     //   금지·제한(“금지한다”·“제한할 수 있다”)은 주어가 시장이어도 주민의 권리를 줄이므로 주민 등이 나오면
     const duty = a.text.split(/(?<=다\.)\s*|\n/).find((sen) => {
       const body = sen.replace(/^\s*(?:[①-⑳]|\d+(?:의\d+)?\.|[가-하]\.)\s*/, '');
+      // 이용·출입·사용을 막는 말은 주민이라는 낱말이 없어도 주민의 권리를 줄인다(“1년 동안 이용을 제한할 수 있다”, 전반검토3 페이블 23 — 우리 판단, 확인으로만)
+      if (/(?:이용|출입|사용|입장)(?:을|를)?\s*(?:[가-힣]+\s*)?(?:제한|금지|정지)(?:할\s*수\s*있다|한다|하여야\s*한다)/.test(body)) return true;
       if (/금지한다|제한할\s*수\s*있다/.test(body)) return ACTOR.test(body);
       if (!/하여서는\s*아니\s*된다|[가-힣]야\s*한다/.test(body)) return false;
       // “○○은·는”을 앞에서부터 — 기관(시장·위원회 …)이 먼저면 기관의 의무, 주민·단체·“…자”가 먼저면 그쪽 의무

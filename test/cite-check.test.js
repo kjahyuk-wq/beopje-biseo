@@ -62,7 +62,9 @@ test('없는 조·삭제된 조·없는 항은 “확인할 것”, 있는 조·
 test('조회가 실패하면 조용히 통과시키지 않고 “확인하지 못함”(참고)', async () => {
   const fail = { ...lookups, getLaw: async () => { throw new Error('저장본에 없음'); }, listOrgOrdinances: async () => { throw new Error('끊김'); } };
   const r = await checkCitations(art('「개인정보 보호법」 제2조 및 「대전광역시 사무의 민간위탁 조례」에 따른다.'), { home, lookups: fail });
-  assert.deepEqual(r.map((x) => [x.level, x.kind, x.name]), [['info', 'unverified', '개인정보 보호법'], ['info', 'unverified', '대전광역시 사무의 민간위탁 조례']]);
+  assert.deepEqual(r.map((x) => [x.level, x.kind, x.name]), [['info', 'unverified', '개인정보 보호법'], ['info', 'unverified', '대전광역시 사무의 민간위탁 조례'], ['warn', 'unverifiedLoc', '개인정보 보호법']]);
+  // 조회 못 한 법령의 조 번호(제2조)는 그 조마다 ‘확인할 것’으로(전반검토3 Codex 15)
+  assert.match(r[2].title, /「개인정보 보호법」 제2조를 확인하지 못했습니다/);
   assert.match(r[0].title, /^확인하지 못함: 인용한 「개인정보 보호법」을 조회하지 못해/);
   // 강조로 쓴 낫표(「경계」)는 법령 이름이 아니라 보지 않는다
   assert.deepEqual(await checkCitations(art('이른바 「경계」에 있는 사람'), { home, lookups: fail }), []);

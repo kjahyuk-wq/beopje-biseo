@@ -1,0 +1,72 @@
+// 전반검토3 중·하 항목(1묶음) — 2026. 12. 15.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+test('초안 검사: 별표 쪽을 부칙으로 읽지 않는다(Codex 14)', async () => {
+  const { draftFromBlocks } = await import('../src/enact/inspect.js');
+  const d = draftFromBlocks(['대전광역시 시험 조례안', '제1조(목적) 이 조례는 목적을 정한다.', '제2조(표지판) 시장은 별표의 표지판을 설치한다.', '부 칙', '이 조례는 공포한 날부터 시행한다.', '[별표]', '(제목)(제2조 관련)', '(내용을 채우세요)'].map((text) => ({ type: 'para', text })));
+  assert.deepEqual(d.addenda, ['이 조례는 공포한 날부터 시행한다.']);
+});
+
+test('의견 마감일: 의견 제출에 바로 붙은 기한을 고른다(Codex 12)', async () => {
+  const { deadlineIn } = await import('../src/law/notices.js');
+  assert.equal(deadlineIn('의견 제출 안내. 설명회 신청은 2026. 12. 18.까지, 의견서는 2026. 12. 31.까지 제출', '2026-12-10'), '2026-12-31');
+  assert.equal(deadlineIn('입법예고 기간 2026. 12. 10. ~ 12. 31. 의견제출은 2027. 1. 4.까지', '2026-12-10'), '2027-01-04');
+  assert.equal(deadlineIn('의견 제출 기한 2026. 12. 31.까지', '2026-12-10'), '2026-12-31');
+});
+
+test('의견 초안이 없어도 영향이 큰 자치법규가 있으면 회신 여부 확인(Codex 13)', async () => {
+  const { verdict } = await import('../src/report/html.js');
+  const r = (levels) => ({ check: { summary: {} }, bill: { meta: {} }, opinion: { rows: [] }, impact: { ordinances: levels.map((level) => ({ level })) } });
+  assert.equal(verdict(r(['high', 'low'])).key, 'check');
+  assert.equal(verdict(r(['low', 'none'])).key, 'none');
+});
+
+test('금액·주기를 붙인 지급은 비용 신호, 부담 경감은 지방세 분야가 아니다(Codex 10, 페이블 30)', async () => {
+  const { procedureFor } = await import('../src/procedure/index.js');
+  const p = (text) => procedureFor({ kind: '조례', mode: '제정', org: '대전광역시', text, addenda: '', reason: '', summary: '' });
+  assert.ok(p('제5조(지원) 시장은 외국인주민에게 매년 100만원을 지급한다.').flags.cost);
+  assert.ok(!(p('시장은 주민의 부담을 경감하도록 노력한다.').flags.subjects ?? []).includes('지방세·사용료·수수료'));
+  assert.ok((p('사용료를 감면할 수 있다.').flags.subjects ?? []).includes('지방세·사용료·수수료'));
+});
+
+test('제정안 점검: 다른 조의 없는 항, 이용 제한 문장(페이블 21·23)', async () => {
+  const { checkEnactment } = await import('../src/enact/check.js');
+  const d = { title: '대전광역시 시험 조례', articles: [
+    { jo: 1, title: '목적', text: '이 조례는 목적을 정한다.', basis: [] },
+    { jo: 2, title: '이용', text: '① 시장은 시설을 운영한다.\n② 시장은 시설을 훼손한 경우 1년 동안 이용을 제한할 수 있다.', basis: [] },
+    { jo: 3, title: '절차', text: '시장은 제2조제3항에 따라 처리한다.', basis: [] },
+  ] };
+  const r = await checkEnactment(d, { laws: [], similar: [], existing: [] }, { verifyCitations: false });
+  const t = r.issues.map((x) => x.title).join('\n');
+  assert.match(t, /제2조에 없는 제3항을 가리킵니다/);
+  assert.match(t, /권리를 제한하는 문장 — 법률 위임 여부 확인/);
+});
+
+test('예고문 주요내용의 머리 번호를 두 번 붙이지 않는다(페이블 25)', async () => {
+  const { buildNotice } = await import('../src/notice/index.js');
+  const n = buildNotice({ lawName: '대전광역시 유성구 시험 조례', billTitle: '대전광역시 유성구 시험 조례 일부개정조례안', mode: 'amend', org: '대전광역시 유성구', reason: '시험', mainPoints: ['가. 위원 수를 늘림(안 제15조)', '나. 임기를 정함(안 제16조)'], author: { dept: '시험과', phone: '042-000-0000' } });
+  const text = JSON.stringify(n);
+  assert.doesNotMatch(text, /가\. 가\./);
+  assert.match(text, /가\. 위원 수를 늘림/);
+});
+
+test('2묶음: 되돌리기 조사, 가지번호 읽기, 부칙 조 머리와 호칭(Codex 17, 페이블 15·19·26)', async () => {
+  const { revertRequest } = await import('../src/ordinance/place-check.js');
+  assert.equal(revertRequest({ kind: 'branch', made: ['제4조의2'], asked: '제4조' }), '제4조의2를 새로 두지 말고, 요청한 대로 제4조에 넣는다.');
+  const { numberAddenda, addendaForKind, selfWordOf } = await import('../src/ordinance/render.js');
+  assert.deepEqual(numberAddenda(['제1조(시행일) 이 훈령은 발령한 날부터 시행한다.']), ['이 훈령은 발령한 날부터 시행한다.']);
+  assert.equal(numberAddenda(['제1조(시행일) 이 조례는 공포한 날부터 시행한다.', '제2조(경과조치) 종전의 규정에 따른 것으로 본다.']).length, 2);
+  assert.equal(selfWordOf('제1조(목적) 이 규정은 강사를 정한다. 이 규정에서 쓰는 말'), '규정');
+  assert.deepEqual(addendaForKind(['이 조례는 발령한 날부터 시행한다.', '이 훈령 시행 전에 한 것은 종전에 따른다.'], '훈령', '규정'), ['이 규정은 발령한 날부터 시행한다.', '이 규정 시행 전에 한 것은 종전에 따른다.']);
+  assert.deepEqual(addendaForKind(['이 조례는 공포한 날부터 시행한다.'], '규칙', '학칙'), ['이 학칙은 공포한 날부터 시행한다.']);
+});
+
+test('2묶음: 항 신설은 번호 차례로 검사, 가운데 항 신설 거부 안내(페이블 9·10)', async () => {
+  const { structureOrdinance } = await import('../src/ordinance/structure.js');
+  const { validateEdits } = await import('../src/ordinance/edits.js');
+  const st = structureOrdinance({ name: '시험 조례', org: '대전광역시', articles: [{ jo: 1, title: '목적', text: '제1조(목적) ① 목적을 정한다.\n② 시장은 정한다.' }] });
+  const v = validateEdits(st, [{ type: 'insert', target: '제1조제4항', text: '④ 넷' }, { type: 'insert', target: '제1조제3항', text: '③ 셋' }]);
+  assert.deepEqual(v.ok.map((x) => x.key), ['제1조제3항', '제1조제4항']);
+  assert.match(validateEdits(st, [{ type: 'insert', target: '제1조제2항', text: '② x' }]).errors[0].message, /항은 가지번호를 쓸 수 없으니/);
+});

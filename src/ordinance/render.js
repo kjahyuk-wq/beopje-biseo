@@ -79,7 +79,9 @@ const lastSpec = (loc) =>locKey(loc).match(/(제\d+(?:항|호(?:의\d+)?)|[가-�
 function headPart(art, g) {
   const kid = { jo: 'ho', hang: 'ho', ho: 'mok' }[g.level];
   const outer = kid && (art.old ?? []).some((u) => u.level === kid && isUnder(u.loc, g.loc) && (g.level !== 'jo' || !u.loc.hang)) ? (kid === 'ho' ? ' 각 호 외의 부분' : ' 각 목 외의 부분') : '';
-  return outer + sentencePart(g.unit?.text ?? (art.old ?? []).find((u) => u.key === g.key)?.text, (g.pairs ?? []).map((p) => p[0]));
+  // 항이 없는 조의 본문을 고치는데 조 제목에도 같은 글자가 있으면 “제목 외의 부분 중” — 제목까지 바뀌는 것으로 읽히지 않게(길라잡이 363쪽, 전반검토3 페이블 14)
+  const notTitle = !outer && g.level === 'jo' && g.type === 'replace' && art.oldTitle && (g.pairs ?? []).some((p) => p[0] && String(art.oldTitle).includes(p[0])) ? ' 제목 외의 부분' : '';
+  return outer + notTitle + sentencePart(g.unit?.text ?? (art.old ?? []).find((u) => u.key === g.key)?.text, (g.pairs ?? []).map((p) => p[0]));
 }
 
 /**
@@ -219,7 +221,10 @@ export function buildAmendment(ordName, applied) {
           clauses.push({ text: `${J}${eulReul(J)} 제1항으로`, verb: '한다' });
           prev = insertParent(g);
         }
-        clauses.push({ text: `${relLoc(insertParent(g), prev)}에 ${spec}${eulReul(spec)} ${specs.length > 1 ? '각각 ' : ''}다음과 같이`, verb: '신설' });
+        // 호가 없던 곳에 제1호부터 호를 처음 두면 “제36조에 각 호를 다음과 같이 신설한다.”(길라잡이, 전반검토3 페이블 12)
+        const firstHos = g.level === 'ho' && specs.length > 1 && specs[0] === '제1호' && !art.old.some((u) => u.level === 'ho' && locKey(insertParent(u)) === locKey(insertParent(g)));
+        if (firstHos) clauses.push({ text: `${relLoc(insertParent(g), prev)}에 각 호를 다음과 같이`, verb: '신설' });
+        else clauses.push({ text: `${relLoc(insertParent(g), prev)}에 ${spec}${eulReul(spec)} ${specs.length > 1 ? '각각 ' : ''}다음과 같이`, verb: '신설' });
         for (const k of g.keys ?? [g.key]) bodies.push(...bodyLines(withSubs(art, k)));
       }
       prev = g.type === 'rewrite' || g.type === 'delete' ? g.lastLoc ?? g.loc : g.loc;
@@ -532,7 +537,10 @@ export function selfCheck(amendLines, compareRows) {
 export function numberAddenda(addenda) {
   const list = (addenda ?? []).map((s) => String(s).trim()).filter(Boolean);
   // 조 머리는 제목 괄호까지 — “제5조의 개정규정은 …”으로 시작하는 적용례 문장은 조 머리가 아니다
-  if (list.some((s) => /^제\s*\d+\s*조(?:의\s*\d+)?\s*\([^)]*\)/.test(s))) return list;
+  // 조가 하나뿐인 부칙(“제1조(시행일) …”만)은 조 머리를 뗀다 — 부칙은 둘 이상의 규정일 때만 조로 나눈다(전반검토3 페이블 15)
+  const heads = list.filter((s) => /^제\s*\d+\s*조(?:의\s*\d+)?\s*\([^)]*\)/.test(s));
+  if (heads.length === 1 && heads[0] === list[0] && /^제\s*1\s*조/.test(list[0])) return [list[0].replace(/^제\s*1\s*조\s*\([^)]*\)\s*/, ''), ...list.slice(1)];
+  if (heads.length) return list;
   const group = (items) => {
     const groups = []; // 조 하나 = 줄(항) 여럿
     for (const s of items) {
@@ -567,7 +575,24 @@ export function numberAddenda(addenda) {
  * 규칙의 부칙은 “이 규칙은 …” — AI 답이나 기본값이 “이 조례는 …”으로 와도 규칙이면 고쳐 쓴다(조사도 받침에 맞게).
  * 조례면 그대로.
  */
-export function addendaForKind(addenda, kind) {
+/** 본문이 스스로를 부르는 말(“이 규정은”, “이 학칙에서”) — 가장 많이 쓴 것. 없으면 null */
+export function selfWordOf(text) {
+  const n = new Map();
+  for (const m of String(text ?? '').matchAll(/(?<![가-힣])이\s*(조례|규칙|훈령|예규|규정|학칙|지침|요령)(?=은|는|이|가|을|를|에|의|로|으로|와|과|\s|[.,])/g)) n.set(m[1], (n.get(m[1]) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+/**
+ * 부칙의 “이 ○○”를 본문이 스스로를 부르는 말에 맞춘다 — 본문이 “이 규정”인 훈령에 부칙만 “이 훈령”이 섞이지 않게(전반검토3 페이블 26, 우리 판단)
+ */
+function addendaSelf(addenda, self) {
+  const jong = (w) => (w.charCodeAt(w.length - 1) - 0xac00) % 28 > 0;
+  const J = (j) => (!j ? '' : jong(self) ? ({ 는: '은', 가: '이', 를: '을', 로: '으로', 와: '과' }[j] ?? j) : ({ 은: '는', 이: '가', 을: '를', 으로: '로', 과: '와' }[j] ?? j));
+  return addenda.map((s) => String(s).replace(/(?<![가-힣A-Za-z0-9])이(\s*)(?:조례|규칙|훈령|예규|규정|학칙|지침|요령)(?!안)(으로|는|은|가|이|를|을|로|와|과)?/g, (_, sp, j) => `이${sp}${self}${J(j)}`));
+}
+
+export function addendaForKind(addenda, kind, self = null) {
+  if (self && self !== kind) return addendaSelf(addenda, self);
   // 훈령·예규: “이 조례는 공포한 날부터” → “이 훈령은 발령한 날부터”(행정규칙은 공포가 아니라 발령)
   if (kind === '훈령' || kind === '예규') {
     const J = kind === '훈령' ? { 는: '은', 가: '이', 를: '을', 로: '으로', 와: '과' } : { 는: '는', 가: '가', 를: '를', 로: '로', 와: '와' };

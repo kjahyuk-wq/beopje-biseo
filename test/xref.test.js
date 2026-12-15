@@ -149,8 +149,9 @@ test('실제: 시설사용료 조례 제4조제1항을 고쳐 쓰면 “원장�
   assert.match(def.where, /^제4조제1항, 제4조제2항, 제5조, 제6조, 제7조제1항, 제8조$/);
   assert.match(def.reason, /“원장”의 정의/);
   assert.equal(pkg.relatedFixes.find((x) => x.where === '별지 제1호 서식')?.verdict, 'check');
-  assert.deepEqual(pkg.warnings, []); // 파일 이름(_검토필요)은 그대로
-  assert.ok(!/_검토필요/.test(pkg.files.hwpx));
+  // 같은 자치법규 안의 ‘고쳐야 함’은 결재 전 확인 한 줄과 _검토필요로(전반검토3 페이블 24 — 전에는 안내 표에만 두었음)
+  assert.deepEqual(pkg.warnings.map((w) => w.slice(0, 26)), ['고치는 자치법규 안에 함께 고쳐야 할 곳이 1곳']);
+  assert.ok(/_검토필요/.test(pkg.files.hwpx));
   assert.match(fs.readFileSync(pkg.files.html, 'utf8'), /함께 고칠 곳 \d+건/);
 });
 

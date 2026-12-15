@@ -6,8 +6,10 @@
  */
 
 import { hangInsertsToRewrite } from './edits.js';
+import { eulReul } from './josa.js';
 
-const LOC = /제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*제\s*(\d+)\s*항)?(?:\s*제\s*(\d+)\s*호(?:\s*의\s*(\d+))?)?/g;
+// 가지번호 “의2” 뒤에 단위 말이 붙으면(“제6조의 1주일”) 가지번호가 아니다(전반검토3 페이블 19)
+const LOC = /제\s*(\d+)\s*조(?:\s*의\s*(\d+)(?![\d.]|(?:주일|주|개월|월|일|년|명|회|시간|분|번|차|개|건|원|퍼센트|%)))?(?:\s*제\s*(\d+)\s*항)?(?:\s*제\s*(\d+)\s*호(?:\s*의(\d+))?)?/g;
 const sq = (s) => String(s ?? '').replace(/\s+/g, '');
 
 /** 글에서 조·항·호 자리 → [{ text, jo, joSub, hang, ho, hoSub, key }] (같은 자리는 한 번) */
@@ -68,7 +70,12 @@ export function placeDeviations(intent, edits = []) {
 
 /** 요청한 자리로 되돌리기 — 이어서 고치기 칸에 넣을 글 */
 export function revertRequest(d) {
-  if (d.kind === 'branch') return `${d.made.filter((m) => m !== sq(d.asked)).join(', ')}${d.made.length > 1 ? '를' : '을'} 새로 두지 말고, 요청한 대로 ${d.asked}에 넣는다.`;
+  // 요청한 자리 안에 이미 들어간 지시(제6조제2항)는 되돌릴 것이 아니다 — 가지번호로 새로 둔 자리만 적는다(전반검토3 7번)
+  const a0 = placeOf(d.asked);
+  const off = d.made.filter((m) => { const p = placeOf(m); return m !== sq(d.asked) && !(a0 && p && within(a0, p)); });
+  // 조사는 마지막 자리 이름의 받침으로 — “제4조의2를”(전반검토3 Codex 17)
+  const list = off.length ? off : d.made.filter((m) => m !== sq(d.asked));
+  if (d.kind === 'branch') return `${list.join(', ')}${eulReul(String(list.at(-1) ?? ''))} 새로 두지 말고, 요청한 대로 ${d.asked}에 넣는다.`;
   if (d.kind === 'elsewhere') return `${d.made.join(', ')} 대신 요청한 대로 ${d.asked}를 고친다.`;
   return `${d.asked}도 요청한 대로 고친다.`;
 }
@@ -90,6 +97,37 @@ export function pinnedPlaces(intent) {
   for (const m of t.matchAll(SAY)) if (m[1] === m[3]) out.push({ asked: `제${m[3]}조`, made: [`제${m[1]}조의${m[2]}`] });
   return out;
 }
+/**
+ * 글이 대부분 같은가 — 자리를 옮기면서 AI가 글을 조금 줄이거나 바꿔 적어도 같은 내용으로 본다(전반검토3 7번, 2026. 12. 15.)
+ *   숫자·빈칸·문장 부호를 뺀 글에서 차례대로 겹치는 글자가 두 글 길이 합의 80% 이상(우리 판단). 10자 미만은 견주지 않는다
+ */
+const bareText = (x) => String(x ?? '').replace(/[\s\d.,·ㆍ“”"'()\[\]①-⑳]/g, '');
+export function alikeText(a0, b0) {
+  const a = bareText(a0), b = bareText(b0);
+  if (a.length < 10 || b.length < 10) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  if (Math.min(a.length, b.length) * 2 < (a.length + b.length) * 0.8) return false;
+  let prev = new Uint16Array(b.length + 1);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = new Uint16Array(b.length + 1);
+    for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    prev = cur;
+  }
+  return (prev[b.length] * 2) / (a.length + b.length) >= 0.8;
+}
+/** 지시의 글을 항·줄로 나눈 조각 */
+const textParts = (e) => `${e?.text ?? ''}\n${e?.replace ?? ''}`.split(/(?=[①-⑳])|\n/).map((x) => x.trim()).filter(Boolean);
+/**
+ * 요청 글에서 “○○ 말고”, “○○ 대신”, “○○가 아니라”로 물린 자리 — 담당자가 다른 자리로 옮겨 달라고 한 앞선 자리 (‘제’가 빠져도 읽는다)
+ * @returns ['제6조의2', '제4조제3항' …]
+ */
+const AWAY = /(?:제\s*)?(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*제?\s*(\d+)\s*항)?(?:\s*제?\s*(\d+)\s*호(?:\s*의\s*(\d+))?)?\s*(?:(?:(?:을|를|은|는|이|가)\s*)?(?:(?:새로\s*)?(?:두지|만들지|신설하지|넣지)\s*)?|에\s*(?:새로\s*)?(?:두지|만들지|신설하지|넣지)\s*)(?:말고|대신|아니라|아니고)/g;
+export function movedAwayPlaces(intent) {
+  const out = new Set(pinnedPlaces(intent).flatMap((x) => x.made));
+  for (const m of String(intent ?? '').matchAll(AWAY)) out.add(`제${m[1]}조${m[2] ? `의${m[2]}` : ''}${m[3] ? `제${m[3]}항` : ''}${m[4] ? `제${m[4]}호${m[5] ? `의${m[5]}` : ''}` : ''}`);
+  return [...out];
+}
+
 /** 되돌리기 글을 뺀 요청 — 요청과 다르게 잡은 곳을 다시 셀 때 “제4조의2”를 요청한 자리로 보지 않게 */
 export const withoutPins = (intent) => String(intent ?? '').replace(PIN, (m, made, asked) => `${asked}에 넣는다.`).replace(SAY, (m, a, b, c) => (a === c ? `제${c}조` : m));
 
@@ -118,7 +156,9 @@ export function foldPinned(st, edits, intent) {
       const there = bare(out.filter((x, k) => k !== i && same(placeOf(x.target))).map((x) => `${x.text ?? ''}${x.replace ?? ''}`).join(''));
       // 항 번호가 붙어 온 글이면 옛 항 번호를 기억한다 — 옮긴 글 안의 “제2항에 따른”을 새 항 번호로 고치려고
       const numbered = new RegExp(`^[${CIRCLED}]`).test(body);
-      const fresh = parts.map((text, k) => ({ text, k: k + 1 })).filter((p) => !(bare(p.text).length >= 10 && there.includes(bare(p.text))));
+      // 글을 조금 바꿔 적은 것도 같은 내용으로 본다(“다음 연도 강사 선정에” ↔ “강사 선정에”) — 같은 내용이 ②와 ③으로 두 번 실리지 않게(전반검토3 7번)
+      const thereParts = out.filter((x, k) => k !== i && same(placeOf(x.target))).flatMap(textParts);
+      const fresh = parts.map((text, k) => ({ text, k: k + 1 })).filter((p) => !(bare(p.text).length >= 10 && (there.includes(bare(p.text)) || thereParts.some((q) => alikeText(p.text, q)))));
       if (!fresh.length) { out.splice(i, 1); moved.push({ from, to: [], dropped: true }); continue; }
       const newNo = new Map(fresh.map((p, x) => [p.k, n + x + 1]));
       n += fresh.length;
@@ -132,7 +172,11 @@ export function foldPinned(st, edits, intent) {
       }));
       const texts = fresh.map((p) => shift(p.text));
       const to = fresh.map((p) => `${pin.asked}제${newNo.get(p.k)}항`);
-      out.splice(i, 1, ...texts.map((text, k) => ({ type: 'insert', target: to[k], text, ...(e.why ? { why: e.why } : {}) })));
+      // 옮긴 새 항은 그 조에 이미 있는 새 항 지시 뒤에 둔다 — 번호 차례대로 검증받게(앞에 두면 제3항이 제2항보다 먼저 와 “번호가 비어 있습니다”로 거부됐다, 전반검토3 7번)
+      out.splice(i, 1);
+      let at = i;
+      out.forEach((x, k) => { const q = x.type === 'insert' ? placeOf(x.target) : null; if (q && same(q) && q.hang && !q.ho && k >= at) at = k + 1; });
+      out.splice(at, 0, ...texts.map((text, k) => ({ type: 'insert', target: to[k], text, ...(e.why ? { why: e.why } : {}) })));
       // 다른 지시의 글·까닭에서 옮긴 조를 가리키면 새 항으로(“제4조의2제1항” → “제4조제2항”, 항 없이 “제4조의2” → 첫 새 항)
       const point = (t) => String(t).replace(new RegExp(`${from}제(\\d+)항`, 'g'), (m, k) => (newNo.has(+k) ? `${pin.asked}제${newNo.get(+k)}항` : m)).split(from).join(to[0]);
       out = out.map((x) => (x.type === 'insert' && to.includes(sq(x.target)) ? x : { ...x, ...(x.text ? { text: point(x.text) } : {}), ...(x.replace ? { replace: point(x.replace) } : {}), ...(x.why ? { why: point(x.why) } : {}) }));
@@ -148,18 +192,31 @@ export function foldPinned(st, edits, intent) {
  * 이어서 고치기에서 앞선 지시가 새로 둔 조·항의 글이 이번 지시에 다른 자리로 다 들어가 있으면 앞선 지시는 뺀다 — 같은 글이 두 번 실리지 않게
  * (2026. 12. 15. — 제4조를 통째로 다시 쓰며 ②③④를 넣었는데 앞선 ‘제4조의2 신설’이 남아 같은 내용이 두 번 나옴)
  */
-export function dropRepeatedInserts(kept, fresh) {
+export function dropRepeatedInserts(kept, fresh, { away = [] } = {}) {
   const bare = (x) => String(x ?? '').replace(/[\s\d.,·ㆍ“”"'()\[\]①-⑳]/g, '');
   const freshText = bare(fresh.map((e) => `${e.text ?? ''}${e.replace ?? ''}`).join(''));
   const dropped = [];
+  // 요청이 “○○ 말고”로 물린 자리(away)의 앞선 신설 — 다른 자리의 신설·고쳐 쓰기에 대부분 같은 글이 있으면 옮긴 것으로 보고 뺀다(전반검토3 7번)
+  //   “6조의2 말고 제6조 밑에 항으로” → AI가 글을 조금 줄여 제6조제2항으로 신설. 전에는 글이 꼭 같을 때만 빼서 제6조 ②와 제6조의2가 둘 다 실렸다
+  //   견줄 곳은 이번 지시와, 앞선 지시 가운데 물린 자리 밖의 것(되돌리기를 다시 눌렀을 때 이미 옮겨져 있는 글)
+  const awayP = away.map((k) => placeOf(k)).filter(Boolean);
+  const isAway = (e) => { const p = placeOf(e.target); return !!p && awayP.some((a) => within(a, p)); };
+  const similar = []; // [{ from, to }] — 글이 꼭 같지는 않아 확인을 부탁할 것
   const out = kept.filter((e) => {
     if (e.type !== 'insert' || !e.text) return true;
     const parts = String(e.text).split(/(?=[①-⑳])|\n/).map(bare).filter((p) => p.length >= 10);
-    if (!parts.length || !parts.every((p) => freshText.includes(p))) return true;
+    if (!parts.length) return true;
+    if (parts.every((p) => freshText.includes(p))) { dropped.push(sq(e.target)); return false; }
+    if (!isAway(e)) return true;
+    const others = [...fresh, ...kept.filter((x) => x !== e)].filter((x) => (x.type === 'insert' || x.type === 'rewrite') && x.text && !isAway(x));
+    const to = new Set();
+    const all = parts.every((p) => { const hit = others.find((x) => textParts(x).some((q) => alikeText(p, q))); if (hit) to.add(sq(hit.target)); return !!hit; });
+    if (!all) return true;
     dropped.push(sq(e.target));
+    similar.push({ from: sq(e.target), to: [...to] });
     return false;
   });
-  return { kept: out, dropped };
+  return { kept: out, dropped, similar };
 }
 
 /**

@@ -190,7 +190,8 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
     numberOut = `${council.name} 공고 제${year}-     호`;
   }
 
-  const points = mainPoints.map(tidy).filter(Boolean);
+  // 머리 번호(“가.”·“1.”)가 붙어 오면 떼고 다시 붙인다 — “가. 가. …”가 되지 않게(전반검토3 페이블 25)
+  const points = mainPoints.map(tidy).filter(Boolean).map((p) => p.replace(/^(?:[가-하]|\d+)[.)]\s*/, ''));
   // 대전광역시 본청(의회 소관 제외)은 본청 서식으로 — 아래 공통 틀은 그대로 둔다
   if (isDaejeonHq(home) && !council) {
     const blocks = daejeonBlocks({ lawName, kind, verb, verbStem, basis: rule ? basis : DJ_BASIS, reason: tidy(reason), points, head, ref, dept, phone, fax, email,
@@ -383,7 +384,8 @@ export function daejeonSheet({ mode = 'amend', kind = '조례', reason = '', mai
   add('head', '3. 참고사항');
   const names = [...new Set(laws.map(tidy).filter(Boolean))];
   add('ref', `가. 관계법령 : ${names.length ? names.map((n) => `「${n}」`).join(', ') : '해당 없음'}`);
-  check('sub', '나. 예산조치', '별도조치 필요 없음');
+  // 비용 낱말이 보이면 앞장(비용추계서 첨부)과 어긋나지 않게 — 비용이 드는데 ‘별도조치 필요 없음’으로 두지 않는다(전반검토3 페이블 28)
+  check('sub', '나. 예산조치', cost ? '비용 수반 — 예산 반영 여부 확인' : '별도조치 필요 없음');
   check('sub', '다. 합    의', '해당기관 없음');
   // 비용추계서 줄은 조례에만 — 비용 낱말이 보이면 첨부 쪽으로 적되 어느 쪽이든 확인
   if (kind !== '규칙') check('sub', '라. 비용추계서', cost ? '첨부(또는 미첨부 사유서)' : '해당 없음');
