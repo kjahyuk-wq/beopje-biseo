@@ -11,11 +11,10 @@
  * 서식 파일(한글 첨부)은 법제처에서 받을 수 있으면 읽어 찾을 글자가 있는지 본다(loadFormTexts·checkForms, 아래). 못 읽으면 확인 안내를 붙인다.
  * (인재개발원 학칙 별지 서식 개정, 2026. 12. 4.)
  */
-import { eulReul, euroRo, iGa, finalConsonant } from './josa.js';
+import { eulReul, euroRo, iGa, finalConsonant, eunNeun } from './josa.js';
 import { getAnnex } from '../law/api.js';
 import { isAnnexEntry, attachmentsOf, hasAttachmentSource } from './annex.js';
 
-const eunNeun = (w) => (finalConsonant(w) ? '은' : '는');
 
 export const isFormEdit = (e) => e?.type === 'form_replace' || e?.type === 'form_insert';
 export const isFormInsert = (e) => e?.type === 'form_insert';
@@ -74,7 +73,7 @@ function validateFormInserts(existing, inserts, others) {
   for (const e of inserts) {
     const fail = (message) => errors.push({ edit: e, message });
     const p = parseFormLabel(e.target);
-    if (!p) { fail(`“${e.target}”은(는) 서식 이름이 아닙니다 — “별지 서식”·“별지 제3호서식”·“별지 제2호의2서식”처럼`); continue; }
+    if (!p) { fail(`“${e.target}”${eunNeun(e.target)} 서식 이름이 아닙니다 — “별지 서식”·“별지 제3호서식”·“별지 제2호의2서식”처럼`); continue; }
     if (!String(e.title ?? '').trim()) { fail(`${p.label}: 새 서식 제목(title)을 넣어 주세요 — 예: 강사 등록 신청서`); continue; }
     const blocks = formBlocks(e.text);
     if (!blocks.length) { fail(`${p.label}: 새 서식 내용(text)이 비어 있습니다 — 문단은 한 줄씩, 표의 행은 칸을 “ | ”로 나눠 한 줄씩`); continue; }
@@ -120,7 +119,7 @@ export function validateForms(edits, { labels = null } = {}) {
   const inserts = edits.filter(isFormInsert);
   for (const e of edits.filter((x) => !isFormInsert(x))) {
     const label = formLabel(e.target);
-    if (!label) { errors.push({ edit: e, message: `서식 자리 “${e.target}”을(를) 읽지 못했습니다 — “별지 제1호서식”처럼 적어 주세요` }); continue; }
+    if (!label) { errors.push({ edit: e, message: `서식 자리 “${e.target}”${eulReul(e.target)} 읽지 못했습니다 — “별지 제1호서식”처럼 적어 주세요` }); continue; }
     if (!String(e.find ?? '').trim()) { errors.push({ edit: e, message: `${label}: 바꿀 글자(find)가 비어 있습니다` }); continue; }
     if (e.replace == null || !String(e.replace).trim()) { errors.push({ edit: e, message: `${label}: 새 글자(replace)가 비어 있습니다` }); continue; }
     if (ok.some((x) => x.label === label && x.find === e.find)) { errors.push({ edit: e, message: `${label}의 “${e.find}” 바꾸기가 두 번 있습니다` }); continue; }
@@ -139,7 +138,8 @@ export function buildFormAmendment(all) {
   const groups = new Map();
   for (const f of forms) {
     // 고칠 곳(앞쪽·뒤쪽·칸)도 개정문에 — 대비표에만 쓰면 둘이 달라진다(길라잡이 386쪽, 전반검토3 Codex 3)
-    const at = String(f.where ?? '').trim();
+    // 자리 이름에 ‘중’이 들었으면(“허가원 중 처리계획 결재란”) “… 중 … 중”으로 겹치지 않게 ‘의’로 잇고, 끝의 ‘중’은 뗀다(우리 판단 — 길라잡이 386쪽 예시는 “서식 앞쪽 ○○란 중”)
+    const at = String(f.where ?? '').trim().replace(/\s+중$/, '').replace(/\s+중\s+/g, '의 ');
     const k = `${f.find}\u0000${f.replace}\u0000${at}`;
     if (!groups.has(k)) groups.set(k, { find: f.find, replace: f.replace, at, labels: [] });
     groups.get(k).labels.push(f.label);

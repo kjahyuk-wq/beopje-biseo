@@ -79,6 +79,10 @@ export function renderReferences({ name, purpose }, refs, home = resolveHome(ref
  *   제목에 번호까지(“제1조 (목적)”) → “목적”
  *   한 조를 둘로 나눔(“제6조(…) (계속)”, 바로 앞 조와 같은 제목) → 앞 조에 붙임 (조례에 같은 제목의 조가 이어 나올 일은 없다)
  */
+// 본문 앞에 조 머리를 또 붙인 것(“제1조(목적) 이 조례는 …”) — 조 머리는 제목에서 따로 찍으므로 떼어 낸다(전반검토3 안티그래비티 8)
+//   제목 괄호가 있는 꼴만 — “제3조에 따른 …”처럼 본문이 조 인용으로 시작하는 것은 그대로
+const stripHead = (t) => String(t ?? '').replace(/^\s*제\d+조(?:의\d+)?\s*\([^)\n]*\)\s*/, '');
+
 export function tidyArticles(articles) {
   const out = [];
   for (const a of articles) {
@@ -90,9 +94,11 @@ export function tidyArticles(articles) {
     // 같은 제목은 앞 조가 문장 중간에서 끊겼을 때만 이어 붙인다 — 제목이 비었거나(“제3조”만) 내용이 다른 같은 제목 조는 그대로 둔다
     if (prev && (cont || (title && title === prev.title && !/다\.\s*$/.test(prev.text)))) {
       // 문장 중간에서 끊겼으면 그대로 잇고, 문장이 끝났으면 줄을 바꾼다
-      prev.text = /다\.\s*$/.test(prev.text) ? `${prev.text.trimEnd()}\n${a.text.trimStart()}` : prev.text + a.text;
+      const more = stripHead(a.text);
+      //   뒤 조각이 항·호·목 번호(“②”·“2.”·“나.”)로 시작하면 호 중간에서 끊긴 것이라 줄을 바꾼다(정답지 t-03, 우리 판단)
+      prev.text = /다\.\s*$/.test(prev.text) || /^\s*(?:[①-⑳]|\d+(?:의\d+)?\.\s|[가-하]\.\s)/.test(more) ?`${prev.text.trimEnd()}\n${more.trimStart()}` : prev.text + more;
       prev.basis = [...new Set([...prev.basis, ...a.basis])];
-    } else out.push({ ...a, title });
+    } else out.push({ ...a, title, text: stripHead(a.text) });
   }
   return out;
 }

@@ -5,7 +5,7 @@
   const dot = (s) => (s ? s.split('-').map((v, i) => (i ? +v : v)).join('. ') + '.' : '');
   // 고른 조건은 주소 뒤(?sido=…)에도 남긴다 — 주소를 그대로 나눠 줄 수 있게
   const start = new URLSearchParams(location.search);
-  const st = { sido: start.get('sido') ?? '', sigungu: start.get('sigungu') ?? '', q: start.get('q') ?? '', status: start.get('status') ?? 'open', kind: start.get('kind') ?? '', same: start.get('same') ?? '' };
+  const st = { sido: start.get('sido') ?? '', sigungu: start.get('sigungu') ?? '', q: start.get('q') ?? '', status: start.get('status') ?? 'open', kind: start.get('kind') ?? '', same: start.get('same') ?? '', except: start.get('except') ?? '' };
   if (st.status === 'all') st.status = '';
   let places = {};
 
@@ -41,7 +41,7 @@
       : '전국 지자체의 조례·규칙 입법예고를 매일 새벽 모읍니다.';
     const list = data.list ?? [];
     $('same').hidden = !st.same;
-    if (st.same) $('sameName').textContent = st.same;
+    if (st.same) $('sameName').textContent = st.same + (st.except ? ` (${st.except} 것은 뺌)` : '');
     $('count').textContent = `${list.length.toLocaleString()}건${data.more ? ' (앞의 300건만 보입니다. 조건을 좁혀 보세요)' : ''}`;
     $('empty').hidden = list.length > 0;
     $('empty').textContent = data.updated ? '조건에 맞는 입법예고가 없습니다. 조건을 넓혀 보세요.' : '아직 모은 입법예고가 없습니다. 서버가 처음 켜지면 몇 분 안에 모읍니다.';
@@ -49,7 +49,7 @@
     $('list').innerHTML = list.map((x) => {
       const none = x.dday == null; // 공고일이 비어 마감일을 셀 수 없는 줄
       const cls = none || x.dday < 0 ? '' : x.dday <= 3 ? ' r' : x.dday <= 9 ? ' o' : '';
-      const dd = none ? '미상' : x.dday < 0 ? '마감' : x.dday === 0 ? '오늘' : `D-${x.dday}`;
+      const dd = none ? '마감일 미상' : x.dday < 0 ? '마감' : x.dday === 0 ? '오늘' : `D-${x.dday}`;
       return `<li><span class="dd${cls}">${dd}</span><div><div class="t"><a href="${h(x.url)}" target="_blank" rel="noopener">${h(x.title)}</a></div>`
         + `<div class="m">${h(x.org)} · 공고 ${x.noticedAt ? h(dot(x.noticedAt)) : '미상'} · 의견 마감 ${none ? '원문 확인' : h(dot(x.deadline))}${x.estimated && !none ? ' <span class="est">추정</span>' : ''}${x.dept ? ` · ${h(x.dept)}` : ''}</div></div></li>`;
     }).join('');
@@ -74,7 +74,7 @@
     catch { window.prompt('이 주소를 복사해 구독 앱에 붙여 넣으세요', url); }
     setTimeout(() => { $('rss').textContent = '새 예고 구독 주소 복사'; }, 2000);
   });
-  $('sameOff').addEventListener('click', () => { st.same = ''; load(); });
+  $('sameOff').addEventListener('click', () => { st.same = ''; st.except = ''; load(); });
   chips();
   load();
 })();

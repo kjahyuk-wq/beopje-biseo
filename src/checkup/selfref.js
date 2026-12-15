@@ -16,6 +16,7 @@ import { structureOrdinance } from '../ordinance/structure.js';
 import { maskExternal, internalCites, hoUnder, blank } from '../ordinance/xref.js';
 import { lawAbbrs, externalCite, fineWon } from '../enact/check.js';
 import { locKey } from '../bill/location.js';
+import { citedLaws } from '../impact/citations.js';
 import { iGa, finalConsonant } from '../ordinance/josa.js';
 import { CIRCLED, compact } from '../bill/text.js';
 
@@ -255,15 +256,32 @@ export function crossRefsOf(meta, cites, docs, nameKey) {
 /**
  * 지방자치법과 부딪치는 벌칙 — 과태료 상한 1천만원(제34조), 법률 위임 없는 벌금·징역(제28조 단서). 모두 확인할 것으로
  * (다른 법률이 따로 정한 과태료·벌칙을 옮겨 적은 것일 수 있어 사람이 본다)
+ * 과태료가 1천만원을 넘는데 조례 어디에도 지방자치법·질서위반행위규제법 말고 다른 법률·시행령을 인용하지 않았으면 ‘고칠 것’ —
+ * 「지방자치법」 제34조제1항 “조례로써 1천만원 이하의 과태료를 정할 수 있다”는 문언이 뚜렷하고, 더 높은 금액을 맡긴 다른 법률이 보이지 않는다
+ * (별표 과태료의 같은 판정 byeolpyo-scan.js annexFineItems와 같은 기준, 정답지 p-01·p-07). 다른 법률을 하나라도 인용했으면 그대로 확인
  */
 export function penaltyRefsOf(ord) {
   const out = [];
+  let otherLaw = null;
+  const hasOtherLaw = () => {
+    if (otherLaw === null) {
+      try {
+        otherLaw = citedLaws(ord).some((c) => c.display && !/^(?:지방자치법|질서위반행위규제법)(?:시행령)?$/.test(c.display.replace(/\s/g, '')) && !/(조례|규칙)$/.test(c.display));
+      } catch { otherLaw = true; } // 못 읽으면 확인 그대로
+    }
+    return otherLaw;
+  };
   for (const a of ord.articles ?? []) {
     const text = String(a.text ?? '');
     if (/과태료/.test(`${a.title ?? ''} ${text}`)) {
       const won = fineWon(text);
-      if (won > 10_000_000) out.push({ kind: 'fine', where: a.label, title: a.title || '', text: snippet(text, text.indexOf('과태료')), cite: `과태료 ${won.toLocaleString()}원`, target: '지방자치법 제34조', verdict: 'check',
-        reason: `조례로 정하는 과태료는 1천만원 이하여야 합니다(지방자치법 제34조) — 다른 법률이 따로 정한 과태료를 옮겨 적은 것인지 확인하세요` });
+      if (won > 10_000_000) {
+        const sure = !hasOtherLaw();
+        out.push({ kind: 'fine', where: a.label, title: a.title || '', text: snippet(text, text.indexOf('과태료')), cite: `과태료 ${won.toLocaleString()}원`, target: '지방자치법 제34조', verdict: sure ? 'sure' : 'check',
+          reason: sure
+            ? '조례로 정하는 과태료는 1천만원 이하여야 합니다(지방자치법 제34조제1항: “조례로써 1천만원 이하의 과태료를 정할 수 있다”) — 이 조례는 더 높은 금액을 맡긴 다른 법률을 인용하지 않았습니다. 1천만원 이하로 고치세요'
+            : `조례로 정하는 과태료는 1천만원 이하여야 합니다(지방자치법 제34조) — 다른 법률이 따로 정한 과태료를 옮겨 적은 것인지 확인하세요` });
+      }
     }
     // 형벌을 정한 문장(“…에 처한다”) — 그 조에 법률 인용이 하나도 없으면 위임 근거가 보이지 않는다
     const m = text.match(/[^.]{0,60}(?:징역|금고|벌금)[^.]{0,40}?에\s*처한다/);

@@ -15,7 +15,8 @@ const JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ',
 
 /** 마지막 소리의 받침 ('' = 없음). 판단할 수 없으면 null */
 export function finalConsonant(word) {
-  const s = String(word).replace(/[\s”"’')\]」』>.,·ㆍ]+$/, '');
+  // 끝의 괄호 묶음은 떼고 그 앞말로 — “사용자(법인)를”, “위원회(심의회)를” (전반검토3 Antigravity 20, 괄호로 덧붙인 말 뒤 조사는 앞말을 따름 — 관행, 우리 판단)
+  const s = String(word).replace(/(\S)\s*\([^()]*\)\s*$/, '$1').replace(/[\s”"’')\]」』>.,·ㆍ]+$/, '');
   const ch = s.at(-1);
   if (!ch) return null;
   const code = ch.charCodeAt(0);
@@ -35,6 +36,8 @@ export const eulReul = (w) => (finalConsonant(w) ? '을' : '를');
 export const euroRo = (w) => { const f = finalConsonant(w); return f && f !== 'ㄹ' ? '으로' : '로'; };
 /** 이/가 */
 export const iGa = (w) => (finalConsonant(w) ? '이' : '가');
+/** 은/는 */
+export const eunNeun = (w) => (finalConsonant(w) ? '은' : '는');
 /**
  * 을/를 — 받침을 판단할 수 없으면(기호로 끝남·값 없음 등) “을(를)”. 화면·보고서 안내 문구용 (「…법」은 낫표 안 마지막 글자로 판단).
  * 끝의 괄호 묶음은 떼고 그 앞말로 판단한다 — “제3조(목적)를”

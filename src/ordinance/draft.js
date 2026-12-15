@@ -10,6 +10,7 @@ import { validateEdits } from './edits.js';
 import { isAnnexEdit, validateAnnexEdits, renderAnnexes } from './annex.js';
 import { isFormEdit, isFormInsert, validateForms, checkForms } from './forms.js';
 import { resolveHome } from '../home.js';
+import { eulReul, iGa } from './josa.js';
 
 export const EDIT_SCHEMA = {
   type: 'object',
@@ -204,8 +205,8 @@ export function validateAll(st, annexes, edits, { labels = null, formLabels = []
     for (const e of c.ok) {
       if (isFormInsert(e)) { keep.push(e); continue; }
       const [r] = checkForms([e], formTexts);
-      if (r.state === 'notFound' && !r.pooled) c.errors.push({ edit: e, message: `${e.label}에서 “${e.find}”을(를) 찾지 못했습니다 — 현행 서식 글에 그대로 있는 글자를 find로` });
-      else if (r.state === 'missing') c.errors.push({ edit: e, message: `현행에 ${e.label}이(가) 없습니다 — 있는 서식: ${[...formTexts.forms.keys()].join(', ') || '번호를 읽지 못함'}` });
+      if (r.state === 'notFound' && !r.pooled) c.errors.push({ edit: e, message: `${e.label}에서 “${e.find}”${eulReul(e.find)} 찾지 못했습니다 — 현행 서식 글에 그대로 있는 글자를 find로` });
+      else if (r.state === 'missing') c.errors.push({ edit: e, message: `현행에 ${e.label}${iGa(e.label)} 없습니다 — 있는 서식: ${[...formTexts.forms.keys()].join(', ') || '번호를 읽지 못함'}` });
       else keep.push(e);
     }
     c.ok = keep;

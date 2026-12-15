@@ -76,12 +76,83 @@ const consecutiveNew = (locs, level, art) => {
 const lastSpec = (loc) =>locKey(loc).match(/(제\d+(?:항|호(?:의\d+)?)|[가-힣]목)$/)?.[1] ?? locKey(loc);
 
 /** 고친 곳이 호·목이 딸린 조·항·호의 머리 글이면 “ 각 호 외의 부분”·“ 각 목 외의 부분” */
-function headPart(art, g) {
+function outerPart(art, g) {
   const kid = { jo: 'ho', hang: 'ho', ho: 'mok' }[g.level];
   const outer = kid && (art.old ?? []).some((u) => u.level === kid && isUnder(u.loc, g.loc) && (g.level !== 'jo' || !u.loc.hang)) ? (kid === 'ho' ? ' 각 호 외의 부분' : ' 각 목 외의 부분') : '';
   // 항이 없는 조의 본문을 고치는데 조 제목에도 같은 글자가 있으면 “제목 외의 부분 중” — 제목까지 바뀌는 것으로 읽히지 않게(길라잡이 363쪽, 전반검토3 페이블 14)
   const notTitle = !outer && g.level === 'jo' && g.type === 'replace' && art.oldTitle && (g.pairs ?? []).some((p) => p[0] && String(art.oldTitle).includes(p[0])) ? ' 제목 외의 부분' : '';
-  return outer + notTitle + sentencePart(g.unit?.text ?? (art.old ?? []).find((u) => u.key === g.key)?.text, (g.pairs ?? []).map((p) => p[0]));
+  return outer + notTitle;
+}
+const oldTextOf = (art, g) => g.unit?.text ?? (art.old ?? []).find((u) => u.key === g.key)?.text;
+function headPart(art, g) {
+  return outerPart(art, g) + sentencePart(oldTextOf(art, g), (g.pairs ?? []).map((p) => p[0]));
+}
+
+/**
+ * 문장을 본문과 단서(“다만, …”)ㆍ후단(“이 경우 …”)으로 가른다 — 마침표 뒤에서 시작하는 것만.
+ * @returns [{ kind: null(본문ㆍ전단) | '단서' | '후단', text }]
+ */
+export function sentenceSegs(text) {
+  const t = String(text ?? '');
+  const segs = [];
+  let pos = 0, kind = null;
+  for (const m of t.matchAll(/(?<=[.]\s*)(다만\s*[,，]|이\s*경우)/g)) {
+    segs.push({ kind, text: t.slice(pos, m.index).trim() });
+    pos = m.index; kind = m[1].startsWith('다만') ? '단서' : '후단';
+  }
+  segs.push({ kind, text: t.slice(pos).trim() });
+  return segs;
+}
+const tailKind = (s) => (/^다만\s*[,，]/.test(s) ? '단서' : /^이\s*경우/.test(s) ? '후단' : null);
+const oneTail = (s) => /[.]$/.test(s) && sentenceSegs(s).length === 1;
+
+/**
+ * 글자 바꾸기 지시가 사실은 단서ㆍ후단을 통째로 새로 두거나, 지우거나, 고쳐 쓰는 것인지 알아본다.
+ *   “마쳐야 한다.” → “마쳐야 한다. 다만, ….”       { op: 'insert', kind: '단서', body }   제6조에 단서를 다음과 같이 신설한다.
+ *   “ 다만, ….” → “”(또는 “한다. 다만, ….” → “한다.”) { op: 'delete', kind: '단서' }        제55조 단서를 삭제한다.
+ *   “다만, 옛 글.” → “다만, 새 글.”                    { op: 'rewrite', kind: '단서', body }  제55조 단서를 다음과 같이 한다.
+ * 근거: 자치법규 입안 길라잡이(2022) 366쪽 다)(단서ㆍ후단 신설), 370쪽(본문ㆍ단서ㆍ전단ㆍ후단 전부개정), 371쪽(단서ㆍ후단 삭제).
+ * 글자 바꾸기로 온 지시를 이 문형으로 옮기는 것은 우리 판단(같은 결과를 길라잡이 문형으로 적음). 확실할 때만 — 아니면 null(원래대로 “A”를 “B”로)
+ */
+export function tailOp(text, find, replace) {
+  const t = String(text ?? ''), a = String(find ?? ''), b = String(replace ?? '');
+  if (!a.trim()) return null;
+  const i = t.indexOf(a);
+  if (i < 0 || t.indexOf(a, i + 1) >= 0) return null;
+  const segs = sentenceSegs(t);
+  if (b.startsWith(a) && /[.]\s*$/.test(a)) {
+    const extra = b.slice(a.length).trim(), k = tailKind(extra), rest = t.slice(i + a.length).trim();
+    // 같은 종류가 이미 있으면 신설이 아니다. 새 문장은 글 끝이나 다음 단서ㆍ후단 바로 앞에 들어가야 한다
+    if (k && oneTail(extra) && !segs.some((x) => x.kind === k) && (!rest || tailKind(rest))) return { op: 'insert', kind: k, body: extra };
+  }
+  const gone = !b ? a : a.startsWith(b) && /[.]\s*$/.test(b) ? a.slice(b.length) : null;
+  if (gone != null) {
+    const x = segs.find((y) => y.kind && y.text === gone.trim());
+    if (x) return { op: 'delete', kind: x.kind };
+  }
+  if (b) {
+    const x = segs.find((y) => y.kind && y.text === a.trim());
+    if (x && tailKind(b.trim()) === x.kind && oneTail(b.trim())) return { op: 'rewrite', kind: x.kind, body: b.trim() };
+  }
+  return null;
+}
+/** 고치기 전ㆍ후 글 전체를 견주어 단서ㆍ후단 하나만 새로 생겼는지, 없어졌는지, 바뀌었는지(조ㆍ항을 다시 써 준 지시용) */
+export function tailDiff(oldText, newText) {
+  const O = sentenceSegs(oldText), N = sentenceSegs(newText);
+  const same = (x, y) => x.length === y.length && x.every((v, k) => v.kind === y[k].kind && v.text === y[k].text);
+  if (N.length === O.length + 1) {
+    const k = N.findIndex((x, i) => !O[i] || O[i].kind !== x.kind || O[i].text !== x.text);
+    if (k > 0 && N[k].kind && !O.some((x) => x.kind === N[k].kind) && same(O, N.filter((_, i) => i !== k))) return { op: 'insert', kind: N[k].kind, body: N[k].text };
+  }
+  if (O.length === N.length + 1) {
+    const k = O.findIndex((x, i) => !N[i] || N[i].kind !== x.kind || N[i].text !== x.text);
+    if (k > 0 && O[k].kind && same(N, O.filter((_, i) => i !== k))) return { op: 'delete', kind: O[k].kind };
+  }
+  if (O.length === N.length) {
+    const diff = O.map((x, i) => i).filter((i) => O[i].kind !== N[i].kind || O[i].text !== N[i].text);
+    if (diff.length === 1 && O[diff[0]].kind && O[diff[0]].kind === N[diff[0]].kind && /[.]$/.test(N[diff[0]].text)) return { op: 'rewrite', kind: N[diff[0]].kind, body: N[diff[0]].text };
+  }
+  return null;
 }
 
 /**
@@ -112,7 +183,7 @@ export const nameRow = (oldName, newName) => [[oldName], [newName]];
 export function buildAmendment(ordName, applied) {
   const lines = [`${ordName} 일부를 다음과 같이 개정한다.`];
   const blocks = []; // 조마다 { lines, same } — same: 그 조가 한 곳의 글자 하나만 바꿀 때
-  for (const art of applied) {
+  for (const art of applied.map(refineArt)) {
     const clauses = [];
     const bodies = [];
     let prev = null;
@@ -121,14 +192,15 @@ export function buildAmendment(ordName, applied) {
       clauses.push({ text: `${L}${eulReul(L)} 다음과 같이`, verb: '신설' });
       // 머리 본문이 없으면 첫 항을 조 머리 줄에 붙인다 — “제10조의2(사용자의 준수사항) ① …”
       bodies.push(...fullArticle(L, art.new, art.newTitle));
-      blocks.push({ lines: [sentence(clauses), ...bodies] });
+      blocks.push({ lines: [sentence(clauses), ...bodies], kind: 'new', art, label: L, bodies });
       continue;
     }
-    if (art.deleted) { const L = joLabel(art); blocks.push({ lines: [`${L}${eulReul(L)} 삭제한다.`] }); continue; }
+    if (art.deleted) { const L = joLabel(art); blocks.push({ lines: [`${L}${eulReul(L)} 삭제한다.`], kind: 'delete', art, label: L, bodies: [] }); continue; }
     if (art.isRewrite) {
       // 조 전체를 고쳐 씀: “제5조를 다음과 같이 한다.” + 새 조문 전체
       const L = joLabel(art);
-      blocks.push({ lines: [`${L}${eulReul(L)} 다음과 같이 한다.`, ...fullArticle(L, art.new, art.newTitle)] });
+      const body = fullArticle(L, art.new, art.newTitle);
+      blocks.push({ lines: [`${L}${eulReul(L)} 다음과 같이 한다.`, ...body], kind: 'rewrite', art, label: L, bodies: body });
       continue;
     }
 
@@ -139,9 +211,12 @@ export function buildAmendment(ordName, applied) {
     for (const e of edits) {
       const g = groups.at(-1);
       // 글자만 지우는 지시는 앞(없으면 뒤) 낱말을 붙여 바꾸기로 — 자치법규 입안 길라잡이 360쪽: “A”를 삭제한다(×), “A B”를 “A”로 한다(○)
-      const pair = e.type === 'replace' ? (e.replace ? nounUnit(e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text, [e.find, e.replace, e.times]) : deletionAsReplace(e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text, e.find, e.times)) : null;
-      if (e.type === 'replace' && g?.type === 'replace' && g.key === e.key) g.pairs.push(pair);
-      else groups.push({ ...e, pairs: pair ? [pair] : null });
+      const text0 = e.type === 'replace' ? e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text : null;
+      // 단서ㆍ후단을 통째로 새로 두거나 지우거나 고쳐 쓰는 바꾸기는 그 문형으로(tailOp) — “제6조에 단서를 다음과 같이 신설한다.”
+      const tail = e.type === 'replace' ? e.tail ?? tailOp(text0, e.find, e.replace ?? '') : null;
+      const pair = e.type !== 'replace' || tail ? null : (e.replace ? nounUnit(text0, [e.find, e.replace, e.times]) : deletionAsReplace(text0, e.find, e.times));
+      if (e.type === 'replace' && g?.type === 'replace' && g.key === e.key) { if (pair) g.pairs.push(pair); if (tail) g.tails.push(tail); }
+      else groups.push({ ...e, pairs: e.type === 'replace' ? (pair ? [pair] : []) : null, tails: tail ? [tail] : [] });
     }
     // 같은 곳에 이어서 신설하는 항·호·목은 한 절로: “제8조에 제3호 및 제4호를 각각 다음과 같이 신설”
     for (let i = groups.length - 1; i > 0; i--) {
@@ -175,24 +250,84 @@ export function buildAmendment(ordName, applied) {
         groups.splice(i, 1);
       }
     }
+    // 한 조 안에서 다른 곳도 고치면서 같은 글자를 같은 글자로 바꾸는 곳이 잇따르면 한 절로 묶는다:
+    //   “제3조제2항 중 “X”를 “Y”로 하고, 같은 조 제4항 및 제5항 중 “A”를 각각 “B”로 한다.”(길라잡이 363~364쪽 (4) “제○조제○항 및 제○항 중 … 각각”)
+    //   조 전체가 한 가지 바꾸기뿐이면 아래 only가 묶으므로 그때는 두지 않는다. 전에는 “같은 조 제4항 중 A를 B로 하며, 같은 조 제5항 중 A를 B로”처럼
+    //   절을 되풀이했다(실제 대전 개정 사례 시험 — 「대전광역시 근현대문화유산 보존 및 활용 조례」 2026. 10. 8. 개정, 2026. 12. 16.)
+    const pure = (g) => g.type === 'replace' && !g.tails.length && g.pairs?.length === 1 && g.pairs[0][1];
+    const samePair = (a, b) => a.pairs[0][0] === b.pairs[0][0] && a.pairs[0][1] === b.pairs[0][1];
+    const allSame = groups.length > 1 && groups.every((g) => pure(g) && samePair(g, groups[0]));
+    if (!allSame) {
+      for (let i = 0; i < groups.length; i++) {
+        if (!pure(groups[i])) continue;
+        let j = i + 1;
+        while (groups[j] && pure(groups[j]) && samePair(groups[j], groups[i])) j++;
+        if (j - i > 1) { groups[i].mergeWith = groups.slice(i + 1, j); groups.splice(i + 1, j - i - 1); }
+      }
+    }
     let hang1 = false; // “제N조를 제1항으로” 절은 한 번만
+    // 항이 없던 조에 항을 신설하면 기존 본문(과 각 호)이 제1항이 된다 — 법제처 입안 기준 꼴:
+    // “제3조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.”(「자치법규 입안 길라잡이」 365쪽 가)(1)) — 제목 없는 조는 “제3조를 제1항으로”
+    // 그 조의 다른 곳도 고치면 제1항으로 한 다음에 새 자리로 가리킨다(같은 쪽 가)(2)):
+    // “제6조 제목 외의 부분을 제1항으로 하고, 같은 조 제1항(종전의 제목 외의 부분) 중 “A”를 “B”로 하며, 같은 조에 제2항을 다음과 같이 신설한다.”
+    const becomes1 = !art.old.some((u) => u.level === 'hang' && !u.deleted) && groups.some((g) => g.type === 'insert' && g.level === 'hang');
+    const joLoc = { ...groups[0]?.loc, hang: 0, ho: 0, hoSub: 0, mok: 0 };
+    const eff = (loc) => (becomes1 && hang1 && !loc.hang ? { ...loc, hang: 1 } : loc);
     for (const g of groups) {
-      const L = relLoc(g.loc, prev);
-      if (g.type === 'title') {
+      if (becomes1 && !hang1 && g.type !== 'title') {
+        hang1 = true;
+        const J = `${relLoc(joLoc, prev)}${art.oldTitle ? ' 제목 외의 부분' : ''}`;
+        clauses.push({ text: `${J}${eulReul(J)} 제1항으로`, verb: '한다' });
+        prev = joLoc;
+      }
+      const moved1 = becomes1 && hang1 && !g.loc.hang; // 제1항이 된 본문ㆍ각 호를 고치는 절
+      const L = relLoc(eff(g.loc), prev) + (moved1 && g.level === 'jo' && g.type === 'replace' && art.oldTitle ? '(종전의 제목 외의 부분)' : '');
+      if (g.type === 'move') {
+        // 가운데 항을 새로 두려고 뒤 항을 내림 — “제16조제2항을 제3항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.”(길라잡이 367쪽 (2) 현행조항의 이동방식, 369쪽: 항ㆍ목은 가지번호를 쓰지 않는다)
+        const spec = (locs, first) => (locs.length === 1 ? first : locs.length === 2 ? `${first} 및 ${lastSpec(locs[1])}` : `${first}부터 ${lastSpec(locs.at(-1))}까지`);
+        const a = spec(g.fromLocs, L), b = spec(g.toLocs, lastSpec(g.toLocs[0]));
+        clauses.push({ text: `${a}${eulReul(a)} ${g.fromLocs.length > 1 ? '각각 ' : ''}${b}${euroRo(b)}`, verb: '한다' });
+      } else if (g.type === 'title') {
         const a = `(${g.oldTitle})`, b = `(${g.replace.replace(/^\(|\)$/g, '')})`;
         clauses.push({ text: `${L}의 제목 “${a}”${eulReul(a)} “${b}”${euroRo(b)}`, verb: '한다' });
+      } else if (g.type === 'replace' && g.mergeWith && !becomes1) {
+        // 위에서 묶은 같은 바꾸기 — 둘째 자리부터는 조 번호를 뗀다(“같은 조 제4항 및 제5항”, “제28조제3항제1호 및 제3항제2호”)
+        const L0 = joLabel(art);
+        const rest = g.mergeWith.map((h) => { const full = `${locKey(h.loc)}${headPart(art, h)}`; return full.startsWith(L0) && full.length > L0.length ? full.slice(L0.length) : full; });
+        const at = [`${L}${headPart(art, g)}`, ...rest];
+        const [a, b] = g.pairs[0];
+        clauses.push({ text: `${at.slice(0, -1).join(', ')} 및 ${at.at(-1)} 중 “${innerQuotes(a)}”${eulReul(a)} 각각 “${innerQuotes(b)}”${euroRo(b)}`, verb: '한다' });
+        prev = eff(g.mergeWith.at(-1).loc);
+        continue;
       } else if (g.type === 'replace') {
         // 같은 문구가 여러 곳이면 모두 바뀐다 — “A”를 각각 “B”로
         const each = (n) => (n > 1 ? '각각 ' : '');
         // 바꾸기와 삭제가 섞이면 한 절에 넣지 않고 나눈다: “… 중 “A”를 “B”로 하고, 같은 호 중 “C”를 삭제한다.”
         const chunks = [];
         for (const p of g.pairs) { const del = !p[1]; if (chunks.at(-1)?.del === del) chunks.at(-1).pairs.push(p); else chunks.push({ del, pairs: [p] }); }
-        const same = `같은 ${{ jo: '조', hang: '항', ho: '호', mok: '목' }[g.level] ?? '조'}`;
-        const part = headPart(art, g);
-        chunks.forEach((c, i) => clauses.push({
-          text: `${i ? same : L}${part} 중 ` + c.pairs.map(([a, b, n]) => (b ? `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}“${innerQuotes(b)}”${euroRo(b)}` : `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}삭제`)).join(', '),
+        const same = `같은 ${moved1 && g.level === 'jo' ? '항' : { jo: '조', hang: '항', ho: '호', mok: '목' }[g.level] ?? '조'}`;
+        const outer = moved1 && g.level === 'jo' ? outerPart(art, { ...g, type: 'x' }) : outerPart(art, g);
+        const text0 = oldTextOf(art, g);
+        // 본문과 단서(전단과 후단)를 함께 고치면 자리를 나눠 적는다 — “제○조 본문 중 “A”를 “B”로 하고, 같은 조 단서 중 “C”를 “D”로 한다.”(길라잡이 364쪽 (2))
+        // 찾을 글마다 어느 쪽인지 모두 가릴 수 있을 때만. 하나라도 양쪽에 걸치면 전처럼 자리 없이
+        const each1 = g.pairs.map((p) => sentencePart(text0, [p[0]]));
+        const parts = each1.every(Boolean) ? each1 : g.pairs.map(() => sentencePart(text0, g.pairs.map((p) => p[0])));
+        const rank = (x) => (x === ' 단서' || x === ' 후단' ? 1 : 0);
+        const order = g.pairs.map((p, k) => k).sort((x, y) => rank(parts[x]) - rank(parts[y]) || x - y);
+        chunks.length = 0;
+        for (const k of order) { const p = g.pairs[k], del = !p[1], part = parts[k]; if (chunks.at(-1)?.del === del && chunks.at(-1).part === part) chunks.at(-1).pairs.push(p); else chunks.push({ del, part, pairs: [p] }); }
+        let n0 = 0;
+        chunks.forEach((c) => clauses.push({
+          text: `${n0++ ? same : L}${outer}${c.part} 중 ` + c.pairs.map(([a, b, n]) => (b ? `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}“${innerQuotes(b)}”${euroRo(b)}` : `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}삭제`)).join(', '),
           verb: c.del ? '삭제' : '한다',
         }));
+        // 단서ㆍ후단 신설ㆍ삭제ㆍ전부개정(길라잡이 366쪽 다), 371쪽, 370쪽)
+        for (const t of g.tails) {
+          const at = `${n0++ ? same : L}${outer}`;
+          if (t.op === 'insert') { clauses.push({ text: `${at}에 ${t.kind}${eulReul(t.kind)} 다음과 같이`, verb: '신설' }); bodies.push('  ' + t.body); }
+          else if (t.op === 'delete') clauses.push({ text: `${at} ${t.kind}${eulReul(t.kind)}`, verb: '삭제' });
+          else { clauses.push({ text: `${at} ${t.kind}${eulReul(t.kind)} 다음과 같이`, verb: '한다' }); bodies.push('  ' + t.body); }
+        }
       } else if (g.type === 'delete') {
         if (g.keys) {
           const more = g.specs.slice(1);
@@ -213,27 +348,23 @@ export function buildAmendment(ordName, applied) {
         // 새 번호가 이어지는 셋 이상은 범위로: “같은 조에 제2항부터 제4항까지를 각각 다음과 같이 신설한다.”
         const spec = specs.length > 2 && consecutiveNew(g.locs, g.level, art) ? `${specs[0]}부터 ${specs.at(-1)}까지`
           : specs.length > 1 ? `${specs.slice(0, -1).join(', ')} 및 ${specs.at(-1)}` : specs[0];
-        // 항이 없던 조에 항을 신설하면 기존 본문이 제1항이 된다 — 법제처 입안 기준 꼴:
-        // “제3조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 다음과 같이 신설한다.”(「자치법규 입안 길라잡이」 365쪽) — 제목 없는 조는 “제3조를 제1항으로”
-        if (g.level === 'hang' && !hang1 && !art.old.some((u) => u.level === 'hang')) {
-          hang1 = true;
-          const J = `${relLoc(insertParent(g), prev)}${art.oldTitle ? ' 제목 외의 부분' : ''}`;
-          clauses.push({ text: `${J}${eulReul(J)} 제1항으로`, verb: '한다' });
-          prev = insertParent(g);
-        }
         // 호가 없던 곳에 제1호부터 호를 처음 두면 “제36조에 각 호를 다음과 같이 신설한다.”(길라잡이, 전반검토3 페이블 12)
         const firstHos = g.level === 'ho' && specs.length > 1 && specs[0] === '제1호' && !art.old.some((u) => u.level === 'ho' && locKey(insertParent(u)) === locKey(insertParent(g)));
-        if (firstHos) clauses.push({ text: `${relLoc(insertParent(g), prev)}에 각 호를 다음과 같이`, verb: '신설' });
-        else clauses.push({ text: `${relLoc(insertParent(g), prev)}에 ${spec}${eulReul(spec)} ${specs.length > 1 ? '각각 ' : ''}다음과 같이`, verb: '신설' });
+        const parent = g.level === 'hang' ? insertParent(g) : eff(insertParent(g));
+        if (firstHos) clauses.push({ text: `${relLoc(parent, prev)}에 각 호를 다음과 같이`, verb: '신설' });
+        else clauses.push({ text: `${relLoc(parent, prev)}에 ${spec}${eulReul(spec)} ${specs.length > 1 ? '각각 ' : ''}다음과 같이`, verb: '신설' });
         for (const k of g.keys ?? [g.key]) bodies.push(...bodyLines(withSubs(art, k)));
       }
-      prev = g.type === 'rewrite' || g.type === 'delete' ? g.lastLoc ?? g.loc : g.loc;
+      prev = eff(g.type === 'rewrite' || g.type === 'delete' ? g.lastLoc ?? g.loc : g.loc);
     }
     // 이 조가 한 가지 글자만 같은 글자로 바꾸면(여러 항·호라도) 묶을 수 있다 — 자리: “제3조제1항”, 같은 조의 다음 자리는 조 번호를 뗀 “제2항”
-    const only = groups.every((g) => g.type === 'replace' && g.pairs.length === 1 && g.pairs[0][0] === groups[0].pairs?.[0]?.[0] && g.pairs[0][1] === groups[0].pairs?.[0]?.[1]) && groups;
+    const only = !becomes1 && groups.every((g) => g.type === 'replace' && !g.tails.length && g.pairs.length === 1 && g.pairs[0][0] === groups[0].pairs?.[0]?.[0] && g.pairs[0][1] === groups[0].pairs?.[0]?.[1]) && groups;
     const L0 = joLabel(art);
     const places = only ? only.map((g, k) => { const full = `${locKey(g.loc)}${headPart(art, g)}`; return k && full.startsWith(L0) && full.length > L0.length ? full.slice(L0.length) : full; }) : [];
-    blocks.push({ lines: [sentence(clauses), ...bodies], same: only && { find: only[0].pairs[0][0], to: only[0].pairs[0][1], places } });
+    // 이어진 항ㆍ호 셋 이상은 범위로 — “제7조제1항부터 제3항까지 중 “A”를 각각 “B”로 한다.”(길라잡이 361쪽 3) 가), 364쪽 (4))
+    const ranged = only && only.length > 2 && only.every((g) => g.level === only[0].level && !headPart(art, g)) && consecutive(only.map((g) => g.loc), only[0].level, art);
+    if (ranged) places.splice(0, places.length, `${locKey(only[0].loc)}부터 ${lastSpec(only.at(-1).loc)}까지`);
+    blocks.push({ lines: [sentence(clauses), ...bodies], same: only && { find: only[0].pairs[0][0], to: only[0].pairs[0][1], places, ranged } });
   }
   // 같은 글자를 같은 글자로 바꾸기만 하면 한 문장으로(법제 문형):
   //   한 조 안   “제3조제1항 및 제2항 중 “A”를 각각 “B”로 한다.”
@@ -241,15 +372,122 @@ export function buildAmendment(ordName, applied) {
   for (let i = 0; i < blocks.length; i++) {
     const s = blocks[i].same;
     let j = i + 1;
+    // 이어진 조 여럿을 같은 방식으로 고치면 한 문장으로(길라잡이 361~362쪽 3) 가), 368쪽 (3), 371쪽):
+    //   “제58조부터 제60조까지를 각각 삭제한다.” “제58조 및 제60조를 각각 삭제한다.”
+    //   “제58조 및 제59조를 각각 다음과 같이 한다.” “제6조의2 및 제6조의3을 각각 다음과 같이 신설한다.”
+    // 삭제는 떨어진 조도 묶는다(371쪽 예시 “제2조부터 제4조까지 및 제6조를 각각 삭제한다.”). 전부개정ㆍ신설은 번호가 이어질 때만(떨어진 조는 따로 — 우리 판단)
+    const k = blocks[i].kind;
+    if (k) {
+      while (blocks[j]?.kind === k && (k === 'delete' || nextArticle(blocks[j - 1].art, blocks[j].art))) j++;
+      if (j - i > 1) {
+        const run = blocks.slice(i, j);
+        const names = [];
+        for (let a = 0; a < run.length;) {
+          let b = a + 1;
+          while (b < run.length && nextArticle(run[b - 1].art, run[b].art)) b++;
+          if (b - a >= 3) names.push(`${run[a].label}부터 ${run[b - 1].label}까지`); else names.push(...run.slice(a, b).map((x) => x.label));
+          a = b;
+        }
+        const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} 및 ${names.at(-1)}` : names[0];
+        lines.push(`${list}${eulReul(list)} 각각 ${k === 'delete' ? '삭제한다.' : k === 'new' ? '다음과 같이 신설한다.' : '다음과 같이 한다.'}`, ...run.flatMap((x) => x.bodies));
+        i = j - 1;
+        continue;
+      }
+    }
     while (s && blocks[j]?.same && blocks[j].same.find === s.find && blocks[j].same.to === s.to) j++;
     const one = j - i === 1;
-    if (one && !(s && s.places.length > 1)) { lines.push(...blocks[i].lines); continue; }
+    if (one && !(s && (s.places.length > 1 || s.ranged))) { lines.push(...blocks[i].lines); continue; }
     const at = one ? s.places : blocks.slice(i, j).map((b) => b.same.places.join('ㆍ'));
-    const spec = `${at.slice(0, -1).join(', ')} 및 ${at.at(-1)} 중 “${innerQuotes(s.find)}”${eulReul(s.find)} 각각`;
+    const spec = `${at.length > 1 ? `${at.slice(0, -1).join(', ')} 및 ${at.at(-1)}` : at[0]} 중 “${innerQuotes(s.find)}”${eulReul(s.find)} 각각`;
     lines.push(sentence([s.to ? { text: `${spec} “${innerQuotes(s.to)}”${euroRo(s.to)}`, verb: '한다' } : { text: `${spec} 삭제`, verb: '삭제' }]));
     i = j - 1;
   }
   return lines;
+}
+
+/** 두 조가 번호로 바로 이어지는가 — 현행 조는 차례(idx, applyEdits가 붙임)가 이웃, 새 조는 가지번호가 다음(제6조의2 → 제6조의3)이거나 맨 끝에서 다음 번호 */
+function nextArticle(a, b) {
+  if (a.isNew && b.isNew) return (a.jo === b.jo && (b.joSub || 0) === (a.joSub || 1) + 1) || (!a.joSub && !b.joSub && b.jo === a.jo + 1);
+  return !a.isNew && !b.isNew && a.idx != null && b.idx != null && b.idx === a.idx + 1;
+}
+
+/**
+ * 조 전체를 다시 써 준 지시(“제○조를 다음과 같이 한다.”)가 사실은 더 작은 개정인지 알아보고, 그렇다면 작은 개정으로 바꿔 돌려준다.
+ *   가) 조ㆍ항ㆍ호의 짜임과 글이 그대로이고 단서ㆍ후단 하나만 생기거나 없어지거나 바뀜 → 단서ㆍ후단 신설ㆍ삭제ㆍ전부개정(길라잡이 366ㆍ370ㆍ371쪽)
+ *   나) 항이 없던 조: 새 ①이 현행 본문과 각 호 그대로이고 ②부터 새 항 → “제○조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항을 … 신설한다.”(365쪽 가)(1))
+ *   다) 항이 있던 조: 현행 항이 모두 그대로이고 새 항이 한곳에 끼거나 끝에 붙음 → 끝이면 항 신설(367쪽 라)), 가운데면 뒤 항을 내리고 신설(367쪽 (2), 369쪽)
+ * 제목만 함께 바뀐 것은 제목 개정 절을 더한다. 그 밖(글이 바뀐 항이 있음, 항이 줄어듦 등)은 그대로 조 전부개정.
+ * 다시 써 준 글을 이렇게 작은 개정으로 알아보는 것은 우리 판단 — 바뀌지 않는 글까지 개정문에 싣지 않으려는 것(길라잡이 361쪽 취지)
+ */
+const refinedArts = new WeakMap();
+export function refineArt(art) {
+  if (!art?.isRewrite) return art;
+  if (!refinedArts.has(art)) refinedArts.set(art, tryRefine(art) ?? art);
+  return refinedArts.get(art);
+}
+function tryRefine(art) {
+  const O = (art.old ?? []).filter((u) => !u.deleted), N = art.new ?? [];
+  if (!O.length || !N.length || O[0].level !== 'jo' || N[0].level !== 'jo') return null;
+  const hasHang = (us) => us.some((u) => u.level === 'hang');
+  if ((hasHang(O) && O[0].text) || (hasHang(N) && N[0].text)) return null;
+  const sq = (x) => String(x ?? '').replace(/\s+/g, ' ').trim();
+  const joLoc = O[0].loc, k0 = O[0].key;
+  const titleEdit = sq(art.newTitle) !== sq(art.oldTitle) ? [{ type: 'title', target: k0, key: k0, loc: joLoc, level: 'jo', unit: O[0], oldTitle: art.oldTitle, replace: art.newTitle }] : [];
+  const done = (units, edits) => ({ ...art, isRewrite: false, refined: true, new: units, edits: [...titleEdit, ...edits] });
+  const keep = (u) => ({ ...u, status: 'same' });
+  // 가) 짜임이 같음
+  if (O.length === N.length && O.every((u, i) => u.key === N[i].key)) {
+    const edits = [], units = [];
+    for (let i = 0; i < O.length; i++) {
+      if (sq(O[i].text) === sq(N[i].text)) { units.push(keep(O[i])); continue; }
+      const tail = tailDiff(sq(O[i].text), sq(N[i].text));
+      if (!tail) return null;
+      units.push({ ...O[i], text: N[i].text, status: 'changed' });
+      edits.push({ type: 'replace', target: O[i].key, key: O[i].key, loc: O[i].loc, level: O[i].level, unit: O[i], find: '', replace: '', times: 1, tail });
+    }
+    return edits.length ? done(units, edits) : null;
+  }
+  const blocksOf = (us) => (hasHang(us)
+    ? us.filter((u) => u.level === 'hang').map((h) => ({ head: h, subs: us.filter((u) => u.level !== 'jo' && u.level !== 'hang' && u.loc.hang === h.loc.hang) }))
+    : [{ head: us[0], subs: us.slice(1) }]);
+  const sig = (b) => [sq(b.head.text), ...b.subs.map((u) => `${u.lead} ${sq(u.text)}`)].join('\n');
+  const OB = blocksOf(O), NB = blocksOf(N);
+  if (!hasHang(N) || NB.length <= OB.length) return null;
+  const ins = (b) => [b.head, ...b.subs].map((u) => ({ ...u, status: 'inserted' }));
+  const insEdit = (b) => ({ type: 'insert', target: b.head.key, key: b.head.key, loc: b.head.loc, level: 'hang', unit: null });
+  // 나) 항이 없던 조에 ②부터 새 항
+  if (!hasHang(O)) {
+    if (sig(NB[0]) === sig(OB[0])) return done([...O.map(keep), ...NB.slice(1).flatMap(ins)], NB.slice(1).map(insEdit));
+    // 첫 문장도 낱말 몇 개만 바뀌었으면(“1주일” → “2주일”) 그 자구 바꾸기와 새 항 신설로 —
+    //   “제6조 제목 외의 부분을 제1항으로 하고, 같은 조 제1항(종전의 제목 외의 부분) 중 …를 …로 하며, 같은 조에 제2항을 … 신설한다.”(길라잡이 365쪽 가)(2), Codex 깨뜨려 보기 x-12)
+    const subSig = (b) => b.subs.map((u) => `${u.lead} ${sq(u.text)}`).join('\n');
+    if (subSig(NB[0]) !== subSig(OB[0])) return null;
+    const wa = sq(OB[0].head.text).split(' '), wb = sq(NB[0].head.text).split(' ');
+    while (wa.length && wb.length && wa[0] === wb[0]) { wa.shift(); wb.shift(); }
+    while (wa.length && wb.length && wa.at(-1) === wb.at(-1)) { wa.pop(); wb.pop(); }
+    const find = wa.join(' '), rep = wb.join(' ');
+    // 바뀐 곳이 한 덩어리이고 현행에 한 번만 나올 때만(아니면 조 전체 고쳐 쓰기 그대로)
+    if (!find || !rep || wa.length > 4 || wb.length > 4 || sq(OB[0].head.text).split(find).length !== 2) return null;
+    const head = O[0];
+    const changed = { ...head, text: NB[0].head.text, status: 'changed' };
+    return done([changed, ...O.slice(1).map(keep), ...NB.slice(1).flatMap(ins)],
+      [{ type: 'replace', target: head.key, key: head.key, loc: head.loc, level: head.level, unit: head, find, replace: rep, times: 1 }, ...NB.slice(1).map(insEdit)]);
+  }
+  // 다) 현행 항은 그대로, 새 항이 한곳에
+  const at = []; // 현행 항 → 새 자리
+  let j = 0;
+  for (const b of OB) { while (j < NB.length && sig(NB[j]) !== sig(b)) j++; if (j >= NB.length) return null; at.push(j++); }
+  const extra = NB.map((_, x) => x).filter((x) => !at.includes(x));
+  if (extra.at(-1) - extra[0] + 1 !== extra.length) return null;
+  const units = [keep(O[0])], moved = [];
+  NB.forEach((b, x) => {
+    const i = at.indexOf(x);
+    if (i < 0) units.push(...ins(b));
+    else if (i === x) units.push(...[OB[i].head, ...OB[i].subs].map(keep));
+    else { moved.push({ from: OB[i].head, to: b.head }); units.push({ ...b.head, status: 'moved', from: OB[i].head }, ...b.subs.map((u) => ({ ...u, status: 'moved', under: true }))); }
+  });
+  const mv = moved.length ? [{ type: 'move', target: moved[0].from.key, key: moved[0].from.key, loc: moved[0].from.loc, level: 'hang', unit: moved[0].from, fromLocs: moved.map((m) => m.from.loc), toLocs: moved.map((m) => m.to.loc), lastLoc: moved.at(-1).from.loc }] : [];
+  return done(units, [...mv, ...extra.map((x) => insEdit(NB[x]))]);
 }
 
 /**
@@ -258,17 +496,36 @@ export function buildAmendment(ordName, applied) {
  * 뺀 글이 단위 안에 같은 횟수로 나올 때만(더 많이 걸리면 다른 곳까지 바뀐다)
  */
 export function nounUnit(text, pair) {
-  const [a, b, n = 1] = pair;
+  let [a, b, n = 1] = pair;
   const t = String(text ?? '');
+  // 앞뒤에 함께 적어 준 같은 낱말은 뺀다 — “50퍼센트 경감”을 “70퍼센트 경감”으로 → “50퍼센트”를 “70퍼센트”로
+  //   (길라잡이 358쪽 가): 인용대상 자구는 개정내용과 관련 있는 최소한의 명사 단위). 줄인 글이 단위 안에 같은 횟수로 나오고 괄호ㆍ따옴표 짝이 맞을 때만
+  {
+    const wa = a.split(' '), wb = b.split(' ');
+    // 괄호ㆍ따옴표가 든 낱말은 떼지 않는다 — 약칭 정의 “(이하 "제한장소"라 한다)”는 통째로 바꾼다(괄호 안 조각으로 자르지 않음)
+    const plain = (w) => !/[()\[\]「」『』“”‘’"'<>]/.test(w);
+    while (wa.length > 1 && wb.length > 1 && wa.at(-1) === wb.at(-1) && plain(wa.at(-1))) { wa.pop(); wb.pop(); }
+    while (wa.length > 1 && wb.length > 1 && wa[0] === wb[0] && plain(wa[0])) { wa.shift(); wb.shift(); }
+    const a2 = wa.join(' '), b2 = wb.join(' ');
+    const paired = (s) => [['(', ')'], ['“', '”'], ['‘', '’'], ['「', '」'], ['[', ']']].every(([o, c]) => s.split(o).length === s.split(c).length) && (s.split('"').length - 1) % 2 === 0;
+    // 줄이지 않는 경우(우리 판단): 한쪽이 다른 쪽에 들어 있음(“2주의 미만의” → “2주 미만의”처럼 글자를 넣고 빼는 바꾸기는 이웃 낱말이 있어야 읽힌다),
+    //   숫자만 남음(“100분의 90” → “90”은 한 단위를 쪼갠다)
+    const han = (s) => /[가-힣]/.test(s);
+    if (a2 !== a && a2.trim() && b2.trim() && !a2.includes(b2) && !b2.includes(a2) && han(a2) && han(b2) && paired(a2) && paired(b2) && t.split(a2).length - 1 === n) { a = a2; b = b2; pair = [a, b, n]; }
+  }
   // 받침에 맞는 조사만(‘휴가’의 ‘가’, ‘마을’의 ‘을’을 조사로 잘못 보지 않게): 을ㆍ은ㆍ으로는 받침 뒤, 를ㆍ는ㆍ로는 받침 없는 말 뒤, 에게ㆍ에서는 어디든
-  const m = a.match(/(?<=[가-힣)」”])(을|를|은|는|으로|로|에게|에서)$/);
+  // ‘에’ㆍ‘의’ㆍ‘와’ㆍ‘과’도 — “금융기관에”를 “은행에”로 → “금융기관”을 “은행”으로(Codex 깨뜨려 보기 x-14). 줄인 글이 같은 횟수로 나올 때만(아래)
+  const m = a.match(/(?<=[가-힣)」”])(을|를|은|는|으로|로|에게|에서|에|의|와|과)$/);
   if (!m || !b.endsWith(m[1])) return pair;
   const jong = (s) => { const c = s.charCodeAt(s.length - 1) - 0xac00; return c >= 0 && c < 11172 ? c % 28 : -1; };
-  const fits = (stem) => { const j = jong(stem); if (j < 0) return false; return { 을: j > 0, 은: j > 0, 으로: j > 0 && j !== 8, 를: j === 0, 는: j === 0, 로: j === 0 || j === 8, 에게: true, 에서: true }[m[1]]; };
+  const fits = (stem) => { const j = jong(stem); if (j < 0) return false; return { 을: j > 0, 은: j > 0, 으로: j > 0 && j !== 8, 를: j === 0, 는: j === 0, 로: j === 0 || j === 8, 에게: true, 에서: true, 에: true, 의: true, 와: j === 0, 과: j > 0 }[m[1]]; };
   if (!fits(a.slice(0, -m[1].length)) || !fits(b.slice(0, -m[1].length))) return pair;
   const a2 = a.slice(0, -m[1].length), b2 = b.slice(0, -m[1].length);
   if (a2.length < 2 || b2.length < 1 || /\s$/.test(a2) || /\s$/.test(b2)) return pair;
   if (t.split(a2).length - 1 !== n) return pair;
+  // 글자를 넣거나 빼기만 하는 바꾸기(“2주의 미만의” → “2주 미만의”)는 뒤 조사까지 있어야 읽힌다 — 한쪽이 다른 쪽의 글자를 차례대로 다 품으면 떼지 않는다(우리 판단)
+  const sub = (x, y) => { let k = 0; for (const ch of y) if (ch === x[k]) k++; return k === x.length; };
+  if (/^(?:에|의|와|과)$/.test(m[1]) && (sub(a2.replace(/\s/g, ''), b2.replace(/\s/g, '')) || sub(b2.replace(/\s/g, ''), a2.replace(/\s/g, '')))) return pair;
   return [a2, b2, n];
 }
 
@@ -429,6 +686,13 @@ export function changedCell(oldText, newText) {
   return (d.match(/-{3,}/g) ?? []).length >= 3 ? newText : d;
 }
 
+/** 단서ㆍ후단을 통째로 고쳐 쓴 줄의 개정안 칸 — 그대로인 본문은 줄표, 새 단서ㆍ후단은 전문(“------. 다만, ….”) */
+function tailCell(oldText, newText) {
+  const O = sentenceSegs(oldText), N = sentenceSegs(newText);
+  if (tailDiff(oldText, newText)?.op !== 'rewrite') return changedCell(oldText, newText);
+  return N.map((x, i) => (x.text === O[i].text ? dashLine(x.text) : x.text)).join(' ');
+}
+
 const leadRange = (a, b) => (a === b ? a : `${a} ∼ ${b}`);
 
 /**
@@ -436,7 +700,7 @@ const leadRange = (a, b) => (a === b ? a : `${a} ∼ ${b}`);
  */
 export function buildCompareRows(applied) {
   const rows = [];
-  for (const art of applied) {
+  for (const art of applied.map(refineArt)) {
     const L = joLabel(art);
     // 신설·삭제 조는 개정문 본문과 같은 꼴 — 첫 항은 조 머리 줄에 붙이고, 항·호·목은 단계마다 들여 쓴다
     if (art.isNew) { rows.push([['<신  설>'], fullArticle(L, art.new, art.newTitle)]); continue; }
@@ -449,7 +713,11 @@ export function buildCompareRows(applied) {
 
     const byKey = new Map(art.new.map((u) => [u.key, u]));
     const oldByKey = new Map(art.old.map((u) => [u.key, u]));
-    const touched = (u) => u.status !== 'same' || art.new.some((x) => x !== u && x.status !== 'same' && isUnder(x.loc, u.loc));
+    // 조 바로 아래 호(항 없음)는 새 항에 딸린 같은 번호 호(제4조제3항제1호)를 제 것으로 보지 않는다
+    const touched = (u) => u.status !== 'same' || art.new.some((x) => x !== u && x.status !== 'same' && isUnder(x.loc, u.loc) && (u.level === 'jo' || u.level === 'hang' || (x.loc.hang || 0) === (u.loc.hang || 0)));
+    // 단서ㆍ후단을 통째로 고쳐 쓴 단위(개정문 “… 단서를 다음과 같이 한다.”)는 개정안 칸도 그 꼴로
+    const tailRw = new Set(art.edits.filter((e) => e.type === 'replace' && (e.tail ?? tailOp(e.unit?.text, e.find, e.replace ?? ''))?.op === 'rewrite').map((e) => e.key));
+    const cellOf = (key, o, n) => (tailRw.has(key) ? tailCell(o, n) : changedCell(o, n));
     const head = byKey.get(L) ?? art.new[0];
     const titleChanged = art.newTitle !== art.oldTitle;
     const children = (parentLoc, level) => art.new.filter((u) => u.level === level && isDirectChild(u.loc, parentLoc, level));
@@ -459,7 +727,7 @@ export function buildCompareRows(applied) {
     const headText = oldByKey.get(L)?.text ?? '';
     let pendingHead = null; // 머리 본문이 비어 있으면 첫 항과 한 줄로
     if (headText) {
-      const newText = head.status === 'changed' ? changedCell(headText, head.text) : dashLine(headText);
+      const newText = head.status === 'changed' ? cellOf(head.key, headText, head.text) : dashLine(headText);
       // 항이 없던 조에 제2항을 신설하면 기존 본문이 제1항이 된다 — 개정안 쪽 본문 앞에 ①
       const becomesHang1 = !art.old.some((u) => u.level === 'hang') && art.new.some((u) => u.level === 'hang' && u.status === 'inserted');
       const row = [[`${oldHead} ${headText}`], [`${titleChanged ? newHead : oldHead} ${becomesHang1 ? '① ' : ''}${newText}`]];
@@ -485,8 +753,10 @@ export function buildCompareRows(applied) {
           pushRow('<신  설>', subs.length ? [display(u), ...subs.map((x) => '  '.repeat(depth(x.level) - depth(u.level)) + display(x))] : display(u), indent);
           continue;
         }
+        // 번호만 옮긴 항 — “③ (현행 제2항과 같음)”, 딸린 호는 따로 싣지 않는다
+        else if (u.status === 'moved') { if (!u.under) pushRow(display(u.from), `${u.lead} (현행 ${lastSpec(u.from.loc)}과 같음)`, indent); continue; }
         else if (u.status === 'deleted') pushRow(display(old), '<삭  제>', indent, u.lead);
-        else if (u.status === 'changed') attachMarks(pushRow(display(old), `${u.lead} ${changedCell(old.text, u.text)}`, indent), { oldBody: old.text, newBody: u.text });
+        else if (u.status === 'changed') attachMarks(pushRow(display(old), `${u.lead} ${cellOf(u.key, old.text, u.text)}`, indent), { oldBody: old.text, newBody: u.text });
         else pushRow(display(old), old.text ? `${u.lead} ${dashLine(old.text)}` : u.lead, indent);
         const next = { hang: 'ho', ho: 'mok' }[level];
         if (next) emitLevel(u.loc, next, indent + 1);
@@ -504,6 +774,8 @@ export function buildCompareRows(applied) {
       return rows.at(-1);
     };
     const hasHang = art.new.some((u) => u.level === 'hang');
+    // 항이 없던 조에 항을 새로 두면 현행 각 호는 제1항 아래에 그대로 남는다 — 새 항보다 먼저 싣는다
+    if (hasHang && art.new.some((u) => u.level === 'ho' && !u.loc.hang)) emitLevel(head.loc, 'ho', 1);
     emitLevel(head.loc, hasHang ? 'hang' : 'ho', 1);
     if (pendingHead) rows.push([[pendingHead[0]], [pendingHead[1]]]);
   }
@@ -522,6 +794,11 @@ function isDirectChild(loc, parent, level) {
 
 export function selfCheck(amendLines, compareRows) {
   const amend = parseAmendment(amendLines.slice(1)); // 첫 줄 "○○ 일부를 다음과 같이 개정한다." 제외
+  // “제6조 제목 외의 부분을 제1항으로 하고, 같은 조 제1항(종전의 제목 외의 부분) 중 …” — 우리 대비표는 그 변경을 조 머리 줄(“제6조(…) ① …”)과
+  // 조 바로 아래 호 줄에 싣는다. 대조기가 같은 자리로 보게 제1항으로 옮긴 조의 글자 바꾸기는 옮기기 전 자리로 돌려 견준다
+  for (const mv of amend.ops.filter((o) => o.type === 'move' && o.to?.hang === 1 && !o.loc.hang && !o.loc.ho && (!o.part || o.part === '제목 외의 부분'))) {
+    for (const o of amend.ops) if (o.type === 'replace' && o.loc.jo === mv.loc.jo && (o.loc.joSub || 0) === (mv.loc.joSub || 0) && o.loc.hang === 1) o.loc = { ...o.loc, hang: 0 };
+  }
   // 우리가 만든 대비표는 늘 조문형 — 제명 행만 있는 개정(제명만 바꿈)도 지침형으로 읽지 않게
   const table = parseCompareTables([{ rows: [[['현      행'], ['개   정   안']], ...compareRows] }], { article: true });
   return { amend, table, check: verifyBill(amend, table) };
@@ -535,27 +812,44 @@ export function selfCheck(amendLines, compareRows) {
  * 조로 나누기 전에 묶는다: “다만, …” 단서는 앞 문장에 이어 붙이고, ①에 이어지는 ②·③ 항은 한 조로 (23차 E3)
  */
 export function numberAddenda(addenda) {
-  const list = (addenda ?? []).map((s) => String(s).trim()).filter(Boolean);
+  // “부칙”·“부 칙 <제 호, …>” 머리만 있는 줄은 버린다 — 머리는 서식이 한 번 찍는다(길라잡이 343쪽 3. 가., 정답지 t-15)
+  let list = (addenda ?? []).map((s) => String(s).trim()).filter(Boolean).filter((s) => !/^부\s*칙(?:\s*[<(\[【〈][^>)\]】〉]*[>)\]】〉])?$/.test(s));
+  // 옛 항 방식 부칙(“① 이 조례는 … ② 이 조례 시행 전에 …”) — 지금은 조로 나눈다(길라잡이 285쪽 1. 나. 1) ②, 주 220).
+  //   첫 줄이 ①이고 모든 줄이 ①②…(또는 “다만,” 단서)로 이어질 때만 원문자를 떼어 문장으로 보고 아래에서 조로 나눈다
+  const numbered = list.filter((s) => !/^다만\s*[,，]/.test(s));
+  if (numbered.length >= 2 && /^①/.test(list[0]) && numbered.every((s, k) => s.startsWith('①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[k]))) {
+    list = list.map((s) => s.replace(/^[①-⑳]\s*/, ''));
+  }
   // 조 머리는 제목 괄호까지 — “제5조의 개정규정은 …”으로 시작하는 적용례 문장은 조 머리가 아니다
   // 조가 하나뿐인 부칙(“제1조(시행일) …”만)은 조 머리를 뗀다 — 부칙은 둘 이상의 규정일 때만 조로 나눈다(전반검토3 페이블 15)
   const heads = list.filter((s) => /^제\s*\d+\s*조(?:의\s*\d+)?\s*\([^)]*\)/.test(s));
-  if (heads.length === 1 && heads[0] === list[0] && /^제\s*1\s*조/.test(list[0])) return [list[0].replace(/^제\s*1\s*조\s*\([^)]*\)\s*/, ''), ...list.slice(1)];
-  if (heads.length) return list;
+  if (list.length === 1 && heads.length === 1) return [list[0].replace(/^제\s*\d+\s*조(?:의\s*\d+)?\s*\([^)]*\)\s*/, '')];
+  // 조 머리가 있는 줄과 없는 줄이 섞였거나(“제1조(시행일) …” + “(경과조치) …”), 제목이 겹친 것(“제2조(경과조치) (경과조치) …”, “[경과조치]”)은
+  // 머리를 떼어 제목만 괄호로 남긴 뒤 처음부터 차례로 번호를 다시 매긴다. 이미 조로 나눈 글이라 줄은 쪼개지 않는다 (전반검토3 Antigravity 12, 2026. 12. 15.)
+  const own = (x) => x.match(/^[(（[［]\s*([^()（）[\]［］]{1,20}?)\s*[)）\]］]\s*/);
+  const unhead = (x) => {
+    const m = x.match(/^제\s*\d+\s*조(?:의\s*\d+)?\s*\(([^)]*)\)\s*/);
+    let t = m ? m[1].replace(/\s+/g, ' ').trim() : '', body = m ? x.slice(m[0].length) : x; // 제목 띄어쓰기는 그대로(“사용료 감면에 관한 경과조치”)
+    for (let o = own(body); o; o = own(body)) { const ot = o[1].replace(/\s+/g, ' ').trim(); if (t && ot.replace(/\s/g, '') !== t.replace(/\s/g, '')) break; t = t || ot; body = body.slice(o[0].length); }
+    return t ? `(${t}) ${body}` : body;
+  };
+  const headed = heads.length > 0;
+  const work = headed ? list.map(unhead) : list;
   const group = (items) => {
     const groups = []; // 조 하나 = 줄(항) 여럿
     for (const s of items) {
       const g = groups.at(-1);
       if (g && /^다만\s*[,，]/.test(s)) g[g.length - 1] += ` ${s}`;
-      else if (g && /^[②-⑳]/.test(s) && /^[①-⑳]/.test(g[0])) g.push(s);
+      else if (g && /^[②-⑳]/.test(s) && /^[①-⑳]/.test(g[0].replace(/^[(（[［][^)）\]］]*[)）\]］]\s*/, ''))) g.push(s);
       else groups.push([s]);
     }
     return groups;
   };
   // 한 문자열에 시행일·경과조치 두 문장이 함께 오면 “다.” 뒤에서 문장으로 쪼갠 다음 묶는다(24차 L17)
   //   “1.”·“가.” 같은 호·목, 후단(“이 경우”) 앞에서는 쪼개지 않는다. 단서(“다만,”)는 위 묶기에서 앞 문장에 다시 붙는다
-  const split = list.flatMap((s) => s.split(/(?<=다\.)\s+(?![0-9]+\.|[가-하]\.|이\s*경우|이때)(?=\S)/));
+  const split = headed ? work : list.flatMap((s) => s.split(/(?<=다\.)\s+(?![0-9]+\.|[가-하]\.|이\s*경우|이때)(?=\S)/));
   let groups = group(split);
-  if (groups.length < 2) groups = group(list); // 쪼개도 조가 하나면 원래 글 그대로
+  if (groups.length < 2) groups = group(work); // 쪼개도 조가 하나면 원래 글 그대로
   if (groups.length < 2) return groups.flat().map((x, k) => (k === 0 ? x.replace(/^[(（]\s*(?:시행일|경과조치|적용례|다른\s*\S+의\s*개정)\s*[)）]\s*/, '') : x)); // 부칙이 하나면 제목 없이
   // 제목은 조 전체 글로 — 단서를 붙인 시행일 조(“… 시행한다. 다만, …”)도 시행일
   const title = (t, i) => (i === 0 && /시행한다(?:\.|$)/.test(t) ? '시행일'
@@ -564,9 +858,9 @@ export function numberAddenda(addenda) {
     : /일부를\s*다음과\s*같이\s*개정한다/.test(t) ? '다른 조례의 개정' : '');
   return groups.flatMap((g, i) => {
     // AI가 문장 앞에 제목만 괄호로 붙였으면(“(경과조치) 이 학칙 시행 당시 …”) 그 제목을 쓰고 괄호는 뗀다 — 제목이 두 번 붙지 않게(2026. 12. 15.)
-    const own = g[0].match(/^[(（]\s*([^()（）]{1,20}?)\s*[)）]\s*/);
-    const body = own ? g[0].slice(own[0].length) : g[0];
-    const t = own ? own[1].replace(/\s+/g, '') : title([body, ...g.slice(1)].join(' '), i);
+    const o = own(g[0]);
+    const body = o ? g[0].slice(o[0].length) : g[0];
+    const t = o ? o[1].replace(/\s+/g, ' ').trim() : title([body, ...g.slice(1)].join(' '), i);
     return [`제${i + 1}조${t ? `(${t})` : ''} ${body}`, ...g.slice(1)];
   });
 }
@@ -592,7 +886,8 @@ function addendaSelf(addenda, self) {
 }
 
 export function addendaForKind(addenda, kind, self = null) {
-  if (self && self !== kind) return addendaSelf(addenda, self);
+  // 본문이 “이 학칙”ㆍ“이 규정”인 훈령ㆍ예규도 행정규칙이라 공포가 아니라 발령이다(정답지 h-02)
+  if (self && self !== kind) return addendaSelf(addenda, self).map((x) => (kind === '훈령' || kind === '예규' ? String(x).replace(/공포한\s*날/g, '발령한 날') : x));
   // 훈령·예규: “이 조례는 공포한 날부터” → “이 훈령은 발령한 날부터”(행정규칙은 공포가 아니라 발령)
   if (kind === '훈령' || kind === '예규') {
     const J = kind === '훈령' ? { 는: '은', 가: '이', 를: '을', 로: '으로', 와: '과' } : { 는: '는', 가: '가', 를: '를', 로: '로', 와: '와' };

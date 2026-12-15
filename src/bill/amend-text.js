@@ -57,7 +57,8 @@ const LOOKS_INSTR = /(?:을|를)\s.*(?:신설한다|삭제한다|(?:으로|로) 
 
 // 별표·서식 개정 지시: “별지 제13호서식 및 별지 제14호서식을 각각 별지와 같이 신설한다.”, “별표 1을 별표와 같이 한다.”
 // 내용이 첨부(표·서식)라 글자로 대조하지 않는다 — 앞 지시의 신설 본문으로 붙지 않게 지시로만 읽는다
-const ANNEX_INSTR = /^(?:별표|별지)\s*(?:제\s*)?\d.*?(?:신설한다|삭제한다|(?:으로|로) 한다|(?:와|과) 같이 한다|다음과 같이 한다)\.?$/;
+// 표준 밖 꼴(“별표 1의 … 최소 징계양정 기준을 감봉으로 상향한다.” — 지방공무원 징계규칙 일부개정안, “【별지 제1호서식】중 …” — 학교급식법 시행규칙 일부개정령안, 2026. 12. 입법예고)도 별표 지시로 드러낸다
+const ANNEX_INSTR = /^[【[]?\s*(?:별표|별지)\s*(?:제\s*)?\d.*?(?:신설한다|삭제한다|(?:으로|로) 한다|(?:와|과) 같이 한다|다음과 같이 한다|[가-힣]+한다)\.?$/;
 const isAnnexInstruction = (line) => ANNEX_INSTR.test(line.trim());
 
 /**
@@ -136,7 +137,7 @@ function readLocs(s, base, relativeFirst = false) {
   let rest = s.slice(first.len);
   let cur = [first.loc];
   const midPart = () => {
-    const m = rest.match(/^\s*(각 [호목] 외의 부분)(?=\s*(?:및|ㆍ|,))/);
+    const m = rest.match(/^\s*(각 [호목] 외의 부분(?:\s+(?:본문|단서|전단|후단))?)(?=\s*(?:및|ㆍ|,))/); // “제9조 각 호 외의 부분 본문 및 제11조 중” — 우리 render가 만드는 꼴(Antigravity 14)
     if (m) { parts.set(cur.at(-1), m[1]); rest = rest.slice(m[0].length); }
   };
   const range = () => {
@@ -309,13 +310,23 @@ function leadMatches(lead, loc) {
  * 개정문 줄 목록 → { ops, instructions }
  * instructions[i] = { text, opIndexes, body }  (보고서에서 원문 지시와 해석을 나란히 보여 주려고 보존)
  */
+/**
+ * 법제처 표준과 조금 다른 지시 꼴을 표준 꼴로(실제 입법예고안, 2026. 12.):
+ *   “제7조의2제7항을 다음과 같이 개정한다.” → “… 다음과 같이 한다.”(지방공무원 복무규정 일부개정령안)
+ *   “제4장에 제80조의2를 다음과 같이 신설한다.” → “제80조의2를 다음과 같이 신설한다.”(주택법 시행령 일부개정령안 — 장은 놓일 자리 안내일 뿐)
+ */
+const normInstr = (s) => s
+  .replace(/다음과\s*같이\s*개정한다(\.?)$/, '다음과 같이 한다$1')
+  .replace(/다음과\s*같이\s*개정하고\s*,/g, '다음과 같이 하고,')
+  .replace(/^(\s*)제\d+(?:장|절)(?:의\d+)?(?:제\d+절(?:의\d+)?)?에\s+(?=제\d+조(?:의\d+)?\s*(?:을|를)\s*(?:각각\s*)?다음과\s*같이\s*신설)/, '$1');
+
 export function parseAmendment(lines) {
   const ops = [];
   const instructions = [];
   let ctx = null;
   let cur = null;
   for (const raw of lines) {
-    const line = raw.replace(/\s+$/, '');
+    const line = normInstr(raw.replace(/\s+$/, ''));
     if (!line.trim()) continue;
     if (isAnnexInstruction(line)) {
       ops.push({ type: 'annex', text: line.trim() });

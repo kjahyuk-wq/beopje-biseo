@@ -47,12 +47,12 @@ test('이름으로 종류를 알 수 없는 학칙은 조례로 짐작하지 않
   assert.match(r.text, /kind/);
 });
 
-test('훈령: 안 제목 “일부개정규정안”, 부칙 “이 훈령은 발령한 날부터”', async () => {
+test('훈령: 안 제목 “일부개정규정안”, 부칙은 본문의 자기 이름대로 “이 학칙은 발령한 날부터”(정답지 h-02)', async () => {
   const r = await call('make_amendment_text', { ...base, kind: '훈령', edits: [EDIT9] });
   assert.ok(!r.isError, r.text);
   assert.equal(r.data.종류, '훈령');
   assert.equal(r.data.안_제목, `${NAME} 일부개정규정안`);
-  assert.deepEqual(r.data.부칙, ['이 훈령은 발령한 날부터 시행한다.']);
+  assert.deepEqual(r.data.부칙, ['이 학칙은 발령한 날부터 시행한다.']);
   assert.match(r.data.개정문, /^대전광역시인재개발원 학칙 일부를 다음과 같이 개정한다\./);
   assert.match(r.data.자체_대조, /일치|맞음|오류 없/);
   assert.doesNotMatch(r.data.자체_대조, /오류 \d/);
@@ -114,7 +114,8 @@ test('별지 서식 글자 바꾸기: 같은 글자는 “각각”으로 한 �
   assert.ok(!r.isError, r.text);
   const lines = r.data.개정문.split('\n');
   // 고칠 곳(where)이 있는 서식은 개정문에도 그 곳을 쓴다 — 대비표와 같게(전반검토3 Codex 3, 길라잡이 386쪽)
-  assert.ok(lines.includes('별지 제1호서식 허가원 중 결재란 중 “교학과장”을 “교육운영과장”으로 한다.'), r.data.개정문);
+  // 자리 이름의 ‘중’은 ‘의’로 이어 “… 중 … 중”으로 겹치지 않게(정답지 g-06, 우리 판단)
+  assert.ok(lines.includes('별지 제1호서식 허가원의 결재란 중 “교학과장”을 “교육운영과장”으로 한다.'), r.data.개정문);
   assert.ok(lines.includes('별지 제4호서식 중 “교학과장”을 “교육운영과장”으로 한다.'), r.data.개정문);
   assert.ok(lines.includes('별지 제2호서식 중 “제9조에 따라”를 “제9조 및 제11조에 따라”로 한다.'));
   assert.ok(lines.findIndex((l) => l.startsWith('별지')) > lines.findIndex((l) => l.includes('제11조제9호')), '서식은 조문 뒤');

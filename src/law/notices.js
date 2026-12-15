@@ -47,6 +47,9 @@ export function placeOf(org) {
 /** 제목 → 종류 (조례·규칙·훈령·예규·기타) */
 export function kindOf(title) {
   const t = String(title ?? '');
+  // 괄호 밖 본제목이 “… 조례 일부개정조례안”·“… 조례안”이면 괄호 속 ‘시행규칙’(“(시행규칙 폐지 포함)”)보다 조례가 먼저(전반검토3 안티그래비티 22, 우리 판단)
+  const main = t.replace(/\([^)]*\)/g, ' ');
+  if (!/시행규칙/.test(main) && /조례\s*(?:(?:일부|전부)\s*)?개정\s*조례\s*안|조례\s*(?:\(\s*안\s*\)|안)/.test(main)) return '조례';
   // ‘○○ 조례 시행규칙안’·‘… 시행규칙(안)’은 규칙 — 이름에 ‘조례’가 들어 있어도 먼저 본다
   if (/시행규칙/.test(t)) return '규칙';
   if (/조례\s*(?:\S*안)/.test(t) || /조례안/.test(t)) return '조례';
@@ -189,16 +192,19 @@ export async function refreshNotices({ days = 45, detailMax = 200, request = eli
  * 거르기 — { sido, sigungu, q(낱말, 띄어 쓰면 모두 들어간 것), status: 'open'|'closed'|'', kind }
  *   sigungu '본청'이면 시·도 본청만. 마감이 가까운 순(의견 받는 중), 지난 것은 최근 순
  */
-export function queryNotices(data, { sido = '', sigungu = '', q = '', same = '', status = 'open', kind = '', today = iso(new Date()), limit = 300 } = {}) {
+export function queryNotices(data, { sido = '', sigungu = '', q = '', same = '', except = '', status = 'open', kind = '', today = iso(new Date()), limit = 300 } = {}) {
   const words = String(q).trim().split(/\s+/).filter(Boolean).map((w) => w.toLowerCase());
   const list = data.items.map(enrich).filter((x) => (!sido || x.sido === sido)
     && (!sigungu || (sigungu === '본청' ? !x.sigungu : x.sigungu === sigungu))
     && (!kind || x.kind === kind)
     && (!same || sameOrdinance(x, flat(same)))
+    // 건강검진 보고서의 “다른 지자체 N곳” 링크 — 보고서가 뺀 우리 기관(exceptOrg)을 목록에서도 뺀다(전반검토3 안티그래비티 22)
+    && (!except || x.org !== except)
     && words.every((w) => `${x.title} ${x.org}`.toLowerCase().includes(w))
-    && (status === 'open' ? x.deadline >= today : status === 'closed' ? x.deadline < today : true));
-  // 공고일이 빈 줄은 마감일도 없다(deadline null) — 정렬·남은 날 계산에서 오류가 나지 않게
-  list.sort(status === 'open' ? (a, b) => a.deadline.localeCompare(b.deadline) || b.noticedAt.localeCompare(a.noticedAt) : (a, b) => String(b.noticedAt ?? '').localeCompare(String(a.noticedAt ?? '')));
+    // 마감일을 모르는 줄(공고일이 비어 deadline null)은 ‘진행’ 쪽에 ‘마감일 미상’으로 둔다 — 진행·마감 어디에도 안 보이던 것(전반검토3 안티그래비티 22, 놓침 금지)
+    && (status === 'open' ? !x.deadline || x.deadline >= today : status === 'closed' ? !!x.deadline && x.deadline < today : true));
+  // 공고일이 빈 줄은 마감일도 없다(deadline null) — 정렬·남은 날 계산에서 오류가 나지 않게(미상은 진행 목록 맨 뒤)
+  list.sort(status === 'open' ? (a, b) => String(a.deadline ?? '9999').localeCompare(String(b.deadline ?? '9999')) || String(b.noticedAt ?? '').localeCompare(String(a.noticedAt ?? '')) : (a, b) => String(b.noticedAt ?? '').localeCompare(String(a.noticedAt ?? '')));
   return list.slice(0, limit).map((x) => ({ ...x, url: noticeUrl(x), dday: x.deadline ? Math.round((new Date(x.deadline + 'T00:00:00Z') - new Date(today + 'T00:00:00Z')) / 864e5) : null }));
 }
 
@@ -275,6 +281,6 @@ export function noticeMatcher(data, { exceptOrg = '' } = {}) {
     const nm = String(name).trim(), o = String(org ?? '').trim();
     const head = [o, o.split(/\s+/).at(-1)].find((hd) => hd && nm.startsWith(hd));
     const label = head ? nm.slice(head.length).trim() : nm;
-    return orgs.length ? { n: orgs.length, orgs, same: label || core } : null;
+    return orgs.length ? { n: orgs.length, orgs, same: label || core, ...(exceptOrg ? { except: exceptOrg } : {}) } : null;
   };
 }

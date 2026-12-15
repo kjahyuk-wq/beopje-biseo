@@ -168,7 +168,7 @@ export function buildStats(entries = collectCheckups(), scope = {}) {
     return {
       org: r.home.org, sido: r.home.org.match(SIDO)?.[1] ?? r.home.org.split(' ')[0], level: r.home.level, date: r.date,
       dataFrom: r.dataFrom ?? r.date, dataTo: r.dataTo ?? r.date, dataMain: r.dataMain ?? r.date,
-      ordinances: r.ordinances, citations: r.citations, high: s.high, medium: s.medium, gaps: r.gaps?.length ?? s.gaps ?? 0, gapsMust: s.gapsMust ?? 0, gapsAsk: s.gapsAsk ?? 0, gapsRest: s.gapsRest ?? 0,
+      ordinances: r.ordinances, kinds: r.kinds ?? null, citations: r.citations, high: s.high, medium: s.medium, gaps: r.gaps?.length ?? s.gaps ?? 0, gapsMust: s.gapsMust ?? 0, gapsAsk: s.gapsAsk ?? 0, gapsRest: s.gapsRest ?? 0,
       fixable: s.fixable ?? null, hit: s.ordinancesHit, per100: per100(s.high, r.ordinances), byType: s.byType, report: reportUrl(r, source, scope),
       partial: !!r.home.partial,
     };

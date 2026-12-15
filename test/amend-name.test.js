@@ -48,7 +48,7 @@ test('제명 title — 새 제명 전체를 준 지시(「」·띄어쓰기는 �
 });
 
 test('제명 지시 거부 — 없는 글자, 지금과 같은 이름, 조례를 규칙으로 바꾸는 이름, 삭제', () => {
-  assert.match(build([{ type: 'replace', target: '제명', find: '인재개발원', replace: '연수원' }]).errors[0].message, /제명 .*에 “인재개발원”이\(가\) 없습니다/);
+  assert.match(build([{ type: 'replace', target: '제명', find: '인재개발원', replace: '연수원' }]).errors[0].message, /제명 .*에 “인재개발원”이 없습니다/);
   assert.match(build([{ type: 'title', target: '제명', replace: NAME }]).errors[0].message, /지금 제명.*과 같습니다/);
   assert.match(build([{ type: 'title', target: '제명', replace: '충청남도 인재개발원 시설사용료 징수 규칙' }]).errors[0].message, /“조례”로 끝나야/);
   assert.match(build([{ type: 'delete', target: '제명' }]).errors[0].message, /제명은 바꿀 수만/);

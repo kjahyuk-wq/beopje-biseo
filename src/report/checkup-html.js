@@ -10,7 +10,7 @@
  * 세 칸에 나눠 담는다 — 어떤 줄도 빠지지 않는다(항목 변환: checkup-items.js, 칸 규칙: ../checkup/bucket.js, 그리기: checkup-items-view.js).
  * 판정 규칙과 결과 JSON은 그대로다. 정비안 보고서(renderFixReport)도 그대로다.
  */
-import { ISSUE, placeKey } from '../checkup/index.js';
+import { ISSUE, placeKey, kindsText } from '../checkup/index.js';
 import { KIND_LABEL } from '../checkup/fix.js';
 import { h, page, tiles, checkBadge, callout, hints, JS_ON, HINT_JS, PRINT_OPEN_JS } from './style.js';
 import { finalConsonant } from '../ordinance/josa.js';
@@ -292,7 +292,8 @@ export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHr
       for (const g of [...b.groups, ...b.kinds.flatMap((k) => k.groups)]) {
         if (g.notices !== undefined || !['조례', '규칙'].includes(g.kind)) continue;
         const m = noticesFor(g.name);
-        g.notices = m ? { ...m, href: `/notices.html?same=${encodeURIComponent(m.same)}&status=all` } : null;
+        // 보고서 숫자(다른 지자체 N곳)와 링크 목록이 같게 — 우리 기관을 빼고 연다(전반검토3 안티그래비티 22)
+        g.notices = m ? { ...m, href: `/notices.html?same=${encodeURIComponent(m.same)}${m.except ? `&except=${encodeURIComponent(m.except)}` : ''}&status=all` } : null;
       }
     }
   }
@@ -372,7 +373,7 @@ ${deptHref ? `<a class="linkbtn" href="${h(deptHref)}" download title="고칠 �
 <button class="linkbtn" id="openAll" type="button">모두 펼치기</button><button class="linkbtn" id="closeAll" type="button">모두 접기</button>
 </div>` : ''}
 <details class="scope-fold"><summary>이 보고서 읽는 법</summary>
-<p class="scope">자치법규 <b>${r.ordinances.toLocaleString()}</b>건, 법령 인용 <b>${r.citations.toLocaleString()}</b>곳을 ${r.dataSnapshot ? `법제처 저장본(${h(dot(r.dataSnapshot))})의 법령` : '법제처 현행 법령'}과 맞대 봤습니다. 정해 둔 기준으로 찾은 결과라 다시 돌려도 같습니다.</p>
+<p class="scope">자치법규 <b>${r.ordinances.toLocaleString()}</b>건${kindsText(r.kinds) ? `(${h(kindsText(r.kinds))})` : ''}, 법령 인용 <b>${r.citations.toLocaleString()}</b>곳을 ${r.dataSnapshot ? `법제처 저장본(${h(dot(r.dataSnapshot))})의 법령` : '법제처 현행 법령'}과 맞대 봤습니다. 정해 둔 기준으로 찾은 결과라 다시 돌려도 같습니다.</p>
 ${dirLine ? `<p class="scope">${dirLine}</p>` : ''}${deptLine ? `<p class="scope" id="deptNote"${deptFew ? ` title="${h(DEPT_FEW_MORE)}"` : ''}>${h(deptLine)}</p>` : ''}
 </details>
 <p class="empty-note" id="none" aria-live="polite" hidden>이 조건에 맞는 항목이 없습니다.</p>

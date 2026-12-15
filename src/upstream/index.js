@@ -16,6 +16,8 @@ import { kstToday } from '../config.js';
 import { clip } from '../bill/text.js';
 
 const STATUTE = /(법|법률|령|시행규칙|규칙)$/;
+// 강조로 쓴 낱말일 수 있는 끝말 — 이름만으로 빼지 않는다. 「지방세징수법」「농어촌정비법」「우편법」처럼 진짜 법령도 이 끝말이다
+// 건강검진(checkup/index.js NOT_LAW 주석)처럼 현행 법령에서 찾아보고, 없을 때만 강조 낱말로 보아 넘긴다(전반검토3 안티그래비티 18)
 const NOT_LAW = /(방법|기법|용법|수법|해법|편법|요법|어법|문법|비법|화법|배열법|^특별법)$/;
 const joKey = (l) => `${l.jo}-${l.joSub || 0}`;
 const MAX_LAWS = 25; // 인용 법령이 아주 많은 조례(행정기구 설치 조례 등)는 앞에서부터
@@ -34,7 +36,7 @@ export async function upstreamCheck(mst, { log = () => {} } = {}) {
   // 인용을 법령별로 모은다 (조례에 적힌 표기 그대로 → 현행 이름은 아래에서)
   const groups = new Map();
   for (const c of citedLaws(ord)) {
-    if (!STATUTE.test(c.name) || NOT_LAW.test(c.name) || isLocalName(c.display)) continue;
+    if (!STATUTE.test(c.name) || isLocalName(c.display)) continue;
     const g = groups.get(c.name) ?? { display: c.display, locs: new Map(), places: [] };
     for (const l of c.locs) if (l.jo && !l.annex) g.locs.set(joKey(l), l);
     g.places.push({ article: `${c.article.label}${c.article.title ? `(${c.article.title})` : ''}`, where: c.locs.filter((l) => l.jo).map(locText).join(', '), context: c.context });
@@ -43,36 +45,51 @@ export async function upstreamCheck(mst, { log = () => {} } = {}) {
   // 법령마다 따로라 4개씩 함께 (법제처 호출 자체는 api.js가 0.3초 간격으로 줄 세운다)
   const list = [...groups.values()].slice(0, MAX_LAWS);
   const laws = [];
-  for (let i = 0; i < list.length; i += 4) laws.push(...await Promise.all(list.slice(i, i + 4).map((g) => checkLaw(g, ord, today, log))));
+  for (let i = 0; i < list.length; i += 4) laws.push(...(await Promise.all(list.slice(i, i + 4).map((g) => checkLaw(g, ord, today, log)))).filter(Boolean));
   // 인용한 조가 현행에 없음(broken)·인용 조문이 바뀜(cited) → 조례 뒤 개정(changed) → 이름만 바뀜(renamed) → …
   const rank = { broken: 0, cited: 0, changed: 1, renamed: 2, notFound: 3, error: 4, same: 5 };
   laws.sort((a, b) => rank[a.status] - rank[b.status] || (b.revision?.effective ?? '').localeCompare(a.revision?.effective ?? ''));
   return { ordinance: { mst: ord.mst, name: ord.name, effective: ord.effective }, laws, more: Math.max(0, groups.size - MAX_LAWS) };
 }
 
+const titleOf = (t) => String(t ?? '').match(/^\s*제\d+조(?:의\d+)?\s*\(([^)]*)\)/)?.[1] ?? null;
+/**
+ * 같은 번호에 다른 조가 들어선 경우 — 옛 조 제목이 다른 번호의 새 조 제목으로 나오면 그리로 옮긴 것.
+ * 신구법 비교의 바뀐 조 a와 바뀐 조 목록을 받는다. 법령 개정 감시(src/mcp/changes.js)도 같은 규칙을 쓴다.
+ * @returns { label: 옮겨 간 조, title: 옛 조 제목 } | null
+ */
+export function movedOf(a, articles) {
+  const oldTitle = titleOf(a.old), newTitle = titleOf(a.new);
+  if (!oldTitle || !newTitle || oldTitle === newTitle) return null;
+  const b = (articles ?? []).find((x) => x !== a && titleOf(x.new) === oldTitle);
+  return b ? { label: b.label, title: oldTitle } : null;
+}
+
 async function checkLaw(g, ord, today, log) {
   log(`  「${g.display}」 확인 중`);
   try {
       const found = await findLaw(g.display);
+      // 강조 낱말일 수 있는 끝말(「사용방법」)이 현행 법령에 없으면 법령이 아니다 — 넘긴다
+      if (!found && NOT_LAW.test(g.display.replace(/\s+/g, ''))) return null;
       if (!found) return { name: g.display, cited: g.display, status: 'notFound', changes: [], places: g.places };
       const law = found.law;
       // 날짜와 상관없이: 인용한 조·항·호가 지금 법에 있는지 (조례가 그 뒤 다른 이유로 개정돼 시행일이 늦어진 경우도 잡는다)
-      const broken = [...g.locs.values()].map((l) => ({ where: locText(l), why: checkLoc(law, l) })).filter((x) => x.why)
-        .map((x) => ({ where: x.where, why: { missingArticle: '없는 조', deletedArticle: '삭제된 조', missingPart: '없는 항·호', deletedPart: '삭제된 항·호' }[x.why] }));
+      //   “항이 하나뿐인 조를 제1항으로 인용”(soleHang)은 깨진 인용이 아니라 문구만 고칠 것 — minor로 따로 둔다(전반검토3 안티그래비티 18: 전에는 broken에 why 없이 들어갔다)
+      const BROKEN = { missingArticle: '없는 조', deletedArticle: '삭제된 조', missingPart: '없는 항·호', deletedPart: '삭제된 항·호' };
+      const checked = [...g.locs.values()].map((l) => ({ where: locText(l), why: checkLoc(law, l) })).filter((x) => x.why);
+      const broken = checked.filter((x) => BROKEN[x.why]).map((x) => ({ where: x.where, why: BROKEN[x.why] }));
+      const minor = checked.filter((x) => !BROKEN[x.why]).map((x) => ({ where: x.where, why: x.why === 'soleHang' ? '항이 하나뿐인 조를 “제1항”으로 인용' : x.why }));
       const oan = await getOldAndNew(law.name, law.lawId).catch(() => null);
       const changedAfter = !!oan && oan.after.effective > ord.effective;
-      // 같은 번호에 다른 조가 들어선 경우: 옛 조 제목이 다른 번호의 새 조 제목으로 나오면 그리로 옮긴 것
-      const titleOf = (t) => t.match(/^제\d+조(?:의\d+)?\s*\(([^)]*)\)/)?.[1] ?? null;
       const changes = (oan?.articles ?? []).map((a) => {
-        const oldTitle = titleOf(a.old), newTitle = titleOf(a.new);
-        const moved = oldTitle && newTitle && oldTitle !== newTitle ? oan.articles.find((b) => b !== a && titleOf(b.new) === oldTitle) : null;
-        return { label: a.label, title: a.title, old: a.old, new: a.new, cited: g.locs.has(`${a.jo}-${a.joSub || 0}`), movedTo: moved ? `${moved.label}(${oldTitle})` : null };
+        const moved = movedOf(a, oan.articles);
+        return { label: a.label, title: a.title, old: a.old, new: a.new, cited: g.locs.has(`${a.jo}-${a.joSub || 0}`), movedTo: moved ? `${moved.label}(${moved.title})` : null };
       });
       const cited = changedAfter && changes.some((c) => c.cited);
       return {
         name: law.name, cited: g.display, link: law.link, renamedFrom: found.renamedFrom ?? null, lawId: law.lawId,
         status: broken.length ? 'broken' : cited ? 'cited' : changedAfter ? 'changed' : found.renamedFrom ? 'renamed' : 'same',
-        broken,
+        broken, ...(minor.length ? { minor } : {}),
         revision: oan ? { effective: oan.after.effective, kind: oan.after.kind, before: oan.before.effective, future: oan.after.effective > today, overlap: oan.overlap } : null,
         since: changedAfter ? await revisionsSince(law.name, law.lawId, ord.effective).catch(() => null) : 0,
         changes: changedAfter ? changes : [], places: g.places, citedLocs: [...g.locs.values()].map(locText),

@@ -15,7 +15,7 @@
 import { CIRCLED, MOK, escRe as esc } from '../bill/text.js';
 import { locKey, parseRel, levelOf } from '../bill/location.js';
 import { parseArticle } from './structure.js';
-import { finalConsonant, iGa, eulReul } from './josa.js';
+import { finalConsonant, iGa, eulReul, eunNeun } from './josa.js';
 
 // 겹따옴표·홑따옴표는 같은 글자로 본다 — 개정문은 인용 안의 “원장”을 ‘원장’으로 바꿔 적으므로, 개정문에서 옮겨 적은 find(이하 ‘원장’이라 한다)도
 // 현행의 (이하 “원장”이라 한다)에 맞게(2026. 12. 11.). 개정문에는 늘 현행에 실제로 적힌 글자(actual)를 쓴다
@@ -65,12 +65,12 @@ function checkFind(text, find) {
   const hits = findAll(text, find);
   if (!hits.length) return { error: 'missing' };
   const num = hits.find((h) => insideNumber(text, h, find));
-  if (num) return { error: `“${find}”이(가) 다른 숫자 “${wordAt(text, num)}”의 일부로도 나옵니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
+  if (num) return { error: `“${find}”${iGa(find)} 다른 숫자 “${wordAt(text, num)}”의 일부로도 나옵니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
   // “제5조”는 “제5조의2”(다른 조) 안에도 있다 — 조·항·호 번호로 끝나는 find 바로 뒤에 “의N”이 붙은 곳
   const sub = /\d\s*(?:조|항|호)$/.test(loose(find).trim()) && hits.find((h) => /^\s*의\s*\d/.test(text.slice(h.index + h.len)));
-  if (sub) return { error: `“${find}”이(가) 다른 조문 번호 “${wordAt(text, sub)}”의 일부로도 나옵니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
+  if (sub) return { error: `“${find}”${iGa(find)} 다른 조문 번호 “${wordAt(text, sub)}”의 일부로도 나옵니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
   const word = hits.length > 1 && hits.find((h) => insideWord(text, h, find));
-  if (word) return { error: `“${find}”이(가) ${hits.length}곳에 있고, 그중 “${wordAt(text, word)}”은(는) 다른 낱말의 일부입니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
+  if (word) return { error: `“${find}”${iGa(find)} ${hits.length}곳에 있고, 그중 “${wordAt(text, word)}”${eunNeun(wordAt(text, word))} 다른 낱말의 일부입니다 — 바꿀 곳만 가리키도록 앞뒤 글자를 넣어 find를 길게 잡으세요` };
   return { times: hits.length };
 }
 
@@ -189,7 +189,7 @@ function nameEditOf(st, e, cur) {
   if (e.type === 'replace') {
     if (!e.find) return { error: '제명: 바꿀 문구(find)가 비어 있습니다' };
     const hits = findAll(cur, e.find);
-    if (!hits.length) return { error: `제명 “${cur}”에 “${e.find}”이(가) 없습니다` };
+    if (!hits.length) return { error: `제명 “${cur}”에 “${e.find}”${iGa(e.find)} 없습니다` };
     next = replaceLoose(cur, cur.slice(hits[0].index, hits[0].index + hits[0].len), e.replace ?? '');
   } else if (e.type === 'title' || e.type === 'rewrite') {
     next = String(e.replace || e.text || '');
@@ -198,13 +198,28 @@ function nameEditOf(st, e, cur) {
   if (!next) return { error: '제명: 새 제명이 비어 있습니다' };
   // 조례 ↔ 규칙처럼 자치법규의 종류가 바뀌는 이름은 받지 않는다 (일부개정으로 할 수 없음)
   const kindOf = (s) => (/규칙$/.test(s) ? '규칙' : /조례$/.test(s) ? '조례' : null);
-  if (kindOf(st.name) && kindOf(next) !== kindOf(st.name)) return { error: `새 제명 “${next}”은(는) “${kindOf(st.name)}”로 끝나야 합니다 — 자치법규의 종류는 일부개정으로 바꿀 수 없습니다` };
+  if (kindOf(st.name) && kindOf(next) !== kindOf(st.name)) return { error: `새 제명 “${next}”${eunNeun(next)} “${kindOf(st.name)}”로 끝나야 합니다 — 자치법규의 종류는 일부개정으로 바꿀 수 없습니다` };
   return { newName: next };
 }
 
 function parseTarget(target) {
   const t = String(target ?? '').replace(/\s+/g, '').replace(/^안/, '');
   return parseRel(t, { doc: null, jo: 0, joSub: 0 });
+}
+
+/** 조만 가리킨 신설이 들어갈 자리 — 맨 끝 다음 항(항이 있는 조), 다음 호(각 호만 있는 조), 제2항(둘 다 없는 조). 정할 수 없으면 null */
+function nextPlaceIn(st, ok, loc, text) {
+  const mine = (l) => l.jo === loc.jo && (l.joSub || 0) === (loc.joSub || 0);
+  const all = [...st.units.filter((u) => mine(u.loc)), ...ok.filter((x) => x.type === 'insert' && x.loc && mine(x.loc))];
+  const hangs = all.filter((u) => u.level === 'hang').map((u) => u.loc.hang), hos = all.filter((u) => u.level === 'ho' && !u.loc.hang).map((u) => u.loc.ho);
+  const L = joKey(loc);
+  const nextHang = hangs.length ? Math.max(...hangs) + 1 : 2;
+  // 글 앞에 항 번호를 붙여 왔으면 그 번호가 다음 항일 때만(“① … ② …”처럼 조 전체를 쓴 글은 옮기지 않는다)
+  const lead = String(text).trim().match(/^[①-⑳]/)?.[0];
+  if (lead) return CIRCLED.indexOf(lead) + 1 === nextHang && !/[①-⑳]/.test(String(text).trim().slice(1)) ? `${L}제${nextHang}항` : null;
+  if (hangs.length) return `${L}제${nextHang}항`;
+  if (hos.length) return `${L}제${Math.max(...hos) + 1}호`;
+  return `${L}제2항`;
 }
 
 /** 호만 있고 항이 없는 조인가 — 항을 새로 두면 기존 본문과 각 호가 제1항이 된다 */
@@ -274,7 +289,7 @@ export function hangInsertsToRewrite(st, edits) {
 export const hangRewriteNote = (e) => {
   const L = e.key ?? e.target, hangs = e.fromHangInserts.map((x) => x.slice(L.length));
   const span = hangs.length > 2 ? `${hangs[0]}부터 ${hangs.at(-1)}까지` : hangs.join(' 및 ');
-  return `호가 있는 조(${L})에 ${span}${eulReul(span)} 새로 두어, 조 전체를 고쳐 쓰는 꼴(“${L}${eulReul(L)} 다음과 같이 한다.”)로 만들었습니다. 제1항이 현행 본문과 각 호 그대로인지 확인하세요 — 전부개정 꼴의 근거는 법제처 「자치법규 입안 길라잡이」(2022) 370쪽이고, 이 조에 그 꼴을 고른 것은 우리 판단입니다(같은 책 365쪽의 기본 꼴: “${L} 제목 외의 부분을 제1항으로 하고, 같은 조에 ${span}${eulReul(span)} … 신설한다.”)`;
+  return `호가 있는 조(${L})에 ${span}${eulReul(span)} 새로 두어 현행 본문과 각 호가 제1항이 됩니다 — 개정문은 “${L} 제목 외의 부분을 제1항으로 하고, 같은 조에 ${span}${eulReul(span)} … 신설한다.”(법제처 「자치법규 입안 길라잡이」(2022) 365쪽) 꼴로 씁니다. 제1항이 현행 본문과 각 호 그대로인지 확인하세요. 같은 조의 다른 곳(글자ㆍ호)도 함께 고치면 “${L}${eulReul(L)} 다음과 같이 한다.”(같은 책 370쪽)로 나오는데, 그때 이 문형을 고른 것은 우리 판단입니다`;
 };
 
 /**
@@ -314,7 +329,13 @@ export function validateEdits(st, edits) {
 
     if (e.type === 'insert') {
       // 항은 가지번호가 없다 — 가운데 항을 새로 두려면 뒤 항을 한 칸씩 옮기거나 조 전체를 고쳐 써야 한다(길라잡이, 전반검토3 페이블 9). 기존 항을 덮어쓰라고 이끌지 않는다
-      if (unit && !unit.deleted) { fail(level === 'hang' ? `${key}은(는) 이미 있습니다 — 항은 가지번호를 쓸 수 없으니, 기존 항 사이에 넣으려면 조 전체를 rewrite로 고쳐 쓰고(현행 항을 모두 그대로 담아), 끝에 더하려면 맨 뒤 번호로 신설하세요` : `${key}은(는) 이미 있습니다 — 신설이 아니라 replace·rewrite를 쓰세요`); continue; }
+      // 조만 가리킨 신설(“제16조에 항을 새로 둔다”)은 그 조의 맨 끝 다음 자리로 — 항이 있는 조는 다음 항, 각 호만 있는 조는 다음 호, 둘 다 없으면 제2항(우리 판단, 2026. 12. 15. 사용자 지적)
+      //   새 조 제목(title)을 함께 주었으면 조를 새로 두려던 것이므로 그대로 거부해 가지번호를 쓰게 한다
+      if (unit && !unit.deleted && level === 'jo' && !e.retargetedFrom && !String(e.title ?? '').trim() && String(e.text ?? '').trim()) {
+        const to = nextPlaceIn(st, ok, loc, e.text);
+        if (to) { list.splice(li + 1, 0, { ...e, target: to, retargetedFrom: e.target }); continue; }
+      }
+      if (unit && !unit.deleted) { fail(level === 'jo' ? `${key}${eunNeun(key)} 이미 있습니다 — 이 조에 항ㆍ호를 더하려면 target에 번호까지(예: ${key}제2항), 조를 새로 두려면 가지번호(예: ${key}의2)를, 있는 글을 고치려면 replaceㆍrewrite를 쓰세요` : level === 'hang' ? `${key}${eunNeun(key)} 이미 있습니다 — 항은 가지번호를 쓸 수 없으니, 기존 항 사이에 넣으려면 조 전체를 rewrite로 고쳐 쓰고(현행 항을 모두 그대로 담아), 끝에 더하려면 맨 뒤 번호로 신설하세요` : `${key}${eunNeun(key)} 이미 있습니다 — 신설이 아니라 replace·rewrite를 쓰세요`); continue; }
       if (level === 'jo') {
         // 삭제된 조의 자리에 새로 두는 것은 신설(길라잡이 367~369쪽) — 뒤 조가 있어도 된다
         if (!loc.joSub && !unit?.deleted && st.articles.some((a) => a.jo > loc.jo)) { fail(`${key} 뒤에 조가 이미 있어 번호를 밀어야 합니다 — 가지번호(예: 제${loc.jo - 1 || loc.jo}조의2)를 쓰세요`); continue; }
@@ -322,17 +343,17 @@ export function validateEdits(st, edits) {
         if (!loc.joSub && loc.jo > 1 && !unit && ![...st.articles, ...ok.filter((x) => x.level === 'jo').map((x) => x.loc)].some((a) => a.jo === loc.jo - 1 && !(a.joSub > 0))) { fail(`${key} 앞에 제${loc.jo - 1}조가 없습니다 — 조 번호는 차례로 씁니다(지금 마지막 제${Math.max(...st.articles.map((a) => a.jo))}조)`); continue; }
         // 제8조의2의 앞은 제8조, 제8조의3의 앞은 제8조의2 (“제8조의1”은 없다)
         const prevSub = loc.joSub === 2 ? 0 : loc.joSub - 1;
-        if (loc.joSub === 1) { fail(`${key}은(는) 쓰지 않는 번호입니다 — 제${loc.jo}조의2부터 씁니다`); continue; }
+        if (loc.joSub === 1) { fail(`${key}${eunNeun(key)} 쓰지 않는 번호입니다 — 제${loc.jo}조의2부터 씁니다`); continue; }
         if (loc.joSub && ![...st.articles, ...ok.filter((x) => x.level === 'jo').map((x) => x.loc)].some((a) => a.jo === loc.jo && (a.joSub || 0) === prevSub)) { fail(`${key}의 앞 조(제${loc.jo}조${prevSub ? '의' + prevSub : ''})가 없습니다`); continue; }
-        if (loc.joSub && st.articles.some((a) => a.jo === loc.jo && (a.joSub || 0) >= loc.joSub)) { fail(`${key}은(는) 이미 있거나 뒤 가지번호가 있습니다`); continue; }
+        if (loc.joSub && st.articles.some((a) => a.jo === loc.jo && (a.joSub || 0) >= loc.joSub)) { fail(`${key}${eunNeun(key)} 이미 있거나 뒤 가지번호가 있습니다`); continue; }
         ok.push({ ...e, loc, level, key, unit: null });
         newKeys.add(key);
         continue;
       }
-      if (!article) { fail(`${joKey(loc)}이(가) 없습니다`); continue; }
+      if (!article) { fail(`${joKey(loc)}${iGa(joKey(loc))} 없습니다`); continue; }
       const parentLoc = level === 'hang' ? { ...loc, hang: 0 } : level === 'ho' ? { ...loc, ho: 0, hoSub: 0, mok: 0 } : { ...loc, mok: 0 };
       const parentKey = locKey(parentLoc);
-      if (!st.byKey.has(parentKey) && !newKeys.has(parentKey)) { fail(`${key}을(를) 넣을 상위 조문 ${parentKey}이(가) 없습니다`); continue; }
+      if (!st.byKey.has(parentKey) && !newKeys.has(parentKey)) { fail(`${key}${eulReul(key)} 넣을 상위 조문 ${parentKey}${iGa(parentKey)} 없습니다`); continue; }
       const siblings = [...st.units, ...ok.filter((x) => x.type === 'insert').map((x) => ({ loc: x.loc, level: x.level }))]
         .filter((u) => u.level === level && locKey({ ...u.loc, ...(level === 'hang' ? { hang: 0 } : level === 'ho' ? { ho: 0, hoSub: 0, mok: 0 } : { mok: 0 }) }) === parentKey);
       // “그 밖에 …” 호는 목록의 맨 끝을 맡는다 — 그 바로 뒤(맨 뒤 번호나 그 호의 가지번호)에는 넣지 않는다
@@ -357,10 +378,10 @@ export function validateEdits(st, edits) {
         if (noHang && st.units.some((u) => u.level === 'ho' && u.loc.jo === loc.jo && (u.loc.joSub || 0) === (loc.joSub || 0) && !u.loc.hang)) { fail(`${key}: 호가 있는 조에 항을 새로 두려면 조 전체를 고쳐 씁니다 — rewrite로 target “${joKey(loc)}”, text에 “① 현행 본문과 각 호(글자 그대로)”를 쓰고 이어서 “② …”부터 새 항을 모두 쓰세요. 이 조의 다른 지시(글자 바꾸기·호 신설·삭제)도 그 text에 함께 반영하고 따로 내지 않습니다`); continue; }
         const max = noHang ? 1 : Math.max(0, ...siblings.map((u) => (level === 'hang' ? u.loc.hang : level === 'ho' ? u.loc.ho : u.loc.mok)));
         // 삭제된 항·호 자리(“③ 삭제 <2019.12.20.>”)에 다시 두는 개정문은 아직 만들지 못한다 — 말없이 겹쳐 싣지 않고 거부해 알린다(전반검토3 페이블 5)
-        if (unit?.deleted) { fail(`${key}은(는) 삭제된 자리입니다 — 그 자리에 다시 두는 개정문은 아직 만들지 못합니다. 맨 뒤 번호로 신설하거나 개정문을 직접 고치세요`); continue; }
+        if (unit?.deleted) { fail(`${key}${eunNeun(key)} 삭제된 자리입니다 — 그 자리에 다시 두는 개정문은 아직 만들지 못합니다. 맨 뒤 번호로 신설하거나 개정문을 직접 고치세요`); continue; }
         if (n !== max + 1) {
           fail(n <= max
-            ? `${key}을(를) 넣으면 뒤 번호가 밀립니다 — ${level === 'ho' ? `내용이 가장 가까운 호 바로 뒤의 가지번호(예: 제${n - 1}호의2)` : '맨 뒤 번호'}를 쓰세요`
+            ? `${key}${eulReul(key)} 넣으면 뒤 번호가 밀립니다 — ${level === 'ho' ? `내용이 가장 가까운 호 바로 뒤의 가지번호(예: 제${n - 1}호의2)` : '맨 뒤 번호'}를 쓰세요`
             : `${key} 앞에 번호가 비어 있습니다 (현재 마지막 ${max})`);
           continue;
         }
@@ -371,8 +392,8 @@ export function validateEdits(st, edits) {
       continue;
     }
 
-    if (!unit) { fail(`${key}이(가) 현행 조례에 없습니다`); continue; }
-    if (unit.deleted) { fail(`${key}은(는) 이미 삭제된 조문입니다`); continue; }
+    if (!unit) { fail(`${key}${iGa(key)} 현행 조례에 없습니다`); continue; }
+    if (unit.deleted) { fail(`${key}${eunNeun(key)} 이미 삭제된 조문입니다`); continue; }
     if (e.type === 'replace') {
       const cur = pendingText.get(key) ?? unit.text;
       if (!e.find) { fail(`${key}: 바꿀 문구(find)가 비어 있습니다`); continue; }
@@ -381,9 +402,11 @@ export function validateEdits(st, edits) {
         // 그 단위 글에는 없고 딸린 항·호·목에만 있으면 실제 자리를 알려 준다 — 지시를 그 단위로 다시 주게
         const below = st.units.filter((u) => u !== unit && !u.deleted && isUnder(u.loc, loc) && findAll(pendingText.get(u.key) ?? u.text ?? '', e.find).length);
         // 한 곳에만 있으면 그 자리로 찾아 들어간다 — “제5조”라고만 해도 제1항만 남은 조는 “제5조제1항”으로(자치법규 입안 길라잡이 359쪽: 제1항만 남은 조도 “제○조제1항”으로 인용)
-        if (below.length === 1 && !e.retargetedFrom) { list.splice(li + 1, 0, { ...e, target: below[0].key, retargetedFrom: e.target }); continue; }
-        if (below.length) { fail(`${key}의 본문에는 “${e.find}”이(가) 없고 ${below.map((u) => u.key).join(', ')}에 있습니다 — target을 그 단위로 주세요(여러 곳이면 곳마다 지시를 나눠서)`); continue; }
-        fail(`${key}에 “${e.find}”이(가) 없습니다`);
+        // 여러 곳에 있으면 곳마다 나눈 지시로 — “제7조의 교육생을 훈련생으로”는 그 조의 모든 항을 고치라는 뜻으로 본다(우리 판단, 2026. 12. 15. 사용자 지적).
+        //   전에는 “target을 그 단위로 주세요”로 거부했다. 나눈 지시에는 retargetedFrom(처음 받은 자리)ㆍsplitInto(나눈 수)를 남긴다. 개정문은 “제7조제1항부터 제3항까지 중 … 각각”(render.js)
+        if (below.length && !e.retargetedFrom) { list.splice(li + 1, 0, ...below.map((u) => ({ ...e, target: u.key, retargetedFrom: e.target, ...(below.length > 1 ? { splitInto: below.length } : {}) }))); continue; }
+        if (below.length) { fail(`${key}의 본문에는 “${e.find}”${iGa(e.find)} 없고 ${below.map((u) => u.key).join(', ')}에 있습니다 — target을 그 단위로 주세요(여러 곳이면 곳마다 지시를 나눠서)`); continue; }
+        fail(`${key}에 “${e.find}”${iGa(e.find)} 없습니다`);
         continue;
       }
       if (found.error) { fail(`${key}: ${found.error}`); continue; }
@@ -394,7 +417,7 @@ export function validateEdits(st, edits) {
       if (/[‘’]/.test(e.find) && !/[‘’]/.test(actual) && /[“”]/.test(actual) && e.replace) e = { ...e, replace: e.replace.replace(/‘/g, '“').replace(/’/g, '”') };
       // 바꾼 말 뒤에 붙은 조사가 받침과 맞는지: “경비를” → “비용를”이 되지 않게
       const bad = josaMismatch(cur, findAll(cur, e.find), e.replace ?? '');
-      if (bad) { fail(`${key}: “${e.replace}” 뒤에 붙는 조사 “${bad.josa}”이(가) 맞지 않습니다(“${e.replace}${bad.josa}”) — find와 replace에 조사까지 넣으세요(예: “${actual}${bad.josa}” → “${e.replace}${bad.want}”)`); continue; }
+      if (bad) { fail(`${key}: “${e.replace}” 뒤에 붙는 조사 “${bad.josa}”${iGa(bad.josa)} 맞지 않습니다(“${e.replace}${bad.josa}”) — find와 replace에 조사까지 넣으세요(예: “${actual}${bad.josa}” → “${e.replace}${bad.want}”)`); continue; }
       pendingText.set(key, replaceLoose(cur, actual, e.replace ?? ''));
       ok.push({ ...e, find: actual, findGiven: actual !== e.find ? e.find : undefined, loc, level, key, unit, times: found.times });
     } else if (e.type === 'title') {
@@ -408,7 +431,8 @@ export function validateEdits(st, edits) {
     } else fail(`알 수 없는 수정 종류: ${e.type}`);
   }
   // 항·호를 고쳐 쓰면 딸린 호·목도 그 글로 바뀐다 — 같은 묶음에서 그 아래 단위를 따로 고치는 지시는 함께 둘 수 없다
-  if (nameEdit && nameEdit.newName.replace(/\s+/g, '') === st.name.replace(/\s+/g, '')) {
+  // 띄어쓰기만 바꾸는 제명 정비(“시설사용료 징수조례” → “시설 사용료 징수 조례”)는 받는다 — 글자가 똑같을 때만 거부(우리 판단: 알기 쉬운 법령 정비에서 흔함)
+  if (nameEdit && nameEdit.newName === st.name.replace(/\s+/g, ' ').trim()) {
     ok.splice(ok.indexOf(nameEdit), 1);
     errors.push({ edit: { type: nameEdit.given, target: '제명' }, message: `새 제명이 지금 제명(“${st.name}”)과 같습니다` });
   }
@@ -420,7 +444,7 @@ export function validateEdits(st, edits) {
   for (const x of ok) {
     const r = clash(x);
     if (r?.type === 'delete') errors.push({ edit: x, message: `${r.key}${eulReul(r.key)} 삭제하는 지시가 함께 있어 ${x.key} 지시는 반영되지 않습니다 — 조를 지울지, 이 지시를 둘지 하나만 고르세요` });
-    else if (r) errors.push({ edit: x, message: `${x.key}은(는) ${r.key}을(를) 다음과 같이 고쳐 쓰는 지시에 들어 있습니다 — ${r.level === 'jo' ? '이 지시 내용을' : '딸린 호·목까지'} ${r.key}의 새 글(text)에 함께 쓰세요` });
+    else if (r) errors.push({ edit: x, message: `${x.key}${eunNeun(x.key)} ${r.key}${eulReul(r.key)} 다음과 같이 고쳐 쓰는 지시에 들어 있습니다 — ${r.level === 'jo' ? '이 지시 내용을' : '딸린 호·목까지'} ${r.key}의 새 글(text)에 함께 쓰세요` });
     else kept.push(x);
   }
   return { ok: kept, errors };
@@ -454,17 +478,24 @@ export function applyEdits(st, validEdits) {
       out.push({ jo, joSub, key: k, isNew: true, oldTitle: null, newTitle: art.title, old: [], new: art.units.map((u) => ({ ...u, status: 'inserted' })), edits });
       continue;
     }
-    const article = st.articles.find((a) => a.jo === jo && (a.joSub || 0) === (joSub || 0));
+    // 현행 원문에 같은 조 번호가 둘 있으면(「대전광역시 마을공동체미디어 활성화 및 지원조례」 제8조(임기)·제8조(구성), 공포 원문 그대로)
+    // 검증(byKey)은 뒤의 조에서 단위를 찾는데 여기서는 앞의 조를 잡아 멈췄다 — 고칠 단위가 든 조를 잡는다(실제 대전 개정 사례 시험, 2026. 12. 16.)
+    const same = st.articles.filter((a) => a.jo === jo && (a.joSub || 0) === (joSub || 0));
+    const article = same.length > 1 ? same.find((a) => edits.every((e) => !e.key || e.level === 'jo' || a.units.some((u) => u.key === e.key && u === st.byKey?.get(e.key)))) ?? same.at(-1) : same[0];
     // 조 전체를 고쳐 씀 — “제5조를 다음과 같이 한다.” 새 조문을 조·항·호로 다시 나눈다 (조 안의 다른 지시는 이것에 흡수)
     const joRewrite = edits.find((e) => e.type === 'rewrite' && e.level === 'jo');
     if (joRewrite) {
       const L = `제${jo}조${joSub ? '의' + joSub : ''}`;
       // 같은 조의 제목 바꾸기 지시도 함께 — 전에는 고쳐 쓰기만 남고 제목 지시가 버려져 주요내용(“제목을 … 등으로 변경”)과 개정문·대비표가 어긋남(2026. 12. 15.)
       const titleEdit = edits.find((e) => e.type === 'title');
-      const title = (joRewrite.title || titleEdit?.replace || article.title || '').replace(/^\(|\)$/g, '');
-      const body = String(joRewrite.text).trim().replace(new RegExp(`^${L}\\s*(\\([^)]*\\))?\\s*`), '');
+      // 제목: 따로 준 제목 바꾸기 지시 > 고쳐 쓰기 지시의 title > 새 글 앞머리 “제5조(새 제목) …”의 괄호 제목 > 현행 제목 (전반검토3 Antigravity 12)
+      //   전에는 앞머리의 괄호 제목이 버려졌고, title 지시와 rewrite.title이 함께 오면 rewrite.title이 이겼다
+      const raw = String(joRewrite.text).trim();
+      const hm = raw.match(new RegExp(`^${L}(?:\\s*\\(([^)]*)\\)|(?=\\s))\\s*`));
+      const title = String(titleEdit?.replace || joRewrite.title || hm?.[1] || article.title || '').trim().replace(/^\(|\)$/g, '');
+      const body = hm ? raw.slice(hm[0].length) : raw;
       const art = parseArticle({ jo, joSub, text: `${L}(${title}) ${body}` });
-      out.push({ jo, joSub, key: k, isRewrite: true, oldTitle: article.title, newTitle: art.title, old: article.units, new: art.units.map((u) => ({ ...u, status: 'changed' })), edits: [joRewrite, ...(titleEdit ? [titleEdit] : [])] });
+      out.push({ jo, joSub, key: k, idx: st.articles.indexOf(article), isRewrite: true, oldTitle: article.title, newTitle: art.title, old: article.units, new: art.units.map((u) => ({ ...u, status: 'changed' })), edits: [joRewrite, ...(titleEdit ? [titleEdit] : [])] });
       continue;
     }
     const joDelete = edits.find((e) => e.type === 'delete' && e.level === 'jo');
@@ -502,7 +533,7 @@ export function applyEdits(st, validEdits) {
     // 삭제한 항·호의 하위 단위도 함께 삭제
     for (const u of units) if (u.status !== 'deleted' && deletedParents.some((p) => p !== u.loc && isUnder(u.loc, p))) u.status = 'deleted';
     units.sort((a, b) => unitOrder(a.loc, b.loc));
-    out.push({ jo, joSub, key: k, isNew: false, deleted: !!joDelete, oldTitle: article.title, newTitle, old: article.units, new: units, edits });
+    out.push({ jo, joSub, key: k, idx: st.articles.indexOf(article), isNew: false, deleted: !!joDelete, oldTitle: article.title, newTitle, old: article.units, new: units, edits });
   }
   return out.sort((a, b) => unitOrder({ ...a, hang: 0, ho: 0, mok: 0 }, { ...b, hang: 0, ho: 0, mok: 0 }));
 }

@@ -304,7 +304,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const bc = bucketCounts(checkupItems(r));
     job.result = {
       report: url(html),
-      checkup: { buckets: { 1: bc[1], 2: bc[2], 3: bc[3] }, unsure: bc.fold, ordinances: r.ordinances, citations: r.citations, laws: r.laws, high: s.high, medium: s.medium, gaps: s.gaps, gapsMust: s.gapsMust, gapsAsk: s.gapsAsk ?? 0, gapsOtherName: s.gapsOtherName ?? 0, gapsRest: s.gapsRest ?? 0, ordinancesHit: s.ordinancesHit, renamed: t.renamed, notFound: t.notFound, articles: t.missingArticle + t.deletedArticle + t.deletedPart + t.missingPart + (t.changedPart ?? 0) + (t.movedPart ?? 0), local: t.localMissing, fixable: s.fixable ?? 0, partial: !!r.home.partial, truncated: !!r.truncated, selfRefs: selfRefCount(r.selfRefs) /* 조례 안 인용(참고) — 위 숫자와 따로 */, terms: termCount(r.terms) /* 용어·충돌(규칙) — 위 숫자와 따로 */, directives: !r.directives ? null : r.directives.error ? { error: true } : { count: r.directives.count, places: r.directives.issues.length ? new Set(r.directives.issues.map(placeKey)).size : 0 } /* 훈령·예규(ELIS) — 위 숫자와 따로 */ },
+      checkup: { buckets: { 1: bc[1], 2: bc[2], 3: bc[3] }, unsure: bc.fold, ordinances: r.ordinances, kinds: r.kinds ?? null, citations: r.citations, laws: r.laws, high: s.high, medium: s.medium, gaps: s.gaps, gapsMust: s.gapsMust, gapsAsk: s.gapsAsk ?? 0, gapsOtherName: s.gapsOtherName ?? 0, gapsRest: s.gapsRest ?? 0, ordinancesHit: s.ordinancesHit, renamed: t.renamed, notFound: t.notFound, articles: t.missingArticle + t.deletedArticle + t.deletedPart + t.missingPart + (t.changedPart ?? 0) + (t.changedArticle ?? 0) + (t.movedPart ?? 0), local: t.localMissing, fixable: s.fixable ?? 0, partial: !!r.home.partial, truncated: !!r.truncated, selfRefs: selfRefCount(r.selfRefs) /* 조례 안 인용(참고) — 위 숫자와 따로 */, terms: termCount(r.terms) /* 용어·충돌(규칙) — 위 숫자와 따로 */, directives: !r.directives ? null : r.directives.error ? { error: true } : { count: r.directives.count, places: r.directives.issues.length ? new Set(r.directives.issues.map(placeKey)).size : 0 } /* 훈령·예규(ELIS) — 위 숫자와 따로 */ },
     };
   } else if (job.type === 'fix') {
     // from: 'batch' — 새벽 예약 검진(저장된 결과)으로. 알림판 ‘법이 바뀌었습니다’의 정비안 단추(src/law-watch.js)
@@ -858,7 +858,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && (p === '/api/notices' || p === '/notices.rss' || p === '/notices.ics')) {
       const g = (k, n = 40) => String(u.searchParams.get(k) ?? '').slice(0, n).trim();
       const data = loadNotices();
-      const f = { sido: g('sido', 10), sigungu: g('sigungu', 20), q: g('q', 60), same: g('same', 80), status: u.searchParams.has('status') ? g('status', 10) : 'open', kind: g('kind', 4) };
+      const f = { sido: g('sido', 10), sigungu: g('sigungu', 20), q: g('q', 60), same: g('same', 80), except: g('except', 40), status: u.searchParams.has('status') ? g('status', 10) : 'open', kind: g('kind', 4) };
       const list = queryNotices(data, { ...f, limit: 301 });
       const label = `입법예고 ${[f.sido || '전국', f.sigungu, f.q && `‘${f.q}’`].filter(Boolean).join(' ')}`;
       if (p === '/notices.rss') return send(res, 200, noticesRss(list, { title: label, link: `http://${req.headers.host}/notices.html` }), 'application/rss+xml; charset=utf-8');

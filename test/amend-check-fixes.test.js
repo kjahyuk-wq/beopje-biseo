@@ -135,7 +135,7 @@ test('하: 별표 단계 지시 — 란 없이 앞 지시가 넣은 글자를 �
     { type: 'annex_replace', target: '별표 1', row: '소강당', find: '15,000원', replace: '20,000원' },
   ]);
   assert.equal(w.errors.length, 0);
-  assert.deepEqual(buildAnnexAmendment(applyAnnexEdits(T(), w.ok)), ['별표 1 대강당란 중 “10,000원”을 “15,000원”으로 하고, 같은 표 소강당란 중 “15,000원”을 “20,000원”으로 한다.']);
+  assert.deepEqual(buildAnnexAmendment(applyAnnexEdits(T(), w.ok)), ['별표 1의 대강당란 중 “10,000원”을 “15,000원”으로 하고, 같은 표의 소강당란 중 “15,000원”을 “20,000원”으로 한다.']);
   // 순서를 바꾸면(15,000→20,000 먼저) 차례로 읽어도 결과가 같아 받음
   assert.equal(validateAnnexEdits(T(), [
     { type: 'annex_replace', target: '별표 1', row: '', find: '15,000원', replace: '20,000원' },

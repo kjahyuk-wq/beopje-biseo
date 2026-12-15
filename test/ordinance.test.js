@@ -125,7 +125,7 @@ test('바꿀 문구: 여러 곳이면 모두 바꾸고 “각각”, 숫자·낱
   assert.deepEqual(long.errors, []);
   assert.equal(long.applied[0].new[0].text, '경로우대자는 150퍼센트, 장애인은 80퍼센트를 감면한다.');
   // 여러 곳인데 하나가 다른 낱말 중간(“전통시장”) → 거부. 한 곳뿐이면 낱말 중간이어도 그대로
-  assert.match(run('제3조(지원) 시장은 전통시장을 지원한다.', [{ type: 'replace', target: '제3조', find: '시장', replace: '구청장' }]).errors[0]?.message ?? '', /“전통시장을”은\(는\) 다른 낱말의 일부/);
+  assert.match(run('제3조(지원) 시장은 전통시장을 지원한다.', [{ type: 'replace', target: '제3조', find: '시장', replace: '구청장' }]).errors[0]?.message ?? '', /“전통시장을”은 다른 낱말의 일부/);
   assert.deepEqual(run('제3조(지원) 구청장은 전통시장을 지원한다.', [{ type: 'replace', target: '제3조', find: '시장', replace: '마당' }]).errors, []);
   // 바꾼 말 뒤 조사가 받침과 안 맞으면 거부 — “전통상점가을”
   assert.match(run('제3조(지원) 구청장은 전통시장을 지원한다.', [{ type: 'replace', target: '제3조', find: '시장', replace: '상점가' }]).errors[0]?.message ?? '', /조사 “을”/);

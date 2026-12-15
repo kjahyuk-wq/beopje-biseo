@@ -118,7 +118,7 @@ test('숫자 칸이 하나뿐인 표(사용료표 등)는 란 이름을 예전�
   const a = { label: '별표 1', title: '', tables: [t], paras: [] };
   const { ok, errors } = validateAnnexEdits([a], [{ type: 'annex_replace', target: '별표 1', row: '대강당', find: '20,000', replace: '25,000' }]);
   assert.deepEqual(errors, []);
-  assert.deepEqual(buildAnnexAmendment(applyAnnexEdits([a], ok)), ['별표 1 대강당란 중 “20,000”을 “25,000”으로 한다.']);
+  assert.deepEqual(buildAnnexAmendment(applyAnnexEdits([a], ok)), ['별표 1의 대강당란 중 “20,000”을 “25,000”으로 한다.']);
 });
 
 test('받은 별표 파일을 읽지 못하면 읽지 못한 별표(까닭)로 남고, 받지 못한 것은 예전처럼 건너뛴다', async () => {

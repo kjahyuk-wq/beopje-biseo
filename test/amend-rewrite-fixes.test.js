@@ -75,7 +75,7 @@ test('1번: 고쳐 쓴 항 아래의 호를 같은 묶음에서 따로 고치면
     { type: 'replace', target: '제4조제2항제2호', find: '전문가', replace: '법률 전문가' },
   ]);
   assert.equal(r.ok.length, 1);
-  assert.match(r.errors[0].message, /제4조제2항제2호은\(는\) 제4조제2항을\(를\) 다음과 같이 고쳐 쓰는 지시에 들어 있습니다/);
+  assert.match(r.errors[0].message, /제4조제2항제2호는 제4조제2항을 다음과 같이 고쳐 쓰는 지시에 들어 있습니다/);
 });
 
 test('1번: 자체 대조가 고쳐 쓴 항 아래 옛 호가 “현행과 같음”으로 남은 것을 잡음 (고치기 전 출력)', () => {

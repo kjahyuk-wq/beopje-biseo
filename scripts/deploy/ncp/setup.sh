@@ -82,9 +82,9 @@ if [ ! -f "$ENV_FILE" ]; then
 LAW_OC=
 # 내려받기 주소 앞부분
 MCP_PUBLIC_URL=https://$HOST
-# 요청 제한(IP마다): 분당, 하루
-MCP_RATE_MINUTE=60
-MCP_RATE_DAY=2000
+# 요청 제한(IP마다): 분당, 하루 — 커넥터 요청은 Claude·ChatGPT 회사 서버 주소에서 오므로 넉넉히
+MCP_RATE_MINUTE=600
+MCP_RATE_DAY=30000
 # 법제처 조회 하루 상한(키마다)
 LAW_DAILY_MAX=3000
 EOF
@@ -95,6 +95,8 @@ else
   else
     echo "MCP_PUBLIC_URL=https://$HOST" >> "$ENV_FILE"
   fi
+  # 예전 기본값(분당 60, 하루 2000)이면 넉넉한 값으로 올린다 — 여러 사람이 AI 회사 주소 하나를 나눠 쓰기 때문
+  sed -i -e "s#^MCP_RATE_MINUTE=60$#MCP_RATE_MINUTE=600#" -e "s#^MCP_RATE_DAY=2000$#MCP_RATE_DAY=30000#" "$ENV_FILE"
 fi
 chown "$SVC_USER:$SVC_USER" "$ENV_FILE"
 chmod 0600 "$ENV_FILE"
@@ -104,6 +106,11 @@ install -m 0644 "$APP/scripts/deploy/ncp/$SERVICE.service" "/etc/systemd/system/
 systemctl daemon-reload
 systemctl enable "$SERVICE"
 systemctl restart "$SERVICE"
+# 1분마다 살아 있는지 확인하고, 먹통이면 다시 켠다
+install -m 0644 "$APP/scripts/deploy/ncp/$SERVICE-health.service" "/etc/systemd/system/$SERVICE-health.service"
+install -m 0644 "$APP/scripts/deploy/ncp/$SERVICE-health.timer" "/etc/systemd/system/$SERVICE-health.timer"
+systemctl daemon-reload
+systemctl enable --now "$SERVICE-health.timer"
 
 if ! command -v caddy >/dev/null; then
   curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg

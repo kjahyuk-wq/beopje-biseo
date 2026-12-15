@@ -13,10 +13,12 @@ import { listOrgOrdinances, getOrdinance, getLaw, dotDate } from '../law/api.js'
 import { getHome } from '../home.js';
 import { selfCheck, ITEMS } from './selfcheck.js';
 import { citedArticles, lawAbbrs } from './check.js';
-import { safeFileName } from '../bill/text.js';
+import { safeFileName, compact } from '../bill/text.js';
 import { kstToday } from '../config.js';
 import { page } from '../report/style.js';
 import { CHECKUP_CSS, CHECKUP_JS, hints } from '../report/checkup-style.js';
+// 의회 자치법규 판별 — 건강검진 checkup/index.js isCouncilName과 같은 규칙(기관 이름 바로 뒤 “의회”). 무거운 검진 모듈을 불러오지 않으려고 옮겨 둠(같게 유지, test/review3-ag.test.js가 맞대 봄)
+export const isCouncilName = (n) => /^[가-힣]+?(?:특별시|광역시|특별자치시|특별자치도|도|시|군|구)의회/.test(compact(n));
 
 const DELEGATION = /(조례로\s*정(?:한다|하는|할|하여야)|조례에\s*따라|조례로\s*규정|조례로\s*위임)/;
 const STATUTE = /「([^」]{2,80}?(?:법|법률|령))」/g;
@@ -29,7 +31,8 @@ const DELETED = /^제\s*\d+\s*조(?:의\s*\d+)?\s*(?:\([^)]*\)\s*)?삭\s*제/;
 export async function selfCheckAll({ home = getHome(), log = () => {}, progress = () => {}, capture = null } = {}) {
   progress('list', 0, 0);
   log(`${home.org} 자치법규 목록을 받는 중…`);
-  const list = (await listOrgOrdinances(home.org, home.sidoKey)).filter((o) => !/의회/.test(o.name));
+  // 의회 자치법규만 뺀다 — 기관 이름 바로 뒤 “의회”(건강검진 isCouncilName). “…협의회·심의회 조례” 같은 집행부 조례·규칙은 본다(전반검토3 안티그래비티 17)
+  const list = (await listOrgOrdinances(home.org, home.sidoKey)).filter((o) => !isCouncilName(o.name));
   const lawCache = new Map();
   const lawOf = async (name) => {
     if (!lawCache.has(name)) { try { lawCache.set(name, await getLaw(name)); } catch { lawCache.set(name, null); } }
@@ -155,7 +158,8 @@ const SC_JS = `
 /** 후보 목록 보고서 (한 장짜리 HTML) — 건강검진 결과 화면과 같은 목록 + 오른쪽 상세 패널 */
 export function renderSelfCheckAll(r) {
   const order = ITEMS.map((x) => x.no);
-  const shown = order.filter((no) => no !== '5'); // 5번(위임받지 않은 내용)은 규칙으로 가를 수 없어 넣지 않는다
+  // 5번(위임받지 않은 내용)도 selfcheck.js가 후보를 채우므로 요약표·거르기에 넣는다 — 목록과 숫자를 맞춘다(전반검토3 안티그래비티 17). 8칸 = 4×2
+  const shown = order;
   const titleOf = (no) => ITEMS.find((x) => x.no === no)?.title ?? '';
   // 예전 결과(levels 없음)는 줄을 세어 만든다 — 등급이 없던 줄은 ‘확인 필요’
   const levels = r.levels ?? r.ordinances.reduce((m, o) => { for (const x of o.items) for (const f of x.found.length ? x.found : [{}]) (m[x.no] ??= { 2: 0, 3: 0 })[f.lv === 3 ? 3 : 2]++; return m; }, {});
@@ -180,7 +184,7 @@ export function renderSelfCheckAll(r) {
   const lead = `${h(dotDate(r.date))} · 자치법규 ${r.total.toLocaleString()}건(의회 것 제외) 가운데 인용한 법령 조에 조례 위임이 있는 ${r.delegated.toLocaleString()}건을 보고, 후보가 나온 ${r.ordinances.length}건을 적었습니다.`;
   // 기준 출처(대전 배포 서식)는 메모 안에만 — 다른 기관도 쓰는 화면이라 보이는 줄에는 기관 이름을 넣지 않는다
   const source = '대전광역시 법무담당관-2411(2026. 10. 24.) 「필수 위임조례 자가진단 체크리스트」';
-  const note = `필수 위임조례 자가진단 기준의 항목을 규칙으로 맞대 본 <b>후보</b>입니다. 법령이 따로 허용했거나 일부러 그렇게 쓴 경우가 있을 수 있으니 원문을 열어 확인하세요. 4번(상위법 문장을 그대로 옮김)은 판정 없이 보여만 드리고, 5번(위임받지 않은 내용)은 규칙으로 가를 수 없어 넣지 않았습니다. 줄마다 <b>확인 필요</b> 또는 <b>참고</b>가 붙습니다. ‘참고’는 정의에서 용어만 빌린 법, 목적 조에 이미 밝힌 근거, 골자는 조례에 두고 세부만 규칙에 맡긴 문장처럼 대체로 괜찮아 보이는 까닭이 있는 줄입니다. 지우지 않고 까닭과 함께 뒤쪽에 둡니다.`;
+  const note = `필수 위임조례 자가진단 기준의 항목을 규칙으로 맞대 본 <b>후보</b>입니다. 법령이 따로 허용했거나 일부러 그렇게 쓴 경우가 있을 수 있으니 원문을 열어 확인하세요. 4번(상위법 문장을 그대로 옮김)은 판정 없이 보여만 드리고, 5번(위임받지 않은 내용)은 규칙으로 가르기 어려워 대부분 ‘참고’로 두었습니다. 줄마다 <b>확인 필요</b> 또는 <b>참고</b>가 붙습니다. ‘참고’는 정의에서 용어만 빌린 법, 목적 조에 이미 밝힌 근거, 골자는 조례에 두고 세부만 규칙에 맡긴 문장처럼 대체로 괜찮아 보이는 까닭이 있는 줄입니다. 지우지 않고 까닭과 함께 뒤쪽에 둡니다.`;
   const body = `<style>${CHECKUP_CSS}${SC_CSS}</style><script>document.documentElement.classList.add('ck')</script><p class="eyebrow">${h(r.org)} · ${h(dotDate(r.date))}</p>
 <h1>${h(r.org)} 필수 위임조례 자가진단 — 후보 목록</h1>
 <div class="counts"><div><span>살펴본 자치법규 (의회 것 제외)</span><b><span class="n">${r.total.toLocaleString()}</span>건</b></div><div><span>조례 위임이 있는 법령 조를 인용한 것</span><b><span class="n">${r.delegated.toLocaleString()}</span>건</b></div><div><span>후보가 나온 자치법규</span><b><span class="n">${r.ordinances.length.toLocaleString()}</span>건</b></div></div>

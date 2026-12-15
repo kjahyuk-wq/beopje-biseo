@@ -345,6 +345,8 @@ export function citedLaws(ordinance) {
       // 공포번호를 밝혀 그 판을 가리킨 인용: 「주택건설촉진법」(법률 제6852호) — 이름·조문을 현행과 맞대지 않는다
       // (현행에 없는 법이면 “옛 법을 과거 사실로 인용”으로 따로 가른다)
       if (/^\s*\((?:법률|대통령령|총리령|[가-힣]{1,15}부령)\s*제\s*\d+\s*호\s*\)/.test(art.text.slice(end, end + 40))) extra.pastVersion = true;
+      // 이름 앞에 밝힌 옛 판: “법률 제12345호로 개정되기 전의 「생활시설 관리법」”(경과조치) — 그 판의 이름이라 제명 변경으로 보지 않는다
+      if (/(?:법률|대통령령|총리령|[가-힣]{1,15}부령)\s*제\s*\d+\s*호로\s*(?:일부\s*|전부\s*)?(?:개정|폐지)되기\s*전의?\s*$/.test(art.text.slice(Math.max(0, m.index - 40), m.index))) extra.pastVersion = true;
       out.push({ name, article: { label: art.label, title: art.title }, locs: readLocs(art.text.slice(locFrom), { markRange: true, cuts, base: locFrom }), via, context: sentenceAround(art.text, m.index, end, cuts), ...extra });
     }
   }
@@ -361,16 +363,24 @@ export function findCitations(ordinance, lawName) {
   const decreeNames = new Set([target + '시행령', target + '시행규칙']);
   const aliases = collectAliases(ordinance.articles);
   const aliasAlt = [...aliases.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
-  // “같은 법인·같은 법령·같은 법원”은 인용이 아니다
-  const re = new RegExp(`「([^」]{2,80})」|같은\\s*법(?![인령원정률])(\\s*시행(?:령|규칙))?${aliasAlt ? `|(?<![가-힣])(${aliasAlt})(?=\\s*(?:제\\d+조|별표))` : ''}`, 'g');
+  // 낫표 없이 적은 인용(옛 조례: “생활시설 관리법 제8조에 따른”) — citedLaws의 UNQUOTED_LAW처럼 조ㆍ별표가 뒤따를 때만. 띄어쓰기는 달라도 된다
+  const bareName = [...String(lawName).replace(/[\s「」]/g, '')].map(esc).join('\\s*');
+  // “같은 법인·같은 법령·같은 법원”은 인용이 아니다. 약칭이 없으면 셋째 무리는 맞지 않게 둔다(넷째ㆍ다섯째 무리 번호를 지키려고)
+  const re = new RegExp(`「([^」]{2,80})」|같은\\s*법(?![인령원정률])(\\s*시행(?:령|규칙))?|(?<![가-힣])(${aliasAlt || '(?!)'})(?=\\s*(?:제\\d+조|별표))|(?<![가-힣ㆍ·「])(${bareName})(\\s*시행(?:령|규칙))?(?=\\s*(?:제\\s*\\d+\\s*조|별표))`, 'g');
 
   const out = [];
   for (const [ai, art] of ordinance.articles.entries()) {
     let last = null; // '같은 법'이 가리키는 직전 법령
     for (const m of art.text.matchAll(re)) {
-      let name, via;
+      let name, via, unsure = false;
       if (m[1]) { name = norm(m[1]); via = '직접 인용'; last = name.replace(/시행(령|규칙)$/, ''); }
       else if (m[3]) { name = aliases.at(m[3], ai, m.index); via = `약칭 “${m[3]}”`; last = name.replace(/시행(령|규칙)$/, ''); }
+      else if (m[4]) {
+        name = norm(m[4]) + (m[5] ? compact(m[5]) : ''); via = '낫표 없는 인용'; last = norm(m[4]);
+        // 앞 낱말이 조사ㆍ어미로 끝나지 않으면(“농촌 생활시설 관리법”) 더 긴 다른 법 이름의 일부일 수 있다 — 높음으로 올리지 않고 확인으로
+        const prev = art.text.slice(0, m.index).match(/([가-힣ㆍ·]+)\s+$/)?.[1];
+        unsure = !!prev && !/(?:은|는|이|가|을|를|의|에|에서|및|또는|와|과|로|으로|따른|따라|따르면|규정한|정한|정하는|라|고|며|도|만|서)$/.test(prev);
+      }
       else { if (!last) continue; name = last + (m[2] ? compact(m[2]) : ''); via = '“같은 법”'; }
       const isLaw = name === target;
       if (!isLaw && !decreeNames.has(name)) continue;
@@ -383,7 +393,7 @@ export function findCitations(ordinance, lawName) {
       const key = [art.label, isLaw ? 'law' : 'decree', locs.map(locLabel).join(','), context].join('|');
       const dup = out.find((c) => c.key === key);
       if (dup) { dup.count++; continue; }
-      out.push({ key, article: { label: art.label, title: art.title, text: art.text }, locs, kind: isLaw ? 'law' : 'decree', via, snippet, context, count: 1 });
+      out.push({ key, article: { label: art.label, title: art.title, text: art.text }, locs, kind: isLaw ? 'law' : 'decree', via, snippet, context, count: 1, ...(unsure ? { unsure: true } : {}) });
     }
   }
   return out;

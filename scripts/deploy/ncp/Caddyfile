@@ -14,6 +14,9 @@ __HOST__ {
 		-Server
 	}
 	reverse_proxy 127.0.0.1:8787 {
+		# 서버가 다시 켜지는 몇 초 동안 바로 502(Bad Gateway)를 내지 않고 최대 20초 다시 붙어 본다
+		lb_try_duration 20s
+		lb_try_interval 250ms
 		# 답이 오래 걸리는 도구(전국 비교 등)를 기다린다
 		transport http {
 			read_timeout 180s

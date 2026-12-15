@@ -1,0 +1,11 @@
+# 법제비서 원격 MCP — 1분마다 살아 있는지 확인
+[Unit]
+Description=법제비서 원격 MCP 살아 있는지 1분마다 확인
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

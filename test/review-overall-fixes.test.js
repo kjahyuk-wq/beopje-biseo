@@ -202,7 +202,8 @@ test('4 [중]: 항 없는 조에 항 신설 — “제3조를 제1항으로 하�
   assert.match(x.rows[0][1][0], /^제3조\(사용의 시기\) ① -+\.$/);
   assert.deepEqual([x.check.summary.errors, x.check.summary.opsOk, x.check.summary.ops], [0, 2, 2]);
   const y = make([{ type: 'replace', target: '제3조', find: '개방한다', replace: '개방할 수 있다' }, { type: 'insert', target: '제3조제2항', text: '원장은 사용 시기를 공고하여야 한다.' }]);
-  assert.equal(y.lines[1], '제3조 중 “개방한다”를 “개방할 수 있다”로 하고, 같은 조 제목 외의 부분을 제1항으로 하며, 같은 조에 제2항을 다음과 같이 신설한다.');
+  // 제1항으로 한 다음에 새 자리로 가리킨다 — 길라잡이 365쪽 가)(2) 예시 문장(정답지 b-11)
+  assert.equal(y.lines[1], '제3조 제목 외의 부분을 제1항으로 하고, 같은 조 제1항(종전의 제목 외의 부분) 중 “개방한다”를 “개방할 수 있다”로 하며, 같은 조에 제2항을 다음과 같이 신설한다.');
   assert.deepEqual([y.check.summary.errors, y.check.summary.opsOk, y.check.summary.ops], [0, 3, 3]);
   // 옛 개정문(“제3조를 제1항으로 하고” 없음)을 같은 대비표에 대면 자체 대조가 잡음
   const old = selfCheck([x.lines[0], '제3조에 제2항을 다음과 같이 신설한다.', ...x.lines.slice(2)], x.rows).check;
@@ -210,9 +211,11 @@ test('4 [중]: 항 없는 조에 항 신설 — “제3조를 제1항으로 하�
 });
 
 test('9 [하]: 조 단위 replace에서 찾는 말이 항 안에만 있으면 실제 자리를 알려 줌(그 단위에도 항에도 없으면 기존 문구)', () => {
-  const { errors } = validateEdits(st, [{ type: 'replace', target: '제15조', find: '부위원장', replace: '부위원장 2명' }, { type: 'replace', target: '제15조', find: '감사', replace: '감사위원' }]);
-  assert.equal(errors[0].message, '제15조의 본문에는 “부위원장”이(가) 없고 제15조제1항, 제15조제3항에 있습니다 — target을 그 단위로 주세요(여러 곳이면 곳마다 지시를 나눠서)');
-  assert.equal(errors[1].message, '제15조에 “감사”이(가) 없습니다');
+  // 여러 항에 있으면 거부하지 않고 항마다 나눈 지시로 받는다(정답지 a-18, 우리 판단) — 처음 받은 자리는 retargetedFrom에 남는다
+  const { ok, errors } = validateEdits(st, [{ type: 'replace', target: '제15조', find: '부위원장', replace: '부위원장 2명' }, { type: 'replace', target: '제15조', find: '감사', replace: '감사위원' }]);
+  assert.deepEqual(ok.map((e) => [e.key, e.retargetedFrom]), [['제15조제1항', '제15조'], ['제15조제3항', '제15조']]);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].message, '제15조에 “감사”가 없습니다');
 });
 
 /* ── 별표 가로 병합 칸 (6) ───────────────────────── */

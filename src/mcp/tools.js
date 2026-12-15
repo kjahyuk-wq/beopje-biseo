@@ -138,6 +138,7 @@ export function summaryFrom(home, r, args = {}) {
     ...(home.note ? { 이름_읽은_방법: home.note } : {}),
     자료_기준일: dataDay(r),
     점검한_자치법규: r.ordinances,
+    ...(r.kinds && Object.keys(r.kinds).length ? { 종류별_자치법규: r.kinds } : {}),
     세_칸: { [BUCKET_UI[1].title]: box(1), [BUCKET_UI[2].title]: box(2), [BUCKET_UI[3].title]: box(3), 합계: c.total },
     [BUCKET_UI[4].title]: { ...box(4), 셈: BUCKET_UI[4].apart },
     종류별_건수: kinds,

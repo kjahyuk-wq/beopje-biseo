@@ -61,7 +61,30 @@ function parseLawSpec(spec) {
 
 const tocOf = (st) => st.articles.filter((a) => !a.deleted).map((a) => ({ label: `제${a.jo}조${a.joSub ? '의' + a.joSub : ''}`, title: a.title }));
 
-export async function collectReferences({ name, laws = [], regions, maxSimilar = 5, home = getHome() }) {
+// 상위 조례가 규칙에 맡긴 문구 — 시행규칙을 만들 때(“…은 규칙으로 정한다”)
+const RULE_DELEGATION = /(규칙으로\s*정(?:한다|하는|할|하여야)|규칙에\s*따라|규칙으로\s*규정|규칙으로\s*위임)/;
+
+/**
+ * 상위 조례(“대전광역시 청년 기본 조례”) — 법제처 법령 조회로는 나오지 않으므로 우리 기관 자치법규에서 찾는다(전반검토3 안티그래비티 21)
+ * 시행규칙 제정 때 근거가 되는 조례. 법령과 같은 꼴 { name, effective, link, articles: [{ label, title, text }] }로 돌려준다. 못 찾으면 null
+ */
+async function getOwnOrdinance(name, home, L) {
+  const key = (x) => String(x).replace(/[\s·ㆍ]/g, '');
+  const found = await L.searchOrdinanceByTitle(name, homeOnly(home));
+  const hit = found.find((f) => key(f.name) === key(name));
+  if (!hit) return null;
+  const st = structureOrdinance(await L.getOrdinance(hit.mst));
+  return {
+    name: st.name, effective: st.effective, link: st.link, ordinance: true,
+    articles: st.articles.filter((a) => !a.deleted).map((a) => ({
+      label: `제${a.jo}조${a.joSub ? '의' + a.joSub : ''}`, title: a.title,
+      text: a.units.map((u) => (u.level === 'jo' ? u.text : `${u.lead} ${u.text}`)).join('\n'),
+    })),
+  };
+}
+
+export async function collectReferences({ name, laws = [], regions, maxSimilar = 5, home = getHome(), lookups = {} }) {
+  const L = { getLaw, searchOrdinanceByTitle, getOrdinance, ...lookups };
   regions ??= defaultRegions(home);
   const out = { laws: [], similar: [], existing: null, warnings: [], home: home.org };
   let n = 0;
@@ -69,34 +92,37 @@ export async function collectReferences({ name, laws = [], regions, maxSimilar =
   for (const spec of laws) {
     const { name: lawName, labels } = parseLawSpec(spec);
     let law;
-    try { law = await getLaw(lawName); } catch (e) { out.warnings.push(`「${lawName}」 조회 실패: ${e.message}`); continue; }
-    if (!law) { out.warnings.push(`「${lawName}」을(를) 법제처에서 찾지 못함 — 법령명을 확인하세요`); continue; }
+    // 이름이 “조례”로 끝나면 상위 조례 — 우리 기관 자치법규에서 찾는다(시행규칙 제정)
+    const isOrd = /조례$/.test(lawName);
+    try { law = isOrd ? await getOwnOrdinance(lawName, home, L) : await L.getLaw(lawName); } catch (e) { out.warnings.push(`「${lawName}」 조회 실패: ${e.message}`); continue; }
+    if (!law) { out.warnings.push(isOrd ? `「${lawName}」을(를) ${home.org} 현행 자치법규에서 찾지 못함 — 조례 이름을 확인하세요` : `「${lawName}」을(를) 법제처에서 찾지 못함 — 법령명을 확인하세요`); continue; }
+    const DELEG = law.ordinance ? RULE_DELEGATION : DELEGATION;
     const picked = new Map();
     let local = 0;
     for (const a of law.articles) {
       const asked = labels.includes(a.label);
-      const deleg = a.text.split('\n').filter((l) => DELEGATION.test(l));
+      const deleg = a.text.split('\n').filter((l) => DELEG.test(l));
       // 조를 지정하지 않았으면(법 전체) 정의 조와 지자체가 주어인 조도
       const role = asked ? 'asked' : deleg.length ? 'delegation' : labels.length ? null : /정의/.test(a.title ?? '') ? 'definition' : LOCAL_DUTY.test(a.text) && local < MAX_LOCAL ? 'local' : null;
       if (role === 'local') local++;
       if (role) picked.set(a.label, { id: `L${++n}`, law: law.name, label: a.label, title: a.title, text: a.text, delegation: deleg, asked, role });
     }
     for (const l of labels) if (!picked.has(l)) out.warnings.push(`「${law.name}」 ${l}을(를) 찾지 못함`);
-    out.laws.push({ name: law.name, effective: law.effective, link: law.link, provisions: [...picked.values()] });
+    out.laws.push({ name: law.name, effective: law.effective, link: law.link, provisions: [...picked.values()], ...(law.ordinance ? { ordinance: true } : {}) });
   }
 
   // 우리 기관에 같은 조례가 이미 있는지
   const terms = coreTerms(name, home);
   const key = [...terms].sort((a, b) => b.length - a.length)[0] ?? name;
   try {
-    const mine = (await searchOrdinanceByTitle(key, homeOnly(home))).filter((f) => nameScore(name, f.name, home) >= 0.8);
+    const mine = (await L.searchOrdinanceByTitle(key, homeOnly(home))).filter((f) => nameScore(name, f.name, home) >= 0.8);
     if (mine.length) {
       out.existing = mine.map((f) => f.name);
       // 제명이 글자까지(띄어쓰기·가운뎃점 빼고) 같으면 ‘비슷한’ 조례가 아니라 같은 조례 — 안내 문구를 가른다(2026. 11. 23.)
       const bare = (s) => String(s).replace(/[\s·ㆍ]/g, '').replace(/안$/, '');
       out.existingSame = mine.some((f) => bare(f.name) === bare(name));
       // 이미 있는 우리 기관 조례는 LLM 근거에 넣지 않고(블라인드), 보고서에서 초안과 조문 구성을 나란히 비교하는 데만 쓴다
-      const st = structureOrdinance(await getOrdinance(mine[0].mst));
+      const st = structureOrdinance(await L.getOrdinance(mine[0].mst));
       out.existingOrd = { name: st.name, effective: st.effective, link: st.link, toc: tocOf(st) };
     }
   } catch { /* 무시 */ }
@@ -113,7 +139,7 @@ export async function collectReferences({ name, laws = [], regions, maxSimilar =
     if (!R) continue;
     for (const t of queries) {
       let found = [];
-      try { found = await searchOrdinanceByTitle(t, { region: r, scope: home.level === 'sido' ? 'city' : 'all' }); } catch { continue; }
+      try { found = await L.searchOrdinanceByTitle(t, { region: r, scope: home.level === 'sido' ? 'city' : 'all' }); } catch { continue; }
       for (const f of found) {
         if (f.org === home.org || cands.some((c) => c.mst === f.mst)) continue;
         const label = f.org === R.name ? r : `${r} ${f.org.slice(R.name.length).trim()}`;
@@ -127,7 +153,7 @@ export async function collectReferences({ name, laws = [], regions, maxSimilar =
   let s = 0;
   for (const c of [...best.values()].sort((a, b) => b.score - a.score).slice(0, maxSimilar)) {
     try {
-      const st = structureOrdinance(await getOrdinance(c.mst));
+      const st = structureOrdinance(await L.getOrdinance(c.mst));
       out.similar.push({
         id: `S${++s}`, region: c.region, name: st.name, effective: st.effective, link: st.link, score: c.score,
         toc: tocOf(st),

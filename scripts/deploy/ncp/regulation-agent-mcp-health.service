@@ -1,0 +1,8 @@
+# 법제비서 원격 MCP — 살아 있는지 확인(regulation-agent-mcp-health.timer가 1분마다 부른다)
+# /health가 5초 안에 답하지 않기를 두 번 거푸 하면(멈춤·먹통) 서비스를 다시 켠다.
+[Unit]
+Description=법제비서 원격 MCP 살아 있는지 확인
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'for i in 1 2; do curl -fsS --max-time 5 http://127.0.0.1:8787/health >/dev/null && exit 0; sleep 3; done; echo "응답 없음 — 다시 켭니다"; systemctl restart regulation-agent-mcp'

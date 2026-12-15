@@ -630,6 +630,25 @@ export async function findExactLaw(name) {
   return hit ? loadLaw(hit) : null;
 }
 /**
+ * 기간 안에 공포(by: 'anc')되거나 시행(by: 'ef')된 법령 판 목록 — 법제처 시행일 법령 검색의 공포일자·시행일자 범위(ancYd·efYd).
+ * 법령 개정 감시(src/mcp/changes.js)가 공포만 되고 시행 전인 개정과, 우리가 아직 인용하지 않은 새 법(제정)을 찾는 데 쓴다. 본문은 받지 않는다.
+ * @param kind 제개정 종류 코드(300201 제정 등, 없으면 모두)
+ * @returns [{ name, mst, lawId, effective, promulgated, kind }]
+ */
+export async function recentLaws({ from, to, by = 'anc', kind = null, maxPages = 5 }) {
+  const range = `${String(from).replace(/-/g, '')}~${String(to).replace(/-/g, '')}`;
+  const rows = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const body = (await callApi('/DRF/lawSearch.do', { target: 'eflaw', type: 'JSON', display: 100, page, [by === 'ef' ? 'efYd' : 'ancYd']: range, ...(kind ? { rrClsCd: kind } : {}) })).LawSearch ?? {};
+    rows.push(...arr(body.law));
+    if (page * 100 >= Number(body.totalCnt ?? 0)) break;
+  }
+  const out = new Map();
+  for (const r of rows) out.set(String(r.법령일련번호), { name: r.법령명한글, mst: String(r.법령일련번호), lawId: r.법령ID ?? null, effective: ymd(r.시행일자), promulgated: ymd(r.공포일자), kind: r.제개정구분명 ?? '' });
+  return [...out.values()];
+}
+
+/**
  * 그 법령의 시행 예정 판(공포되어 시행을 기다리는 판) 본문들 — 같은 법령ID, 시행일이 오늘 뒤인 것 (없으면 [])
  * 현행에 없는 조·항·호가 곧 신설될 자리인지 볼 때 쓴다 (「탄소중립기본법」 제2조제12호의2: 2026. 9. 8. 공포, 2027. 3. 9. 시행)
  */

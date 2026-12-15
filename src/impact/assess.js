@@ -134,21 +134,123 @@ export function withRename(assessed, rename, cite = null) {
   return { ...assessed, level: 'high', reasons: [reason, ...(assessed.level === 'none' ? [] : assessed.reasons ?? [])] };
 }
 
-const LOCAL = /(지방자치단체|시ㆍ도지사|시·도지사|특별시장|광역시장|특별자치시장|특별자치도지사|시장ㆍ군수ㆍ구청장|시장·군수·구청장|자치구|조례로|지방의회)/g;
+/** 낫표 없이 적은 인용 가운데 다른 법 이름의 일부일 수 있는 것(findCitations unsure) — 높음은 ‘확인’(중간)으로 낮춘다(놓치지는 않는다) */
+export function withUnsure(assessed, cite) {
+  if (!cite?.unsure || SEVERITY[assessed.level] < SEVERITY.high) return assessed;
+  return { ...assessed, level: 'medium', reasons: ['낫표 없이 적은 인용 — 더 긴 다른 법령 이름의 일부일 수 있어 인용한 법령부터 확인', ...(assessed.reasons ?? [])] };
+}
 
-/** 개정 내용 중 지자체를 직접 언급하는 부분 — 인용 조례가 없어도 새 사무·권한이 생기는지 보는 단서 */
-export function localGovProvisions(ops) {
+/**
+ * 전부개정안ㆍ폐지안 — 개정 지시로 맞댈 수 없는 안(입법예고 정답지 1차 e-01ㆍe-05, 2026. 12. 16.)
+ *   폐지: 인용한 법령이 없어지므로 인용 조례 모두 높음(시행령ㆍ시행규칙 인용은 함께 없어질 것으로 보아 중간 — 확인)
+ *   전부개정: 조문 체계를 새로 짜므로 조 번호로 인용한 것은 모두 ‘확인’(중간). 법 전체 인용은 그대로 참고
+ * withRename과 같은 자리(findImpact)에서 부른다. whole에 안의 종류를 남겨 의견 행(draft.js wholeRows)을 만든다.
+ */
+export function withWhole(assessed, kind, cite = null) {
+  if (kind === '폐지') {
+    if (cite?.kind === 'decree') return { ...assessed, level: SEVERITY[assessed.level] >= SEVERITY.medium ? assessed.level : 'medium', whole: kind, reasons: ['인용한 법령이 폐지됨 — 그 시행령ㆍ시행규칙도 함께 없어지는지 확인', ...(assessed.level === 'none' ? [] : assessed.reasons ?? [])] };
+    return { ...assessed, level: 'high', whole: kind, reasons: ['인용한 법령이 폐지됨 — 조례 인용 근거가 사라짐. 대신할 법령을 확인해 조례 정비(개정 또는 폐지) 필요', ...(assessed.level === 'none' ? [] : assessed.reasons ?? [])] };
+  }
+  if (kind === '전부' && cite?.kind !== 'decree' && cite?.locs?.some((l) => l.jo)) {
+    const at = cite.locs.filter((l) => l.jo).map((l) => locKey(l)).join(', ');
+    const reason = `전부개정안 — 조문 체계를 새로 짜므로 인용한 ${at}의 번호와 내용이 새 법에서도 같은지 확인`;
+    return { ...assessed, level: SEVERITY[assessed.level] >= SEVERITY.medium ? assessed.level : 'medium', whole: kind, reasons: [reason, ...(assessed.level === 'none' ? [] : assessed.reasons ?? [])] };
+  }
+  return assessed;
+}
+
+// 허가권자: 건축 허가권자는 특별자치시장ㆍ특별자치도지사 또는 시장ㆍ군수ㆍ구청장(「건축법」 제11조제1항) — 건축법 시행규칙 제17조의2(사후관리 조사) 신설안처럼
+// 지자체장을 ‘허가권자’로만 적은 새 사무를 놓치지 않게(2026. 12. 입법예고). 다른 법의 허가권자는 장관일 수도 있어 참고로만 보인다
+const LOCAL = /(지방자치단체|시ㆍ도지사|시·도지사|특별시장|광역시장|특별자치시장|특별자치도지사|시장ㆍ군수ㆍ구청장|시장·군수·구청장|자치구|조례로|지방의회|허가권자)/g;
+// 조례 위임 — “조례로 정한다”(꼭 정해야 함), “조례로 정할 수 있다”(골라도 됨), “조례로 정하는 바에 따라”(정해야 시행됨)
+// “조례로 달리 정하는 경우에는 그에 따른다”(전통시장 및 상점가 육성을 위한 특별법 시행령 제2조의2 단서)도 위임이다
+const DELEG = /조례로\s*(?:달리\s*|따로\s*|별도로\s*)?(?:정하|정한|정할)|조례에서\s*(?:달리\s*|따로\s*)?정하는/;
+const DELEG_MAY = /조례로\s*정할\s*수\s*있다/;
+// 지방자치단체 재정에 닿는 낱말(보조ㆍ부담ㆍ비용) — 바꾸는 글자에 지방자치단체가 없어도(보조율 숫자만 바뀜) 그 조가 이런 조면 본다
+const FINANCE = /보조|부담|비용|경비|출연|교부|재원|국고/;
+const LOCAL1 = new RegExp(LOCAL.source);
+
+/** 대비표에서 이 지시가 고치는 자리의 바꾸기 전(old)ㆍ뒤(new) 글 */
+function tableTexts(table, loc, side) {
+  if (!table?.changes || !loc) return [];
+  const at = bare(loc);
+  return table.changes.filter((c) => { const l = c[`${side}Unit`]?.loc ?? c.loc; return l && (within(bare(l), at) || within(at, bare(l))); })
+    .map((c) => c[`${side}Unit`]?.raw ?? c[`${side}Unit`]?.text).filter((t) => t && !/^<\s*(?:삭\s*제|신\s*설)\s*>$/.test(t.trim()));
+}
+const around = (text, re) => { const i = Math.max(0, text.search(re)); return (i > 40 ? '…' : '') + text.slice(Math.max(0, i - 40), i + 90) + (text.length > i + 90 ? '…' : ''); };
+
+/**
+ * 개정 내용 중 지자체에 닿는 부분 — 인용 조례가 없어도 새 사무ㆍ권한ㆍ위임ㆍ재정 부담이 생기거나 없어지는지 보는 단서.
+ * 새 글(신설 본문, 바꾼 뒤 문구)뿐 아니라 바뀌기 전 글(바꾸기 전 문구, 대비표의 현행 글)도 본다(입법예고 정답지 1차, 2026. 12. 16.):
+ *   국고 보조 근거 삭제, 보조율 인하(숫자만 바뀜), 권한 회수(“시ㆍ도지사” → “장관”), 사무 폐지, 위임 삭제는 바뀌기 전 글에만 드러난다.
+ * @param table 신ㆍ구조문대비표 해석 결과(없으면 새 글만 본다)
+ * @returns [{ loc, part, type, keywords, snippet, kinds: ['위임'|'위임 없어짐'|'재정'|'사무 바뀜'|'사무 없어짐'], deleg: 'must'|'may'|null, todo: 할 일 글|null }]
+ *   todo가 있으면 우리 할 일(조례 제정ㆍ정비) — 부처에 낼 의견이 아니라도 담당자에게 꼭 보여야 한다
+ */
+export function localGovProvisions(ops, table = null) {
   const out = [];
   for (const op of ops) {
-    const texts = [...(op.body ?? []), ...(op.pairs ?? []).map(([, b]) => b)];
-    const text = texts.join(' ');
-    const kws = [...new Set(text.match(LOCAL) ?? [])];
-    if (!kws.length) continue;
-    const i = text.search(LOCAL);
-    out.push({ loc: op.loc, part: op.part, type: op.type, keywords: kws, snippet: (i > 40 ? '…' : '') + text.slice(Math.max(0, i - 40), i + 90) + (text.length > i + 90 ? '…' : '') });
+    // 번호 이동은 글을 옮길 뿐이다 — 옛 자리 글과 새 자리(대비표는 “---”로 줄여 씀)를 견주면 위임ㆍ사무가 없어진 것으로 잘못 본다
+    // (건축법 시행령 제15조제5항제16호 → 제17호, 2026. 12. 입법예고). 함께 고친 글은 따로 오는 지시(replace 등)에서 본다
+    if (op.type === 'move') continue;
+    const news = [...(op.body ?? []), ...(op.pairs ?? []).map(([, b]) => b)];
+    const newText = news.join(' ');
+    const oldPairs = (op.pairs ?? []).map(([a]) => a).join(' ');
+    const oldCtx = op.type === 'insert' && !op.part ? '' : tableTexts(table, op.loc, 'old').join(' ');
+    const newCtx = op.type === 'insert' && !op.part ? newText : tableTexts(table, op.loc, 'new').join(' ');
+    const before = [oldPairs, oldCtx].join(' ');
+    const after = [newText, newCtx].join(' ');
+    const kinds = [];
+    let deleg = null, todo = null;
+    // 조례 위임 — 새로 생김(전부개정ㆍ제정안의 새 조문도 여기: 바꾸기 전 글이 없다)
+    if (DELEG.test(newText) && !DELEG.test(before)) {
+      deleg = DELEG_MAY.test(newText) && !/조례로\s*정한다|조례로\s*정하여야|조례로\s*정하는\s*바에\s*따라/.test(newText) ? 'may' : 'must';
+      kinds.push('위임');
+      todo = deleg === 'must'
+        ? '조례 제정ㆍ정비 필요 — 법이 조례로 정하도록 새로 맡김(꼭 정해야 함). 시행일 전에 조례를 마련해야 함'
+        : '조례 제정ㆍ정비 검토 — 조례로 정할 수 있게 새로 맡김(정하지 않아도 됨). 필요하면 조례 마련';
+    }
+    // 조례 위임이 없어짐(위임 문구 삭제, 항 삭제, 고쳐 쓰며 빠짐)
+    if (DELEG.test(before) && !DELEG.test(after)) {
+      kinds.push('위임 없어짐');
+      todo = '조례 위임이 없어짐 — 이 위임에 기대어 정한 해당 조례 조문 정비 확인(상위 근거 없는 조문이 되지 않게)';
+    }
+    const kwNew = newText.match(LOCAL) ?? [];
+    const kwOldPairs = oldPairs.match(LOCAL) ?? [];
+    const kwOld = before.match(LOCAL) ?? [];
+    // 지자체 권한ㆍ사무가 다른 기관으로 넘어가거나 없어짐(바꾸기 전 문구에만 시ㆍ도지사 등이 있음)
+    const lost = kwOldPairs.filter((k) => k !== '조례로' && !newText.includes(k));
+    if (lost.length) kinds.push('사무 바뀜');
+    if (op.type === 'delete' && kwOld.some((k) => k !== '조례로')) kinds.push('사무 없어짐');
+    // 지방자치단체 재정 — 보조ㆍ부담을 정한 조를 고치거나 지움(국고 보조 근거 삭제, 보조율 변경)
+    const finCtx = [before, after].join(' ');
+    if (FINANCE.test(finCtx) && /지방자치단체|시ㆍ도|시·도|시ㆍ군ㆍ구|시·군·구|자치구/.test(finCtx) && (op.type !== 'insert' || FINANCE.test(newText))) kinds.push('재정');
+    if (!kwNew.length && !kinds.length) continue;
+    const kws = [...new Set([...kwNew, ...(kinds.length && !kwNew.length ? kwOld : lost)])];
+    const fromOld = !kwNew.length || kinds.includes('위임 없어짐') || kinds.includes('사무 바뀜') || kinds.includes('사무 없어짐');
+    const oldSrc = (oldCtx || oldPairs).trim();
+    const useOld = !kinds.includes('위임') && fromOld && !!oldSrc;
+    const src = kinds.includes('위임') ? newText : useOld ? oldSrc : newText || after;
+    const re = kinds.includes('위임') || kinds.includes('위임 없어짐') ? DELEG : LOCAL1.test(src) ? LOCAL1 : FINANCE;
+    const snippet = (useOld ? '(현행) ' : '') + around(src.trim(), re);
+    out.push({ loc: op.loc, part: op.part, type: op.type, keywords: kws.length ? kws : ['지방자치단체 재정'], snippet, kinds, deleg, todo });
   }
   return out;
 }
+
+/** 할 일이 있는(조례 제정ㆍ정비) 지자체 조항 — 회신 의견이 없어도 판정ㆍ안내에 보인다 */
+export const localTodos = (local) => (local ?? []).filter((l) => l.todo);
+
+/** 우리 할 일(조례 제정ㆍ정비) 한 줄 — 할 일이 있는 지자체 조항(assess.js localGovProvisions의 todo)이 없으면 null */
+export function todoLine(result) {
+  const todos = localTodos(result.impact?.local);
+  if (!todos.length) return null;
+  const where = [...new Set(todos.map((l) => `안 ${l.loc.doc ? `「${l.loc.doc}」 ` : ''}${locKey({ ...l.loc, doc: null })}`))].join(', ');
+  const made = todos.filter((l) => l.kinds?.includes('위임'));
+  const what = !made.length ? '조례 조문 정비(위임이 없어짐)' : made.every((l) => l.deleg === 'may') ? '조례 제정ㆍ정비 검토(정하지 않아도 됨)' : '조례 제정ㆍ정비';
+  return `우리 할 일: ${what} (${where})`;
+}
+
 
 /** 인용 위치를 사람이 읽는 문자열로 */
 export function citeLocText(cite) {

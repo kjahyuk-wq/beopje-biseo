@@ -110,6 +110,8 @@ export async function loadAnnexTables(ord, { blocksOf = null, attachments = null
       if (b.type === 'para') {
         const m = b.text.match(MARK);
         if (m) { start(`별표 ${m[1]}${m[2] ? '의' + m[2] : ''}`, b.text.trim()); continue; }
+        // 별표가 하나뿐이라 번호 없이 “[별표]”만 적은 머리 — 머리로 읽고 다음 문단을 제목으로(대전광역시의회 인사청문회 조례, Antigravity 6)
+        if (/^\[\s*별표\s*\]$/.test(b.text.trim()) && (!cur || (!cur.title && !cur.tables.length))) { if (!cur) start(fallbackLabel(a), b.text.trim()); else cur.header = b.text.trim(); continue; }
         if (!cur) start(fallbackLabel(a), a.title);
         if (!cur.title && !cur.tables.length) cur.title = b.text.trim();
         else cur.paras.push(b.text.trim());
@@ -227,6 +229,8 @@ export function renderAnnexes(annexes, max = 4000, intent = '') {
 }
 
 /** 표 전체 글자 (행 경계 포함) */
+// 개정문에 적는 란 이름은 표 원문의 띄어쓰기대로(“시험태도 불량란”) — 맞대기는 norm으로 하고 보이는 글만 원문(정답지 f-08)
+const shownRow = (r) => { const raw = String(r?.cells?.[0] ?? '').replace(/\s+/g, ' ').trim(); return raw && norm(raw) === r.name ? raw : r.name; };
 const allRows = (a) => a.tables.flatMap((t) => { const names = rowNames(t); return t.map((r, i) => ({ name: names[i], cells: r, cont: t.cont?.[i] ?? [] })); });
 /** 가로 병합으로 되풀이된 칸을 뺀 칸들 (병합 칸은 한 번만) */
 const own = (cells, cont = []) => cells.filter((_, j) => !cont[j]);
@@ -347,6 +351,24 @@ export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
         const bare = rows.filter((r) => r.name === norm(e.row).slice(0, -1));
         if (bare.length) { scope = bare; e = { ...e, row: String(e.row).trim().replace(/\s*란$/, '') }; }
       }
+      // “행의 열”(허가받음의 12주 초과 과정) — 같은 행에 같은 값이 여러 칸이면 열 이름으로 한 칸을 집는다(길라잡이 381쪽 다) “별표 1의 대구청의 위치란 중”, 정답지 f-02)
+      //   열은 표 머리 몇 줄에서 이름이 꼭 같은 열, 없으면 이름을 품은 열이 하나뿐일 때만
+      let col = null;
+      if (e.row && !scope.length && /의\s/.test(String(e.row))) {
+        const at = String(e.row).lastIndexOf('의 ');
+        for (let cut = at; cut > 0; cut = String(e.row).lastIndexOf('의 ', cut - 1)) {
+          const rn = norm(String(e.row).slice(0, cut)), cn = norm(String(e.row).slice(cut + 2));
+          const rs = rows.filter((r) => r.name === rn);
+          if (!rs.length || !cn) continue;
+          let base = 0; const t = a.tables.find((tb) => { if (rs[0].i < base + tb.length) return true; base += tb.length; return false; });
+          const heads = t.slice(0, Math.min(3, t.length)).map((r) => r.map((c) => norm(c)));
+          const ncol = Math.max(...t.map((r) => r.length));
+          const eq = [...Array(ncol).keys()].filter((j) => heads.some((h) => h[j] === cn));
+          const inc = [...Array(ncol).keys()].filter((j) => heads.some((h) => h[j]?.includes(cn)));
+          const js = eq.length === 1 ? eq : inc.length === 1 ? inc : [];
+          if (js.length) { scope = rs; col = { j: js[0], name: String(e.row).slice(cut + 2).trim() }; e = { ...e, row: String(e.row).slice(0, cut).trim() }; break; }
+        }
+      }
       if (e.row && !scope.length) {
         scope = norm(e.row).length >= 2 ? rows.filter((r) => r.name.includes(norm(e.row))) : [];
         const names = [...new Set(scope.map((r) => r.name))];
@@ -354,7 +376,20 @@ export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
       }
       if (e.row && !scope.length) { fail(`${a.label}에 “${e.row}”란이 없습니다`); continue; }
       // 칸마다 센다 — 바꾸기는 칸 안에서만 하므로, 칸 경계를 넘는 find(“대강당 20,000원”)는 찾은 것으로 보지 않는다
-      const n = scope.reduce((s, r) => s + r.cells.reduce((t, c, j) => t + (r.cont[j] ? 0 : count(c, e.find)), 0), 0);
+      const n = scope.reduce((s, r) => s + r.cells.reduce((t, c, j) => t + (r.cont[j] || (col && j !== col.j) ? 0 : count(c, e.find)), 0), 0);
+      // 표 칸에는 없고 표 밖 비고 글(“1. … 간주함”)에 있으면 비고를 고치는 지시로 받는다 — “별표 1 비고 제1호 중 “A”를 “B”로 한다.”(길라잡이 380쪽 마), 정답지 f-04)
+      if (!n && !e.row && (a.paras ?? []).some((p) => count(p, e.find))) {
+        const idxs = a.paras.map((p, i) => (count(p, e.find) ? i : -1)).filter((i) => i >= 0);
+        const nos = idxs.map((i) => a.paras[i].trim().match(/^(\d+)\s*\./)?.[1]).filter(Boolean);
+        const times = idxs.reduce((t, i) => t + count(a.paras[i], e.find), 0);
+        const p0 = a.paras[idxs[0]], h0 = findAll(p0, e.find)[0];
+        const actual = p0.slice(h0.index, h0.index + h0.len);
+        const noteAt = nos.length === idxs.length ? `비고 ${nos.map((x, i) => (i ? `제${x}호` : `제${x}호`)).join(' 및 ')}` : '비고';
+        const accepted = { ...e, find: actual, findGiven: actual !== e.find ? e.find : undefined, label: a.label, row: '', times, noteAt, key: `${a.label} 비고` };
+        Object.defineProperty(accepted, 'notes', { value: new Set(idxs), enumerable: false });
+        ok.push(accepted);
+        continue;
+      }
       if (!n && scope.some((r) => count(r.cells.join(' '), e.find))) { fail(`${a.label}: “${e.find}”이(가) 한 칸 안에 없고 여러 칸에 걸쳐 있습니다 — find는 한 칸 안의 글자로만 잡고, 란은 row로 주세요`); continue; }
       // 지시마다 현행 표 기준으로 고칠 칸을 정한다 — 앞 지시가 바꿔 넣은 글자(10,000원→15,000원)를 다음 지시(15,000원→20,000원)가
       // 고칠 란(란 없으면 표 전체) 안에서 다시 찾으면 거부한다 — 개정문을 차례로 읽으면 앞 지시가 넣은 칸까지 고쳐 결과가 달라진다.
@@ -376,10 +411,12 @@ export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
         fail(e.row ? twice : `${a.label}: “${e.find}”은(는) 앞 지시가 다른 칸에 바꿔 넣은 글자와 같아 개정문이 차례로 고치는 것으로 읽힙니다 — 고칠 칸의 란 이름(row)을 주세요`);
         continue;
       }
-      const hit = scope.flatMap((r, k) => r.cells.map((c, j) => (!r.cont[j] && count(c, e.find) ? `${r.i}:${j}` : null)).filter(Boolean));
+      const hit = scope.flatMap((r, k) => r.cells.map((c, j) => (!r.cont[j] && (!col || j === col.j) && count(c, e.find) ? `${r.i}:${j}` : null)).filter(Boolean));
       // 칸 글자는 모두 바뀌므로 “12,000원” 안의 “2,000원”처럼 숫자 중간에 걸린 곳이 있으면 거부
       const inNum = scope.flatMap((r) => r.cells).find((c) => findAll(c, e.find).some((h) => insideNumber(c, h, e.find)));
-      if (inNum) { fail(`${a.label}: “${e.find}”이(가) 다른 숫자(“${inNum}” 칸)의 일부로도 나옵니다 — 란 이름(row)을 주거나 앞뒤 글자를 넣어 find를 길게 잡으세요`); continue; }
+      // 란을 주었고 그 란에 값이 꼭 같은 칸(“30”)이 있으면 거부하지 않는다 — 그 칸만 고치고 개정문은 별표를 별지로(아래 byCell, “300”까지 고치는 것으로 읽히지 않게, 정답지 f-03, 우리 판단)
+      const exactInRow = e.row && /^[\d,]+$/.test(norm(e.find)) && scope.some((r) => r.cells.some((c, j) => !r.cont[j] && norm(c) === norm(e.find)));
+      if (inNum && !exactInRow) { fail(`${a.label}: “${e.find}”이(가) 다른 숫자(“${inNum}” 칸)의 일부로도 나옵니다 — 란 이름(row)을 주거나 앞뒤 글자를 넣어 find를 길게 잡으세요`); continue; }
       // 개정문은 별표에 실제로 적힌 글자로 (AI가 “·”로 써도 표가 “ㆍ”면 “ㆍ”로) — 바꾸기도 이 글자로
       const cell = scope.flatMap((r) => r.cells).find((c) => findAll(c, e.find).length);
       const h = findAll(cell, e.find)[0];
@@ -395,7 +432,7 @@ export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
         // 숫자 표의 숫자 칸은 “서기관란 중 “39”를”로는 어느 기관 칸인지 드러나지 않는다 — 정원표 개정 관행대로 별표 전체를 별지로
         else if (a.tables.some(isCountTable)) byCell = true;
       }
-      const accepted = { ...e, find: actual, findGiven: actual !== e.find ? e.find : undefined, label: a.label, row: e.row ? scope[0].name : '', times, key:`${a.label}${e.row ? ` ${scope[0].name}란` : ''}` };
+      const accepted = { ...e, find: actual, findGiven: actual !== e.find ? e.find : undefined, label: a.label, row: e.row ? scope[0].name : '', shown: e.row ? `${shownRow(scope[0])}${col ? `의 ${col.name}` : ''}` : '', times, key:`${a.label}${e.row ? ` ${scope[0].name}란` : ''}` };
       // 고칠 칸(“행:칸”) — 적용할 때 이 칸만 고친다 (화면·보고서에 나가지 않게 열거하지 않는 속성으로)
       Object.defineProperty(accepted, 'cells', { value: new Set(cellsHit), enumerable: false });
       Object.defineProperty(accepted, 'byCell', { value: byCell, enumerable: false });
@@ -689,6 +726,9 @@ export function applyAnnexEdits(annexes, edits) {
     const newRows = []; // 고친 뒤의 표 전체 — 칸을 골라 고친 지시(byCell)가 있으면 별지로 붙인다
     let gi = 0; // allRows 순서의 행 번호 (검증이 정한 고칠 칸과 맞춤)
     const sums = [], filled = [];
+    // 비고 글 고치기 — 표 밖 글이라 칸 없는 줄로 대비표에 낸다
+    const paras = [...(a.paras ?? [])];
+    for (const e of mine.filter((x) => x.notes)) for (const i of e.notes) paras[i] = replaceInCell(paras[i], e.find, e.replace ?? '');
     for (const t of a.tables) {
       const names = rowNames(t);
       const before = newRows.length;
@@ -696,7 +736,7 @@ export function applyAnnexEdits(annexes, edits) {
         const at = gi++;
         let cells = r;
         for (const e of mine) {
-          if (e.row && e.row !== names[i]) continue;
+          if (e.notes || (e.row && e.row !== names[i])) continue;
           cells = cells.map((c, j) => (!e.cells || e.cells.has(`${at}:${j}`) ? replaceInCell(c, e.find, e.replace ?? '') : c));
         }
         newRows.push(cells);
@@ -730,7 +770,8 @@ export function applyAnnexEdits(annexes, edits) {
     }
     // 칸을 골라 고친 지시가 있으면 “란 중 A를 B로”로는 정확히 쓸 수 없다 — 별표 전체를 별지로(“별표 N을 별지와 같이 한다.”)
     // 합계를 채웠으면 고친 칸이 지시보다 많다 — 별표 전체를 별지로
-    const rewrite = mine.some((e) => e.byCell) || filled.length ? { title: a.title, rows: a.tables.length === 1 ? keepLines(newRows, a.tables[0]) : newRows, cellChanges: a.tables.length === 1 ? cellDiffs(a.tables[0], newRows) : [], notes: a.paras ?? [], ...(a.tables.length === 1 && a.tables[0].layout ? { layout: a.tables[0].layout } : {}) } : null;
+    (a.paras ?? []).forEach((p, i) => { if (paras[i] !== p) changes.push({ name: '비고', old: p, new: paras[i] }); });
+    const rewrite = mine.some((e) => e.byCell) || filled.length ? { title: a.title, rows: a.tables.length === 1 ? keepLines(newRows, a.tables[0]) : newRows, cellChanges: a.tables.length === 1 ? cellDiffs(a.tables[0], newRows) : [], notes: paras, ...(a.tables.length === 1 && a.tables[0].layout ? { layout: a.tables[0].layout } : {}) } : null;
     out.push({ label: a.label, title: a.title, header: a.header, rewrite, changes, edits: mine, ...(sums.length ? { sums } : {}), ...(filled.length ? { filled } : {}) });
   }
   // 새로 두는 별표(annex_insert) — 현행 표가 없으니 새 표를 그대로 별지로 붙인다. 번호순으로 현행 별표 뒤·사이에
@@ -751,12 +792,13 @@ export function buildAnnexAmendment(applied) {
     const groups = [];
     for (const e of x.edits) {
       const g = groups.find((y) => y.find === e.find && (y.replace ?? '') === (e.replace ?? '') && y.rows.length && e.row);
-      if (g) { g.rows.push(e.row); g.times += e.times; } else groups.push({ ...e, rows: e.row ? [e.row] : [] });
+      if (g) { g.rows.push(e.shown || e.row); g.times += e.times; } else groups.push({ ...e, rows: e.row ? [e.shown || e.row] : [] });
     }
     const clauses = groups.map((e, i) => {
       const names = e.rows.map((r) => `${r}란`);
       const rowText = names.length > 1 ? `${names.slice(0, -1).join(', ')} 및 ${names.at(-1)}` : names[0] ?? '';
-      const where = `${i === 0 ? L : '같은 표'}${rowText ? ` ${rowText}` : ''} 중`;
+      // “별표 1의 대구청의 위치란 중 …”(길라잡이 381쪽 다)) — 란을 가리키면 ‘의’로 잇는다
+      const where = e.noteAt ? `${i === 0 ? L : '같은 표'} ${e.noteAt} 중` : `${i === 0 ? L : '같은 표'}${rowText ? `의 ${rowText}` : ''} 중`;
       const a = `“${e.find}”`, b = `“${e.replace ?? ''}”`;
       const each = e.times > 1 ? '각각 ' : '';
       return e.replace ? `${where} ${a}${eulReul(e.find)} ${each}${b}${euroRo(e.replace)}` : `${where} ${a}${eulReul(e.find)} ${each}삭제`;

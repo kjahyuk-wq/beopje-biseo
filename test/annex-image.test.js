@@ -85,7 +85,7 @@ test('별표: 숫자가 모두 따로 적힌 칸이면 예전처럼 “란 중 A
   const { ok } = validateAnnexEdits(JEONGWON, [{ type: 'annex_replace', target: '별표 2', row: '기획조정실', find: '106', replace: '107' }]);
   const applied = applyAnnexEdits(JEONGWON, ok);
   assert.equal(applied[0].rewrite, null);
-  assert.match(buildAnnexAmendment(applied)[0], /별표 2 기획조정실란 중 “106”을 “107”로 한다/);
+  assert.match(buildAnnexAmendment(applied)[0], /별표 2의 기획조정실란 중 “106”을 “107”로 한다/);
 });
 
 test('별표: 긴 별표는 요청에 나온 별표·란을 먼저, 넘치면 그 란과 머리 행만 보인다', () => {

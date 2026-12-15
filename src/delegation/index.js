@@ -78,7 +78,8 @@ export function parseDelegationList(buf) {
     // 둘째 행부터 병합이 아닌 새 글(비고 등)은 앞 항목의 그 칸에 덧붙인다
     const plus = (k) => more.filter((x) => !merged(x, k)).map((x) => at(x, k)).filter((v) => v && v !== at(r, k));
     const text = at(r, 'text');
-    const art = text.match(/^\s*(제\d+조(?:의\d+)?)\s*(?:\(([^)]*)\))?/);
+    // 앞 글머리(○·•·-·□ 등)가 붙은 꼴도 조 번호를 읽는다(전반검토3 안티그래비티 11)
+    const art = text.match(/^\s*(?:[○●•·◦▪□■◇◆※\-–]\s*)*(제\d+조(?:의\d+)?)\s*(?:\(([^)]*)\))?/);
     return {
       no: at(r, 'no'), law: at(r, 'law'), ministry: at(r, 'ministry'), text,
       article: art?.[1] ?? '', articleTitle: art?.[2] ?? '',
@@ -138,6 +139,19 @@ export function readMaker(maker, home) {
   // “시도, 시군구”처럼 가운뎃점 없이 쓴 꼴도 받는다
   const sido = SIDO_WORD.test(g);
   const sigungu = SIGUNGU.test(g);
+  // (전반검토3 안티그래비티 11)
+  // 교육감·교육청만 적힌 위임 — 교육·학예 사무는 시·도 교육감 소관(「지방교육자치에 관한 법률」 제2조·제20조)이라 일반 지자체 몫이 아닐 수 있다
+  //   “해당 없음”으로 단정하지 않고 확인 필요로 둔다(놓침 금지) — 교육청 규칙이 아니라 시·도 조례로 정하는 교육 관련 사무도 있다
+  if (!sido && !sigungu && !named.length && /교육감|교육청/.test(g)) return { applies: true, judge: `마련주체 “${maker}” — 교육·학예 사무는 시·도 교육감 소관(지방교육자치에 관한 법률 제20조)이라 ${home.org} 몫인지 확인 필요`, check: '교육청 소관' };
+  // 특례시·대도시(인구 50만 이상 시)만 적힌 위임 — 그 시만의 특례(「지방자치법」 제198조)라 해당 여부를 확인한다
+  if (!sido && !sigungu && !named.length && /특례시|대도시|인구\s*\d+\s*만/.test(g)) {
+    const gu = home.level === 'sigungu' && /구$/.test(home.sigungu ?? '') && !/도$/.test(home.sidoName);
+    return { applies: true, judge: `마련주체 “${maker}” — 특례시·대도시 특례(지방자치법 제198조)라 ${home.org}${gu || home.level === 'sido' ? '는 대상이 아닐 수 있어' : '가 인구 요건에 드는지'} 확인 필요`, check: '특례시·대도시 특례' };
+  }
+  // 자치구만 적힌 위임 — 광역시·특별시의 자치구에만 해당(도의 시 안의 일반구·도 소속 시는 아님, 「지방자치법」 제2조제2항)
+  if (!sido && !named.length && /자치구/.test(g) && !/시ㆍ군|시군구|기초|군ㆍ구|(^|ㆍ|\s)(?:시|군)(ㆍ|\s|$)/.test(g.replace(/자치구/g, ' '))) {
+    return { applies: home.level === 'sigungu' && /구$/.test(home.sigungu ?? '') && !/도$/.test(home.sidoName), judge: null };
+  }
   if (!sido && !sigungu && !named.length) return { applies: true, judge: null }; // 적혀 있지 않으면 해당으로 본다
   const mine = home.sidoName && added.includes(home.sidoName);
   if (home.level === 'sido' && home.sidoName && excluded.includes(home.sidoName)) return { applies: false, judge: null };
@@ -152,10 +166,11 @@ export function readMaker(maker, home) {
   return { applies: home.level === 'sido' ? sido || !!mine : sigungu, judge: null };
 }
 
-/** 위임 문구: “조례로 정하는/정한다/정하는 바에 따라” 들어간 문장 */
-export function delegationSentences(text) {
+/** 위임 문구: “조례로 정하는/정한다/정하는 바에 따라” 들어간 문장 — 형식이 규칙이면 “규칙으로 정한다” 문장도(전반검토3 안티그래비티 11) */
+export function delegationSentences(text, form = '조례') {
+  const re = /규칙/.test(form) ? /조례|규칙/ : /조례/;
   return text.split(/(?<=[.다])\s+|(?=[②-⑳]\s)|(?=\s\d+\.\s)|(?=\s[가-하]\.\s)/)
-    .map((s) => s.trim()).filter((s) => /조례/.test(s));
+    .map((s) => s.trim()).filter((s) => re.test(s));
 }
 
 /** 위임 문구가 이름을 댄 조례: “건축조례로 정하는” → 건축 */
@@ -176,7 +191,7 @@ export async function reviewDelegations(items, { home = getHome(), today = kstTo
   const lawCache = new Map(); // 같은 법이 여러 줄이면 한 번만 찾는다 — { found, error } (조회 실패도 둘째 줄에 그대로 알린다)
   for (const item of items) {
     const maker = readMaker(item.maker, home);
-    const r = { ...item, applies: maker.applies, ...(maker.judge ? { makerJudge: maker.judge } : {}), sentences: delegationSentences(item.text), citing: [], related: [] };
+    const r = { ...item, applies: maker.applies, ...(maker.judge ? { makerJudge: maker.judge } : {}), sentences: delegationSentences(item.text, item.form), citing: [], related: [] };
     r.dday = /^\d{4}-\d{2}-\d{2}$/.test(item.effective) ? daysLeft(item.effective, today) : null;
     if (!r.applies) {
       r.verdict = '해당 없음'; r.level = 'none';
@@ -256,6 +271,8 @@ export async function reviewDelegations(items, { home = getHome(), today = kstTo
       r.why = `위임 사항을 담은 ${home.org} 조례를 찾지 못함${item.required ? ' — 필수 자치법규' : ' — 임의 사항이라 정책 판단'}`;
       r.action = { type: 'enact' };
     }
+    // 교육감 소관으로 보이는 위임인데 우리 조례가 없으면 “제정 필요”로 단정하지 않고 확인으로 낮춘다(놓침 금지 — 빼지 않음, 전반검토3 안티그래비티 11)
+    if (maker.check && /^제정/.test(r.verdict)) { r.verdict = `해당 조례 없음 — 확인(${maker.check})`; r.level = 'low'; }
     // 인용 조례 조회가 실패했으면 판정이 “조례 없음” 쪽으로 기울 수 있다 — 판정은 두되 드러낸다
     if (r.error) r.why += ` · ⚠ 법제처 조회 실패 — 판정 확인 필요 (${r.error})`;
     // 마련주체를 해당으로 읽었지만 법무 판단이 필요한 경우(“대전광역시는 제외”만 적힌 칸을 대전 자치구가 받을 때)
@@ -269,8 +286,11 @@ export async function reviewDelegations(items, { home = getHome(), today = kstTo
       // 제명 제안 (담당자가 고쳐 씀): 특별회계·기금은 “○○ 설치 및 운용 조례”, 나머지는 법 이름을 따라 “○○ 조례”
       const core = item.law.replace(/\s*시행(령|규칙)$/, '').replace(/(에\s*관한\s*)?(특별법|법률|법)$/, '').trim();
       const fund = item.articleTitle.match(/^(.*?(?:특별회계|기금))/)?.[1];
-      r.action.name = (fund ? `${home.ordPrefix} ${fund} 설치 및 운용 조례` : `${home.ordPrefix} ${core} 조례`).replace(/\s+/g, ' ');
-      r.action.purpose = `「${item.law}」 ${item.article}에서 조례로 정하도록 위임한 사항을 규정한다. 위임 문구: ${deleg}`;
+      // 형식이 규칙이면 규칙 제정안으로(「지방자치법」 제29조 — 법령·조례가 위임한 범위에서 단체장이 규칙을 정함, 전반검토3 안티그래비티 11)
+      const kind = /규칙/.test(item.form ?? '') ? '규칙' : '조례';
+      r.action.kind = kind;
+      r.action.name = (fund ? `${home.ordPrefix} ${fund} 설치 및 운용 ${kind}` : `${home.ordPrefix} ${core} ${kind}`).replace(/\s+/g, ' ');
+      r.action.purpose = `「${item.law}」 ${item.article}에서 ${kind}${kind === '규칙' ? '으로' : '로'} 정하도록 위임한 사항을 규정한다. 위임 문구: ${deleg}`;
       r.action.laws = [lawSpec(item)];
     }
     out.push(r);

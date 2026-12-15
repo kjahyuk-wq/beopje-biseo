@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { analyzeFile } from '../analyze.js';
+import { analyzeFile, reviewable } from '../analyze.js';
 import { findImpact } from '../impact/index.js';
 import { loadAuthor, writeOpinion } from '../opinion/index.js';
 import { llmFromEnv } from '../llm/index.js';
@@ -35,14 +35,15 @@ export async function runReview({ target, impact = 'all', amend = false, opinion
   for (const f of files) {
     try {
       const r = analyzeFile(f);
-      if (!r.bill.tables.length) continue; // 서식·검토의견 양식 등 대비표 없는 파일은 건너뜀
+      // 서식·검토의견 양식 등 개정문도 대비표도 없는 파일은 건너뜀 — 제정안·폐지안, 대비표 없이 개정문만 있는 안은 받는다(analyze.js reviewable)
+      if (!reviewable(r.bill, r.amend)) continue;
       results.push(r);
       log(`해석: ${r.bill.title ?? r.file} — 개정 지시 ${r.check.summary.ops}건, 대비표 대조 오류 ${r.check.summary.errors}`);
     } catch (e) {
       log(`✗ ${path.basename(f)}: ${e.message}`);
     }
   }
-  if (!results.length) log('의안원문(신·구조문대비표가 있는 한글 파일)을 찾지 못했습니다.');
+  if (!results.length) log('의안원문(신·구조문대비표가 있는 한글 파일, 또는 제정안·폐지안)을 찾지 못했습니다.');
 
   let llm = null;
   if (useLlm && (amend || opinionDir)) {

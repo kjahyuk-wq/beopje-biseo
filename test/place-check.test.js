@@ -173,15 +173,17 @@ test('호만 있는 조에 항 신설 → “제4조를 다음과 같이 한다.
   assert.deepEqual(ok[0].fromHangInserts, ['제4조제2항', '제4조제3항', '제4조제4항']);
   const ap = applyEdits(LECT, ok);
   const lines = buildAmendment(LECT.name, ap), rows = buildCompareRows(ap);
-  assert.deepEqual(lines.slice(1, 5), [
-    '제4조를 다음과 같이 한다.',
-    '제4조(강사선정기준) ① 강사는 다음 각 호의 기준에 따라 선정함을 원칙으로 한다.',
-    '    1. 정신·소양·이론과목 등: 대학교수 등 외래강사',
-    '    2. 실무·시책과목 등: 자체강사 및 업무담당 공무원 등 외래강사',
-  ]);
-  assert.match(lines[5], /^  ② 시험인재개발원장/);
-  assert.match(lines[6], /^  ③ 원장은 다음 각 호/);
-  assert.equal(lines[7], '    1. 강의한 적이 없는 외래강사');
+  // 지시는 안에서 조 전체 고쳐 쓰기로 다루지만, 개정문은 새 ①이 현행 본문과 각 호 그대로이면 길라잡이 365쪽 가)(1) 꼴로 쓴다(render.js refineArt, 정답지 b-18)
+  //   전에는 “제4조를 다음과 같이 한다.”로 바뀌지 않는 본문과 각 호까지 개정문에 실렸다
+  assert.equal(lines[1], '제4조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항부터 제4항까지를 각각 다음과 같이 신설한다.');
+  assert.ok(!lines.some((l) => /^제4조\(강사선정기준\)/.test(l)));
+  assert.match(lines[2], /^  ② 시험인재개발원장/);
+  assert.match(lines[3], /^  ③ 원장은 다음 각 호/);
+  assert.equal(lines[4], '    1. 강의한 적이 없는 외래강사');
+  // 대비표: 본문 줄에 ①, 현행 각 호는 그대로(생략), 새 항은 <신  설>
+  assert.match(rows[0][1][0], /^제4조\(강사선정기준\) ① -+\.$/);
+  assert.deepEqual(rows[1], [['  1. ∼ 2. (생  략)'], ['  1. ∼ 2. (현행과 같음)']]);
+  assert.equal(rows[2][0][0], '  <신  설>');
   assert.equal(lines.at(-1), '  ④ 제3항에 따른 내부심사의 기준은 원장이 따로 정한다.'); // 글 앞에 붙여 온 ④는 한 번만
   // 호가 제1항 아래로 내려간 것(제4조제1호 → 제4조제1항제1호)을 ‘대비표에만 있는 변경’으로 잡지 않는다
   assert.equal(selfCheck(lines, rows).check.summary.errors, 0);
@@ -190,7 +192,7 @@ test('호만 있는 조에 항 신설 → “제4조를 다음과 같이 한다.
   assert.match(note, /제2항부터 제4항까지를 새로 두어/);
   assert.match(note, /길라잡이.*370쪽/);
   assert.match(note, /우리 판단/);
-  assert.match(note, /365쪽.*제목 외의 부분을 제1항으로/);
+  assert.match(note, /제목 외의 부분을 제1항으로.*365쪽/);
 });
 
 test('호만 있는 조에 항 신설 — 같은 조의 다른 지시(글자 바꾸기·호 신설·제목)는 새 글에 함께 반영하고 삼키지 않는다', () => {
@@ -243,8 +245,8 @@ test('요청한 자리로 되돌리기 — 호만 있는 조로 옮기면 조 �
   const { ok, errors } = validateEdits(LECT, r.edits);
   assert.deepEqual(errors, []);
   const lines = buildAmendment(LECT.name, applyEdits(LECT, ok));
-  assert.equal(lines[1], '제4조를 다음과 같이 한다.');
-  assert.equal(lines[2], '제4조(강사선정기준) ① 강사는 다음 각 호의 기준에 따라 선정함을 원칙으로 한다.');
+  assert.equal(lines[1], '제4조 제목 외의 부분을 제1항으로 하고, 같은 조에 제2항부터 제4항까지를 각각 다음과 같이 신설한다.'); // 길라잡이 365쪽 가)(1) 꼴(정답지 b-18)
+  assert.match(lines[2], /^  ② 시험인재개발원장/);
   assert.equal(lines.find((l) => /^  ④/.test(l)), '  ④ 제3항에 따른 내부심사의 기준과 절차 등에 필요한 사항은 원장이 따로 정한다.'); // 제4조의2 ③의 “제2항” → 제4조 ④의 “제3항”
   assert.ok(!lines.some((l) => /제4조의2/.test(l)));
   assert.deepEqual(dev2(noPins(intent), ok), []); // 요청한 자리(제4조)를 고쳤다
@@ -268,8 +270,9 @@ test('놓침 금지 — 요청한 자리의 지시가 모두 거부되어 결과
   assert.match(line, /^요청한 내용이 빠졌습니다 — 제4조를 고치려던 지시 3건/);
   assert.match(line, /아래 개정문에 없습니다/);
   assert.match(line, /까닭: 번호가 맞지 않습니다/);
-  // 같은 조에 통과한 지시가 하나라도 있으면 빠진 자리로 세지 않는다(거부 건수 안내는 따로 나간다)
-  assert.deepEqual(lostRequests([{ type: 'replace', target: '제4조제1호', find: '가', replace: '나' }], rejected), []);
+  // 같은 조에서 다른 자리(제4조제1호)가 통과해도 거부된 항은 빠진 것으로 알린다 — 그 자리를 덮는 지시만 지운다(전반검토3 Antigravity 5)
+  assert.deepEqual(lostRequests([{ type: 'replace', target: '제4조제1호', find: '가', replace: '나' }], rejected)[0]?.targets, ['제4조제2항', '제4조제3항', '제4조제4항']);
+  assert.deepEqual(lostRequests([{ type: 'replace', target: '제4조제2항', find: '가', replace: '나' }], rejected)[0]?.targets, ['제4조제3항', '제4조제4항']);
   // 별표처럼 조가 아닌 자리도
   assert.equal(lostRequests(ok, [{ edit: { type: 'annex_replace', target: '별표 1' }, message: '칸을 찾지 못함' }])[0].place, '별표1');
 });

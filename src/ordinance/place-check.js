@@ -6,7 +6,7 @@
  */
 
 import { hangInsertsToRewrite } from './edits.js';
-import { eulReul } from './josa.js';
+import { eulReul, iGa } from './josa.js';
 
 // 가지번호 “의2” 뒤에 단위 말이 붙으면(“제6조의 1주일”) 가지번호가 아니다(전반검토3 페이블 19)
 const LOC = /제\s*(\d+)\s*조(?:\s*의\s*(\d+)(?![\d.]|(?:주일|주|개월|월|일|년|명|회|시간|분|번|차|개|건|원|퍼센트|%)))?(?:\s*제\s*(\d+)\s*항)?(?:\s*제\s*(\d+)\s*호(?:\s*의(\d+))?)?/g;
@@ -76,7 +76,7 @@ export function revertRequest(d) {
   // 조사는 마지막 자리 이름의 받침으로 — “제4조의2를”(전반검토3 Codex 17)
   const list = off.length ? off : d.made.filter((m) => m !== sq(d.asked));
   if (d.kind === 'branch') return `${list.join(', ')}${eulReul(String(list.at(-1) ?? ''))} 새로 두지 말고, 요청한 대로 ${d.asked}에 넣는다.`;
-  if (d.kind === 'elsewhere') return `${d.made.join(', ')} 대신 요청한 대로 ${d.asked}를 고친다.`;
+  if (d.kind === 'elsewhere') return `${d.made.join(', ')} 대신 요청한 대로 ${d.asked}${eulReul(String(d.asked))} 고친다.`;
   return `${d.asked}도 요청한 대로 고친다.`;
 }
 
@@ -87,13 +87,18 @@ export function revertRequest(d) {
  * 호만 있는 조면 조 전체 고쳐 쓰기(rewrite 제4조 — ①은 현행 본문과 각 호, ②부터 옮긴 글)로 만든다(edits.js hangInsertsToRewrite).
  *   전에는 새 항 지시가 검증에서 모두 거부되어 옮기려던 내용이 통째로 빠졌다(강사 규정 제4조)
  */
-const PIN = /((?:제\s*\d+\s*조(?:의\s*\d+)?(?:\s*,\s*)?)+)\s*(?:을|를)\s*새로\s*두지\s*말고\s*,?\s*요청한\s*대로\s*(제\s*\d+\s*조(?:의\s*\d+)?)\s*에\s*넣는다\.?/g;
+// 자리는 조 가지번호뿐 아니라 항·호 가지번호까지(“제10조제9호의2를 새로 두지 말고, 요청한 대로 제10조제9호에 넣는다.”) — 전에는 조만 읽어
+//   호 가지번호 되돌리기가 먹지 않고 같은 내용이 단서와 제9호의2에 두 번 실렸다(전반검토3 Antigravity 4)
+const PLACE_RE = '제\\s*\\d+\\s*조(?:\\s*의\\s*\\d+)?(?:\\s*제\\s*\\d+\\s*항)?(?:\\s*제\\s*\\d+\\s*호(?:\\s*의\\s*\\d+)?)?';
+const PIN = new RegExp(`((?:${PLACE_RE}(?:\\s*,\\s*)?)+)\\s*(?:을|를)\\s*새로\\s*두지\\s*말고\\s*,?\\s*요청한\\s*대로\\s*(${PLACE_RE})\\s*에\\s*넣는다\\.?`, 'g');
+// “제10조제9호 대신 요청한 대로 제10조제9호의2를 고친다.”(revertRequest elsewhere) — 앞 자리는 물린 자리
+const ELSE = new RegExp(`((?:${PLACE_RE}(?:\\s*,\\s*)?)+)\\s*대신\\s*요청한\\s*대로\\s*(${PLACE_RE})\\s*(?:을|를)\\s*고친다\\.?`, 'g');
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 // 담당자가 직접 쓴 말 — “4조의2말고 4조 밑에 항으로”, “제4조의2 대신 제4조에”, “제4조의2를 두지 말고 제4조에”(‘제’ 빠져도)
 const SAY = /(?:제\s*)?(\d+)\s*조\s*의\s*(\d+)\s*(?:(?:을|를)\s*)?(?:(?:새로\s*)?(?:두지|만들지|신설하지)\s*)?(?:말고|대신(?:에)?)\s*,?\s*[^.\n]{0,20}?(?:제\s*)?(\d+)\s*조(?!\s*의\s*\d)/g;
 export function pinnedPlaces(intent) {
   const t = String(intent ?? '');
-  const out = [...t.matchAll(PIN)].map((m) => ({ asked: sq(m[2]), made: [...m[1].matchAll(/제\s*\d+\s*조(?:의\s*\d+)?/g)].map((x) => sq(x[0])) }));
+  const out = [...t.matchAll(PIN)].map((m) => ({ asked: sq(m[2]), made: [...m[1].matchAll(new RegExp(PLACE_RE, 'g'))].map((x) => sq(x[0])) }));
   for (const m of t.matchAll(SAY)) if (m[1] === m[3]) out.push({ asked: `제${m[3]}조`, made: [`제${m[1]}조의${m[2]}`] });
   return out;
 }
@@ -124,12 +129,13 @@ const textParts = (e) => `${e?.text ?? ''}\n${e?.replace ?? ''}`.split(/(?=[①-
 const AWAY = /(?:제\s*)?(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*제?\s*(\d+)\s*항)?(?:\s*제?\s*(\d+)\s*호(?:\s*의\s*(\d+))?)?\s*(?:(?:(?:을|를|은|는|이|가)\s*)?(?:(?:새로\s*)?(?:두지|만들지|신설하지|넣지)\s*)?|에\s*(?:새로\s*)?(?:두지|만들지|신설하지|넣지)\s*)(?:말고|대신|아니라|아니고)/g;
 export function movedAwayPlaces(intent) {
   const out = new Set(pinnedPlaces(intent).flatMap((x) => x.made));
+  for (const m of String(intent ?? '').matchAll(ELSE)) for (const x of m[1].matchAll(new RegExp(PLACE_RE, 'g'))) out.add(sq(x[0]));
   for (const m of String(intent ?? '').matchAll(AWAY)) out.add(`제${m[1]}조${m[2] ? `의${m[2]}` : ''}${m[3] ? `제${m[3]}항` : ''}${m[4] ? `제${m[4]}호${m[5] ? `의${m[5]}` : ''}` : ''}`);
   return [...out];
 }
 
 /** 되돌리기 글을 뺀 요청 — 요청과 다르게 잡은 곳을 다시 셀 때 “제4조의2”를 요청한 자리로 보지 않게 */
-export const withoutPins = (intent) => String(intent ?? '').replace(PIN, (m, made, asked) => `${asked}에 넣는다.`).replace(SAY, (m, a, b, c) => (a === c ? `제${c}조` : m));
+export const withoutPins = (intent) => String(intent ?? '').replace(PIN, (m, made, asked) => `${asked}에 넣는다.`).replace(ELSE, (m, made, asked) => `${asked}${eulReul(sq(asked))} 고친다.`).replace(SAY, (m, a, b, c) => (a === c ? `제${c}조` : m));
 
 /** @returns { edits, moved: [{ from, to: [자리] }] } — edits는 검증 전 지시(toEdit 꼴) */
 export function foldPinned(st, edits, intent) {
@@ -139,12 +145,14 @@ export function foldPinned(st, edits, intent) {
   const moved = [];
   for (const pin of pins) {
     const a = placeOf(pin.asked);
-    if (!a || a.hang) continue;
+    if (!a || a.hang || a.ho) continue; // 항·호 자리로 되돌리는 것(단서 등)은 옮겨 적지 않고, 앞선 가지번호 신설을 빼는 일(dropRepeatedInserts)로
     const same = (p) => p && p.jo === a.jo && p.joSub === a.joSub;
     // 지금 그 조의 마지막 항 번호(항이 없으면 1 — 본문이 제1항이 된다), 이미 새로 두는 항까지
     let n = Math.max(1, ...(st.units ?? []).filter((u) => u.level === 'hang' && same(u.loc)).map((u) => u.loc.hang),
       ...out.filter((e) => e.type === 'insert').map((e) => placeOf(e.target)).filter((p) => same(p) && p.hang && !p.ho).map((p) => p.hang));
     for (const from of pin.made) {
+      const fp = placeOf(from);
+      if (fp && (fp.hang || fp.ho)) continue;
       const i = out.findIndex((e) => e.type === 'insert' && sq(e.target) === from);
       if (i < 0) continue;
       const e = out[i];
@@ -165,11 +173,19 @@ export function foldPinned(st, edits, intent) {
       // 옮긴 글 안에서 그 조의 항을 가리키던 말은 새 항 번호로(제4조의2 ③ “제2항에 따른” → 제4조 ④ “제3항에 따른”).
       //   다른 조·법령의 항(“제7조제2항”, “같은 조 제2항”, “「…법」 제2항”)은 그대로 둔다
       let shifted = false;
-      const shift = (t) => (!numbered ? t : t.replace(/(^|\S)(\s*)제(\d+)항/g, (m, pre, sp, k) => {
-        if (/[조」\d법령칙례]/.test(pre) || !newNo.has(+k) || newNo.get(+k) === +k) return m;
-        shifted = true;
-        return `${pre}${sp}제${newNo.get(+k)}항`;
-      }));
+      // 조를 앞세운 인용 줄(“「지방공무원 교육훈련법」 제10조제1항 및 제2항”, “제7조제2항ㆍ제3항”)은 통째로 감싸 두고 바꾸지 않는다 —
+      //   바로 앞 한 글자만 보던 때는 “및 제2항”을 이 조의 항으로 알고 다른 법률의 항 번호를 밀었다(전반검토3 Antigravity 3)
+      const CHAIN = /제\s*\d+\s*조(?:\s*의\s*\d+)?(?:\s*제\s*\d+\s*[항호목](?:\s*의\s*\d+)?)*(?:\s*(?:및|ㆍ|,|또는|부터|까지|와|과|이나|나)\s*(?:제\s*\d+\s*조(?:\s*의\s*\d+)?)?(?:\s*제\s*\d+\s*[항호목](?:\s*의\s*\d+)?)+)*/g;
+      const shift = (t) => {
+        if (!numbered) return t;
+        const kept = [];
+        const masked = t.replace(CHAIN, (m) => { kept.push(m); return `\u0000${kept.length - 1}\u0000`; });
+        return masked.replace(/(^|\S)(\s*)제(\d+)항/g, (m, pre, sp, k) => {
+          if (/[조」\d법령칙례]/.test(pre) || !newNo.has(+k) || newNo.get(+k) === +k) return m;
+          shifted = true;
+          return `${pre}${sp}제${newNo.get(+k)}항`;
+        }).replace(/\u0000(\d+)\u0000/g, (m, i) => kept[+i]);
+      };
       const texts = fresh.map((p) => shift(p.text));
       const to = fresh.map((p) => `${pin.asked}제${newNo.get(p.k)}항`);
       // 옮긴 새 항은 그 조에 이미 있는 새 항 지시 뒤에 둔다 — 번호 차례대로 검증받게(앞에 두면 제3항이 제2항보다 먼저 와 “번호가 비어 있습니다”로 거부됐다, 전반검토3 7번)
@@ -208,7 +224,8 @@ export function dropRepeatedInserts(kept, fresh, { away = [] } = {}) {
     if (!parts.length) return true;
     if (parts.every((p) => freshText.includes(p))) { dropped.push(sq(e.target)); return false; }
     if (!isAway(e)) return true;
-    const others = [...fresh, ...kept.filter((x) => x !== e)].filter((x) => (x.type === 'insert' || x.type === 'rewrite') && x.text && !isAway(x));
+    // 글자 바꾸기(replace)로 요청한 자리에 넣은 것도 견준다 — 제9호에 단서를 덧붙인 답(“다만, 12주 초과 과정은 …”)이면 앞선 제9호의2는 뺀다(Antigravity 4)
+    const others = [...fresh, ...kept.filter((x) => x !== e)].filter((x) => ['insert', 'rewrite', 'replace'].includes(x.type) && (x.text || x.replace) && !isAway(x));
     const to = new Set();
     const all = parts.every((p) => { const hit = others.find((x) => textParts(x).some((q) => alikeText(p, q))); if (hit) to.add(sq(hit.target)); return !!hit; });
     if (!all) return true;
@@ -231,11 +248,19 @@ export function lostRequests(ok = [], rejected = []) {
     const p = placeOf(e?.target);
     return p ? `제${p.jo}조${p.joSub ? `의${p.joSub}` : ''}` : sq(e?.label ?? e?.target);
   };
-  const done = new Set(ok.map(placeKey));
+  // 같은 조에서 다른 지시가 통과했어도, 거부된 자리(제4조제3항)를 덮는 지시가 없으면 빠진 것으로 본다 —
+  //   조 제목만 바뀌고 새 항은 거부된 때 경고가 사라지던 것(전반검토3 Antigravity 5). 조 제목 지시는 아래 자리를 덮지 않는다
+  const covered = (r) => ok.some((o) => {
+    if (placeKey(o) !== placeKey(r)) return false;
+    const po = placeOf(o?.target), pr = placeOf(r?.target);
+    if (!po || !pr) return sq(o?.target) === sq(r?.target) || (!po && !pr);
+    if (o.type === 'title' && r.type !== 'title') return false;
+    return within(po, pr) || within(pr, po);
+  });
   const out = new Map();
   for (const r of rejected) {
     const k = placeKey(r.edit);
-    if (!k || done.has(k)) continue;
+    if (!k || covered(r.edit)) continue;
     if (!out.has(k)) out.set(k, { place: k, targets: [], reasons: [] });
     const x = out.get(k);
     x.targets.push(sq(r.edit.target));
@@ -277,7 +302,9 @@ export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = 
       if (!gk) continue;
       // 별표 행·글자 바꾸기는 그 행 이름이나 바꿀 글이 의안 글에 나오면
       const word = [g.row, g.find].map((w) => sq(w)).find((w) => w.length >= 2 && sq(t).includes(w));
-      if ((gk === '제명' && /제명|명칭/.test(t)) || (gk !== '제명' && keys.has(gk)) || word) {
+      // 별표·별지 서식 자리 이름(“(안 별표 1)”)이 의안 글에 나와도 — 별표 지시를 뺐는데 주요내용에 남던 것(Antigravity 5)
+      const annexAt = /^별[표지]/.test(gk) && sq(t).includes(gk.replace(/[“”"]/g, ''));
+      if ((gk === '제명' && /제명|명칭/.test(t)) || (gk !== '제명' && keys.has(gk)) || word || annexAt) {
         out.push({ where, place: g.target, text: t, kind: 'gone' });
       }
     }
@@ -293,4 +320,4 @@ export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = 
 
 export const billTextPlaceLine = (x) => (x.kind === 'gone'
   ? `${x.where}에 빠진 지시(${x.place})의 내용이 남아 있습니다 — “${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}”. 개정문에 없는 내용이니 의안 글에서 고치세요`
-  : `${x.where}가 ${x.place}를 말하는데 개정 뒤 조문에 그 자리가 없습니다 — “${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}”. 의안 글을 고치세요`);
+  : `${x.where}${iGa(x.where)} ${x.place}${eulReul(x.place)} 말하는데 개정 뒤 조문에 그 자리가 없습니다 — “${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}”. 의안 글을 고치세요`);

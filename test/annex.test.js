@@ -66,7 +66,7 @@ test('별표: 개정문 — 같은 표·란 묶기·각각, 별지와 같이', (
   ]);
   const applied = applyAnnexEdits(ANNEXES, ok);
   assert.deepEqual(buildAnnexAmendment(applied), [
-    '별표 1 생활관란 중 “10,000원”을 “12,000원”으로 하고, 같은 표 대강당란 및 소강당란 중 “20,000원”을 각각 “25,000원”으로 한다.',
+    '별표 1의 생활관란 중 “10,000원”을 “12,000원”으로 하고, 같은 표의 대강당란 및 소강당란 중 “20,000원”을 각각 “25,000원”으로 한다.',
     '별표 2를 별지와 같이 한다.',
   ]);
   const rows = buildAnnexCompareRows(applied);

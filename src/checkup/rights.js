@@ -69,10 +69,12 @@
  *   근거가 ‘우리 판단’뿐인 규칙은 lower: false — 그 꼴은 ‘자동 판정이 어려운 것’에 그대로 남는다. 표가 없으면 아무것도 내리지 않는다.
  */
 import { structureOrdinance } from '../ordinance/structure.js';
+import { eunNeun } from '../ordinance/josa.js';
 import { citedLaws } from '../impact/citations.js';
 import { snippet } from '../bill/text.js';
 import { rightsContextOf, targetRelation, facilityNature } from './rights-context.js';
 import { manualBasis, manualText, ruleLowers, ruleBasis } from './rights-basis.js';
+import { fineWon } from '../enact/check.js';
 
 export const RIGHTS_BASIS = '지방자치법 제28조제1항 단서';
 export const RIGHTS_ASK = `법률 위임 근거를 확인하세요(${RIGHTS_BASIS})`;
@@ -142,8 +144,12 @@ export function subjectBefore(sentence, at) {
   const who = head.match(/누구든지/);
   const toks = head.split(/\s+/).filter(Boolean);
   let wants = null;
+  // 뒤에서 앞으로 읽다가 명사절 끝(“있음을”, “함을”, “다는 것을”)을 지나면, 그 절 안의 주어(“동거인은”) 하나는 건너뛴다 —
+  //   “시장은 공익신고자등과 그 동거인은 … 신청할 수 있음을 통지하여야 한다”의 주어는 시장이다(Antigravity 16)
+  let embedded = 0;
   for (let i = toks.length - 1; i >= 0; i--) {
     const t = toks[i].replace(/[,ㆍ]+$/, '');
+    if (i >= toks.length - 1 && /^(?:있|없|하였|되었|했)음을$/.test(t)) { embedded++; continue; } // 동사 바로 앞의 “있음을/없음을”만 — “수거함을”, “주체임을 인식하여”는 아니다
     // “… 미만인 자도 신고를 하여야 한다”의 ‘자도’도 주어다(의견제시 12-0065, 2026. 12. 14.)
     const m = t.match(/^(.*[가-힣)○])(은|는)$/) ?? t.match(/^(.*(?:자|사람|업자|소유자|사업자))(도)$/);
     if (!m) continue;
@@ -155,6 +161,7 @@ export function subjectBefore(sentence, at) {
       continue;
     }
     if (m[2] === '도') { /* 그대로 */ } else if (m[2] === '는' ? NOT_TOPIC_NEUN.test(t) || NOT_TOPIC_SHORT.test(t) : NOT_TOPIC_EUN.test(t)) continue;
+    if (embedded > 0) { embedded--; continue; }
     // 주어 앞 꾸밈말은 쉼표·앞 절 끝까지 (많아야 여덟 낱말)
     let j = i;
     while (j > 0 && i - j < 8 && !/[,.]$/.test(toks[j - 1]) && !/(?:하며|하고|이며|으며|하되|한다|되며)$/.test(toks[j - 1])) j--;
@@ -204,6 +211,9 @@ export function subjectClass(subj, { residents = null, publics = null, ordName =
   if (/공인\s*(?:조례|관리|에\s*관한|규칙)/.test(ordName) && !/공인중개|공인회계/.test(ordName) && /기관(?:의\s*장)?$/.test(phrase.trim())) return 'admin';
   if (/(?:시|도|군|구)에\s*소속된\s*기관$/.test(phrase.trim())) return 'admin';
   if (innerExec(phrase)) return 'admin';
+  // “해당기관은 … 위원장에게 통보하여야 한다” — 해당ㆍ관계ㆍ관련 기관은 행정 쪽이다(Antigravity 16, 우리 판단)
+  //   의회 행정사무감사ㆍ협의회 조례의 해당기관은 집행기관이라 행정 쪽, 그 밖(공간정보ㆍ도로시설물의 관계기관, 담배 사실조사의 관련기관)은 한전 같은 바깥 기관이나 위탁기관일 수 있어 줄을 남기고 참고로(놓침 금지)
+  if (/^(?:해당|관계|관련)\s*(?:행정\s*)?기관(?:의\s*장)?$/.test(phrase.trim())) return /행정\s*사무\s*감사|협의회/.test(ordName) ? 'admin' : 'user';
   // 공인(관인) 조례의 보관자ㆍ간수자ㆍ부서장, 공인을 갖거나 등록ㆍ폐기하려는 쪽 — 공인은 행정기관만 쓴다. 줄은 남기고 참고로(2026. 12. 14., 인용 법령 없는 경고에서 본 것)
   if (/공인\s*(?:조례|관리|에\s*관한|규칙)/.test(ordName) && !/공인중개|공인회계/.test(ordName) && /(?:보관자|간수자|관수자|부서장|(?:공인|관인)(?:을|를)\s*(?:갖|등록|폐기|재등록)[^,]{0,20}(?:자|사람))$/.test(phrase.trim())) return 'user';
   // 시가 운영하는 통합관제센터를 방문ㆍ출입하려는 사람 — 시설 출입 관리의 조건이다. 줄은 남기고 참고로(개인정보 보호법 제29조ㆍ시행령 제30조제1항제7호의 물리적 조치를 시설 출입에 옮긴 것, 우리 판단, 2026. 12. 14.)
@@ -264,6 +274,10 @@ const ORDER = /(?:을|를|도록)\s*(?:명|명령)(?:할\s*수\s*있(?:다|으�
 const MONEY = /(과태료|과징금|이행강제금|부담금|가산금|연체금)(?:[^.]{0,40}?(?:을|를))?\s*(?:부과(?:ㆍ징수)?(?:한다|할\s*수\s*있(?:다|으며)|하여야\s*한다|하며)|징수(?:한다|할\s*수\s*있다|하여야\s*한다)|물린다|내야\s*한다|납부하여야\s*한다)|(과태료|과징금|이행강제금)에\s*처한다/g;
 // 시설 사용·지원·위탁 관계에서 행정청이 하는 제한·명령 — 관계의 조건
 const RELATION = /혜택|포상|상영|사용|이용|대관|대여|입장|관람|입주|입소|참가|참여|지원|보조|위탁|수탁|위촉|수강|열람|대부|임대|출연|협약|계약|회원|강의|교육생|인증|지정/;
+// 명령을 받는 쪽이 민간의 소유자·점유자·사업자(“○○의 소유자에게 … 명할”) — r-16
+const ORDER_RESIDENT = /(?:소유자|점유자|관리인|건축주|사업자|사업주|영업자|시공자|설치자)(?:\s*(?:또는|및|ㆍ|·)\s*[가-힣]+)*\s*(?:에게|에\s*대하여)[^,]*$/;
+// 관계가 뚜렷한 말 — 이런 말이 있으면 소유자·사업자에게 한 명령이라도 그 관계의 조건으로 본다
+const STRONG_RELATION = /지원|보조|위탁|수탁|사용\s*허가|사용료|이용료|대관|대여|대부|임대|협약|계약|입주|입소|위촉|회원|수강|교육생|참가|참여|포상|인증|지정/;
 const NOT_RULE_TITLE = /^(?:정의|준용|다른\s*(?:법령|법률|조례)과의\s*관계|시행규칙|위임|규제의\s*재검토)$/;
 const RELATION_TITLE = /보조금|지원\s*(?:대상|기업|신청|절차|결정|제한|중단|금)|지원기업|위탁|수탁|대행|사용의?\s*(?:허가|제한|신청|승인|자)|시설\s*사용$|시설\s*사용\s*및|수강|이용\s*(?:제한|신청|자|수칙)|대관|대여|입주|입소|위촉|해촉|임명|자격|결격|구성|제척|회피/;
 const TYPE_WORD = { money: '금전 제재', ban: '금지·제한', order: '명령·조사', duty: '의무' };
@@ -325,7 +339,10 @@ export function limitsIn(sentence, opt = {}) {
   scan(ORDER, 'order', (m) => {
     const s = subj(m), c = subjectClass(s, opt);
     if (c !== 'admin' && c !== 'none') return false;
-    if (RELATION.test(flat)) return false;
+    // 시설 사용·지원·위탁 관계의 명령은 그 관계의 조건이다. 다만 명령을 받는 쪽이 민간 건축물·사업장의 소유자·점유자·사업자 같은 주민이고
+    // 문장에 지원·위탁·사용허가 같은 뚜렷한 관계 말이 없으면 빼지 않는다 — “소유자에게 그 건축물의 사용 중지를 명할 수 있다”의 ‘사용’은
+    // 시설 이용 관계가 아니다(법제처 의견제시 26-0052, 2026. 2. 11. — 근거 법률 없는 민간 건축물 사용 중지 명령)
+    if (RELATION.test(flat) && !(ORDER_RESIDENT.test(flat.slice(0, m.index)) && !STRONG_RELATION.test(flat))) return false;
     // 명령을 받는 쪽이 내부 사람(공무원·보관책임자·위촉한 대원)이면 주민에게 하는 명령이 아니다
     if (/위원의?\s*(?:불참|회피|퇴장|제척|배제)$/.test(flat.slice(0, m.index).trim())) return false;
     const to = flat.slice(0, m.index).match(/([가-힣]+)\s*(?:에게|에\s*대하여)[^,]*$/);
@@ -659,6 +676,32 @@ export function directOrder(sentence, arts = [], { ordHo = 0, own = [] } = {}) {
   return null;
 }
 
+/**
+ * 문장에 법 조문을 적었지만 조례의 각 호(사유)가 그 조문보다 많은가 — 행정기관의 명령·제한·검사 문장만(부르는 쪽이 가린다) — 법이 정한 사유 밖의 사유를 조례가 더했을 수 있다
+ * (법제처 의견제시 20-0062, 2020. 4. 1.: 「지하수법」이 정한 사유 외에 조례로 원상복구 명령 사유를 더할 수 없음)
+ * 인용한 조(항을 밝혔으면 그 항)에 조례에 맡긴 말(“조례로 정”)이 있으면 보지 않는다 — 법이 사유를 조례에 맡긴 것이다(정답지 f-15).
+ * 법 조문의 사유 수는 그 조·항의 호 수, 호가 없으면 1로 센다(한 문장에 사유를 늘어놓은 법은 적게 세어 확인으로 남는다 — 놓침 쪽으로 기운 우리 판단)
+ * @param arts [{ law, label, title, text }] — 이 조·조례가 인용한 법률의 조
+ * @returns { law, label, ord: 조례 호 수, lawHo: 법 사유 수 } | null
+ */
+export function citedMore(sentence, arts = [], ordHo = 0) {
+  const s = String(sentence ?? '');
+  // 사유를 늘어놓은 꼴(“다음 각 호의 어느 하나에 해당하면”)만 본다 — “다음 각 호의 사항을 신고”, “다음 각 호의 장부”는 사유가 아니라 적을 것의 목록이다
+  if (!ordHo || !/다음\s*각\s*호의\s*어느\s*하나에\s*해당하/.test(s)) return null;
+  const m = citedTextOf(s).match(/제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*제\s*(\d+)\s*항)?/);
+  if (!m) return null;
+  const label = `제${m[1]}조${m[2] ? `의${m[2]}` : ''}`, hang = m[3] ? +m[3] : 0;
+  const hit = arts.filter((a) => a.label === label);
+  if (!hit.length) return null;
+  let most = 0;
+  for (const a of hit) {
+    const ls = lawLines(a.text).filter((l) => !hang || l.hang === hang);
+    if (!ls.length || ls.some((l) => DELEG_LINE.test(l.line))) return null;
+    most = Math.max(most, Math.max(1, ls.filter((l) => HO_LINE.test(l.line)).length));
+  }
+  return ordHo > most ? { law: hit[0].law, label: `${label}${hang ? `제${hang}항` : ''}`, ord: ordHo, lawHo: most } : null;
+}
+
 // 사용료·이용료·수수료 같은 ‘○○료’를 내게 한 문장 — 지방자치법 제156조제1항이 조례로 정하게 한 것(과태료·가산금·보험료는 아니다)
 const FEE_DUTY = /(?<!과태|보험|범칙)[가-힣](?:료|요금)(?:\s*등)?(?:을|를)\s*(?:[가-힣]+\s*){0,3}(?:납부하여야|납부해야|내야)/;
 // 과태료를 새로 정하지 않고 부과·징수 절차만 적은 문장 — 금액도, 어긴 행위도 없고 의견제출·가산금·납부기한만 말한다(「질서위반행위규제법」이 직접 정한 절차)
@@ -724,7 +767,10 @@ export function generalFineBasis(sentence, { label = '', artText = '' } = {}) {
       ? { tier: 3, basisKind: 'law156', why: '지방자치법이 조례로 정하게 한 과태료로 보입니다.', ground: LAW156 + proc }
       : { tier: 1, basisKind: 'over', why: `지방자치법이 허용한 과태료 범위(5배 이내)를 넘는 것으로 보입니다.`, ground: `${LAW156} 이 조항은 ${times[1]}배입니다.${proc}`, todo: OVER_TODO };
   }
-  const won = fineAmount(t);
+  // 과태료 금액은 ‘과태료’에 걸린 금액만 읽는다(src/enact/check.js fineWon — fines.js·selfref.js와 같은 방식).
+  // “공사비가 3천만원 이상인 공사에서 … 50만원 이하의 과태료”의 3천만원은 조건 금액이다(정답지 p-06, 우리 판단).
+  // fineWon이 못 읽은 문장만 예전처럼 문장의 첫 금액을 쓴다(놓치지 않게)
+  const won = fineWon(t) || fineAmount(t);
   if (/(?:공공)?시설(?:을|물을)?\s*부정\s*(?:하게\s*)?사용/.test(t) && won) {
     return won <= 500_000
       ? { tier: 3, basisKind: 'law156', why: '지방자치법이 조례로 정하게 한 과태료로 보입니다.', ground: LAW156 + proc }
@@ -1001,11 +1047,13 @@ export function selfRelation(who, sentence, ordName = '', title = '') {
   // 허가ㆍ승인을 받으려는 사람은 혜택을 받는 쪽이 아니라 규제를 받는 쪽이다(의견제시 17-0057ㆍ22-0020, 2026. 12. 14.)
   const permitApplicant = /(?:허가|승인|인가|면허)(?:을|를)?\s*(?:받으려|받고자|신청하려|신청하고자|신청하는|신청한)/.test(w) && !/지원|보조|감면|장려|포상|보상|인증|지정/.test(w);
   if (permitApplicant) return null;
-  if (SELF_WHO.test(w)) return `주어 “${w.replace(/\(.*$/, '')}”는 지원·지정·계약으로 시와 관계를 맺은 쪽입니다.`;
+  if (SELF_WHO.test(w)) return `주어 “${w.replace(/\(.*$/, '')}”${eunNeun(w.replace(/\(.*$/, ''))} 지원·지정·계약으로 시와 관계를 맺은 쪽입니다.`;
   if (SELF_SENT.test(s)) return '계약·협약이나 감면·유예 신청처럼 스스로 맺은 관계의 절차입니다.';
   const m = String(ordName).match(SELF_ORD);
   if (/포상금/.test(title) && /신고/.test(w)) return `포상금 조항이고, 주어 “${w}”는 포상금을 받으려는 신고자입니다.`;
-  if (m && w && !NOT_BENEFIT.test(w) && !/행정청/.test(w)) return `「${ordName}」은 ${m[0]} 조례이고, 주어 “${w}”는 그 혜택을 받는 쪽입니다.`;
+  // 시민ㆍ주민 전체, “신고자 외의 사람”, 제3자는 제명에 ‘지원’이 들었다고 혜택을 받는 쪽이 아니다 — 낮추지 않는다(전반검토3 Antigravity 16, rights-basis.json의 lower:false 원칙)
+  const broad = /^(?:모든\s*)?(?:시민|주민|도민|구민|군민|국민|사람)$|외의\s*(?:사람|자)$|제3자|누구든지/.test(w.trim());
+  if (m && w && !broad && !NOT_BENEFIT.test(w) && !/행정청/.test(w)) return `「${ordName}」${eunNeun(ordName)} ${m[0]} 조례이고, 주어 “${w}”${eunNeun(w)} 그 혜택을 받는 쪽입니다.`;
   return null;
 }
 // E 선언·당부형 — 조 제목이 책무·기본원칙이고 노력·협력 같은 말이 있으면
@@ -1044,6 +1092,8 @@ const vagueBanClause = (sentence) => {
 export const plainConcreteBan = (hits, sentence) => !(hits ?? []).some((h) => /누구든지/.test(h.who ?? '')) && (hits ?? []).some((h) => BAN_WHO.test(h.who ?? ''))
   && ANYONE_ACT.test(sentence) && !ANYONE_ABSTRACT.test(sentence) && !BAN_INTERNAL.test(sentence) && !vagueBanClause(sentence);
 const MONEY_SANCTION = /과태료|과징금|이행강제금|가산금/;
+// 출입·검사·조사를 거부·방해·기피하지 못하게 한 금지 — 그 권한을 받아들이게 하는 의무(수인 의무)
+const INSPECT_BAN = /(?:출입|검사|조사|점검)[^.]{0,20}?(?:을|를)\s*(?:정당한\s*(?:사유|이유)\s*없이\s*)?(?:거부|방해|기피)/;
 // 애매 26건 판단(2026. 12. 9.) — 적용 범위 조, 심의 결과 반영, 행위를 특정하지 않은 주의·홍보 의무, 손괴 원상회복
 const SCOPE_TITLE = /적용\s*(?:범위|대상)/;
 const SCOPE_PRIVATE = /민간|인ㆍ?허가|허가ㆍ?인가|인가ㆍ?허가|그\s*밖의\s*자/;
@@ -1075,6 +1125,17 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     if (!g.sentences.length) {
       const types = uniq(g.cited.flatMap((c) => c.types)).sort((x, y) => TYPE_RANK[x] - TYPE_RANK[y]);
       const quoted = citedTextOf(g.cited[0].sentence);
+      // 적힌 조문보다 조례의 사유(각 호)가 많으면 참고로 내리지 않는다(법제처 의견제시 20-0062) — 정답지 r-14
+      const lawsHere = uniq([...(artLaws.get(g.label) ?? []), ...ordLaws]);
+      const more = lawArts ? g.cited.filter((c) => (c.hits ?? []).some((h) => h.admin)).map((c) => citedMore(c.sentence, lawsHere.flatMap((n) => lawArts(n) ?? []), ctx?.hoCount?.get(g.where) ?? 0)).find(Boolean) : null;
+      if (more) {
+        out.push({ kind: 'rights', where: g.where, title: g.title, text: snippet(g.cited[0].sentence, 0, 260), cite: types.map((t) => TYPE_WORD[t]).join('·'), target: RIGHTS_BASIS, who: g.cited.find((c) => c.who)?.who ?? '', more: g.cited.length - 1,
+          verdict: 'check', laws: [more.law], tier: 1, cited: quoted, basisKind: 'citedMore', todo: '더한 사유마다 법률 근거가 있는지 확인하고, 근거가 없으면 법이 정한 사유로 줄이세요.',
+          why: `문장에 ${quoted || '법 조문'}${eul(quoted || '법 조문') === '을' ? '이' : '가'} 적혀 있지만, 조례에 적은 사유(${more.ord}개 호)가 「${more.law}」 ${more.label}의 사유(${more.lawHo}개)보다 많습니다 — 법에 없는 사유를 조례가 더했는지 확인하세요.`,
+          ground: '법제처는 법률이 정한 사유 외에 조례로 명령·처분 사유를 더할 수 없다고 봤습니다(의견제시 20-0062). 인용한 조문은 그 사유를 조례에 맡기지 않았습니다.',
+          reason: `${RIGHTS_ASK} — 이 문장은 「${more.law}」 ${more.label}${eul(more.label)} 들었지만, 조례의 각 호가 그 조문이 정한 사유보다 많습니다. 더한 사유에 법률 근거가 있는지 보세요.` });
+        continue;
+      }
       out.push({ kind: 'rights', where: g.where, title: g.title, text: snippet(g.cited[0].sentence, 0, 260), cite: types.map((t) => TYPE_WORD[t]).join('·'), target: RIGHTS_BASIS, who: g.cited.find((c) => c.who)?.who ?? '', more: g.cited.length - 1,
         verdict: 'check', low: true, laws: [], tier: 3, cited: quoted,
         why: `문장에 ${quoted || '법 조문'}${quoted ? eul(quoted.replace(/[」\s]+$/, '')).replace('을', '이').replace('를', '가') : '이'} 적혀 있습니다 — 그 조문이 이 내용을 조례에 맡겼는지만 확인하면 됩니다.`,
@@ -1114,6 +1175,7 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     const sents = g.sentences.join(' ');
     const anyone = anyoneConcrete(g.hits, sents);
     const plainBan = !anyone && plainConcreteBan(g.hits, sents);
+    const inspectBan = g.types.includes('ban') && INSPECT_BAN.test(sents) && DECL_NOT_WHO.test(g.who ?? '');
     const adminHit = g.hits.some((h) => h.admin);
     const staffOnly = g.hits.length && g.hits.every((h) => h.staff);
     const moneySanction = hitS.some((s) => MONEY_SANCTION.test(s.text));
@@ -1332,6 +1394,11 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     } else if (plainBan) {
       tier = 2;
       why = '구체적 행위를 하지 못하게 막은 조항입니다 — 어겼을 때의 불이익 조항은 안 보이지만 주민의 권리를 제한하는 조항일 수 있으니 근거 법률을 확인하세요.';
+    } else if (inspectBan) {
+      // 사업자·소유자에게 출입·검사를 받아들이게 한 의무(거부·방해 금지) — 불이익 조항이 없어도 당부가 아니라 주민에게 지운 의무다.
+      // 법제처는 개별 법령에 없는 현장점검 권한을 조례로 두는 것을 신중히 보라고 했다(의견제시 26-0379) — 그 권한을 받아들이게 하는 의무도 같은 근거가 필요하다(우리 판단, 정답지 r-04)
+      tier = 2;
+      why = '사업자·소유자가 출입·검사를 거부하거나 방해하지 못하게 한 의무입니다 — 어겼을 때의 불이익 조항은 안 보이지만 주민에게 지운 의무이니, 그 출입·검사 권한의 근거 법률을 확인하세요.';
     } else if (/비밀|누설|목적\s*외/.test(g.sentences.join(' '))) {
       tier = 3;
       why = '비밀 유지나 목적 외 사용 금지처럼 여러 조례에 흔히 있는 조항입니다 — 어겼을 때의 불이익을 정한 조항은 이 조례에 안 보입니다.';

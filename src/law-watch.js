@@ -28,13 +28,16 @@ function whatOf(L) {
   const items = L.검진_항목 ?? [];
   const hits = L.바뀐_조를_인용한_곳 ?? [];
   const parts = [];
+  if (L.시행_예정) parts.push(`${L.시행_예정}${L.바뀔_이름 ? `, 이름이 「${L.바뀔_이름}」으로 바뀝니다` : ''}.`);
   if (items.length && items.every((x) => RENAMED.test(x.문제))) parts.push(`법령 이름이 바뀌었습니다${L.옛_이름으로_인용?.length ? `. 옛 이름 「${L.옛_이름으로_인용[0]}」으로 적혀 있습니다` : ''}.`);
-  else if (items.length) parts.push(items.find((x) => x.칸 === '고쳐야 할 것')?.문제 ?? items[0].문제);
+  else if (items.length) parts.push((items.find((x) => x.칸 === '고쳐야 할 것') ?? items.find((x) => x.칸 === '확인이 필요한 것') ?? items[0]).문제);
   if (hits.length) {
+    // 몇 곳인지는 다섯 건으로 자르기 전 수로 센다
     const laws = [...new Set(hits.map((h) => h.인용한_조))].slice(0, 3);
-    parts.push(`바뀐 조(${laws.join(', ')})를 인용한 곳이 ${hits.length}곳 있습니다.`);
+    parts.push(`바뀐 조(${laws.join(', ')})를 인용한 곳이 ${L.바뀐_조를_인용한_곳_수 ?? hits.length}곳 있습니다.`);
   }
-  if (!parts.length) parts.push(L.판단 ?? '');
+  parts.push(...(L.알림 ?? []));
+  if (!parts.length || (parts.length === 1 && L.시행_예정)) parts.push(L.판단 ?? '');
   return parts.join(' ');
 }
 
@@ -46,6 +49,8 @@ export function shapeWatch(r, { org, day, checkupDay }) {
       name: L.법령,
       old: L.옛_이름으로_인용 ?? [],
       eff: iso(L.시행일),
+      future: !!L.시행_예정,
+      nextName: L.바뀔_이름 ?? null,
       kind: L.개정_구분 ?? null,
       level: levelOf(L.판단),
       verdict: L.판단,
@@ -67,12 +72,14 @@ export function shapeWatch(r, { org, day, checkupDay }) {
     org, day, checkupDay, days: WATCH_DAYS,
     period: r.기간 ?? null,
     inForce: r.기간에_시행된_법령_수 ?? 0,
+    upcoming: r.시행_예정_법령_수 ?? 0,
     cited: r.우리가_인용한_법령_수 ?? 0,
     toFix: r.고칠_필요_있음 ?? 0,
     laws,
-    rest: (r.나머지 ?? []).map((x) => ({ name: x.법령, eff: iso(x.시행일), ords: x.영향받는_자치법규_수, items: x.검진_항목_수 })),
+    rest: (r.나머지 ?? []).map((x) => ({ name: x.법령, eff: iso(x.시행일), ...(x.시행_예정 ? { future: true } : {}), ords: x.영향받는_자치법규_수, items: x.검진_항목_수 })),
     note: r.결과 ?? null,
     stale: r.알림 ?? null,
+    listNote: (r.목록_알림 ?? []).join(' ') || null,
   };
 }
 

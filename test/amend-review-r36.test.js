@@ -38,7 +38,7 @@ test('1번(회귀): 별표 같은 란 안에서 앞 지시가 넣은 글자를 �
   const w = validateAnnexEdits(T(), [A('대강당', '10,000원', '15,000원'), A('소강당', '15,000원', '20,000원')]);
   assert.equal(w.errors.length, 0);
   const ap = applyAnnexEdits(T(), w.ok);
-  assert.deepEqual(buildAnnexAmendment(ap), ['별표 1 대강당란 중 “10,000원”을 “15,000원”으로 하고, 같은 표 소강당란 중 “15,000원”을 “20,000원”으로 한다.']);
+  assert.deepEqual(buildAnnexAmendment(ap), ['별표 1의 대강당란 중 “10,000원”을 “15,000원”으로 하고, 같은 표의 소강당란 중 “15,000원”을 “20,000원”으로 한다.']);
   assert.equal(annexCheck(ap).summary.errors, 0);
   assert.equal(validateAnnexEdits(T(), [A('', '10,000원', '15,000원'), A('소강당', '15,000원', '20,000원')]).errors.length, 0);
 });

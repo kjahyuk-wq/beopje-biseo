@@ -192,7 +192,7 @@ test('웹 화면 AI: 서식을 말한 요청이면 현행 서식 글을 보이�
   assert.match(seen[0].user, /## 현행 별지 서식/);
   assert.match(seen[0].user, /결재 교학과장/);
   assert.equal(draft.attempts, 2);
-  assert.match(draft.firstRejected[0].message, /별지 제1호서식에서 “교무과장”을\(를\) 찾지 못했습니다/);
+  assert.match(draft.firstRejected[0].message, /별지 제1호서식에서 “교무과장”을 찾지 못했습니다/);
   assert.equal(draft.edits.filter((e) => e.type === 'form_replace').length, 2);
   const formCheck = checkForms(draft.edits.filter((e) => e.type === 'form_replace'), formTexts);
   const pkg = await composeAmendPackage(st, draft, { xref: false, formCheck });

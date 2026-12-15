@@ -11,7 +11,7 @@
 import { describeOp } from '../bill/amend-text.js';
 import { diffChars } from '../bill/diff.js';
 import { locKey } from '../bill/location.js';
-import { citeLocText } from '../impact/assess.js';
+import { citeLocText, todoLine } from '../impact/assess.js';
 import { selfCheckText } from './amend-html.js';
 import { getHome, orgLabel } from '../home.js';
 import { eulReulOr } from '../ordinance/josa.js';
@@ -56,6 +56,9 @@ export function verdict(r) {
   // 의견 행은 없어도 영향이 큰 자치법규나 업무·재정 판단이 남으면 '의견 없음'으로 끝내지 않는다(전반검토3 Codex 13) — 소관 부서 확인
   const heavy = attention(r.impact);
   if (op && heavy) return { key: 'check', label: '회신 여부 확인', note: `의견 초안은 없지만 영향 높음·중간 자치법규 ${heavy}건 — 업무·재정 영향을 소관 부서가 판단한 뒤 회신 여부를 정하세요` };
+  // 부처 회신 의견은 없어도 조례 위임이 새로 생기거나 없어지면 우리 할 일이 남는다(입법예고 정답지 o-11, 2026. 12. 16. 판단 — 조례 제정은 부처 의견이 아니라 우리 일)
+  const todo = op && todoLine(r);
+  if (todo) return { key: 'none', label: '회신 의견 없음 · 할 일 있음', note: `부처 회신 의견 없음 — ${todo}` };
   if (op) return { key: 'none', label: '의견 없음', note: r.impact?.errors?.length ? '회신 불필요 — 단, 영향 조회 일부 실패(확인 필요)' : '회신 불필요' };
   return { key: 'todo', label: '검토 전', note: '' };
 }
@@ -107,7 +110,7 @@ function opinionTab(r) {
   const head = v.key === 'reply'
     ? `<div class="verdict reply"><b>회신 필요 · 의견 ${op.rows.length}건</b>${op.file ? `<span>검토의견서: <a href="${h(fileUrl(op.file))}" download>${h(op.file.split(/[\\/]/).pop())}</a> (서식 ${h(op.form)})</span>${op.formWarning ? `<span>${h(op.formWarning)}</span>` : ''}` : `<span>${h(op.skipped ?? '')}</span>`}</div>`
     // AI 요약이 있으면 판단 근거는 아래 요약 상자에만 — 같은 글을 두 번 보이지 않게
-    : `<div class="verdict ${v.key}"><b>${h(v.label)}</b><span>${h(v.key === 'none' && ai?.summary ? '회신하지 않아도 됩니다 (기한 안에 회신하지 않으면 의견 없음으로 처리). 판단 근거는 아래 AI 검토 요약에 있습니다.' : op.skipped ?? v.note)}</span></div>`;
+    : `<div class="verdict ${v.key}"><b>${h(v.label)}</b><span>${h(v.key === 'none' && ai?.summary && !todoLine(r) ? '회신하지 않아도 됩니다 (기한 안에 회신하지 않으면 의견 없음으로 처리). 판단 근거는 아래 AI 검토 요약에 있습니다.' : op.skipped ?? v.note)}</span></div>`;
 
   const cards = op.rows.map((x, i) => `
     <article class="op-card">
@@ -123,13 +126,14 @@ function opinionTab(r) {
   const NOTE_KIND = { 자구: '문구 오류', 참고: '지자체 언급 조항', 내용: '확신 낮은 의견' };
   // 사유가 제목으로 시작하면 같은 문장을 두 번 쓰지 않는다
   const noteBody = (n) => (n.reason?.startsWith(n.label) ? n.reason.slice(n.label.length).replace(/^\s*[—:-]\s*/, '') : n.reason);
-  const notes = op.notes?.length ? `<details class="fold"><summary><span class="fold-title">회신서에 넣지 않은 참고 사항 ${op.notes.length}건<span class="sub">부처에 보낼 의견은 아니지만 담당자가 알아 두면 좋은 것</span></span></summary>
+  // 우리 할 일(조례 제정ㆍ정비)이 든 참고가 있으면 펼쳐 둔다 — 회신서에는 안 넣어도 놓치면 안 된다
+  const notes = op.notes?.length ? `<details class="fold"${op.notes.some((n) => n.todo) ? ' open' : ''}><summary><span class="fold-title">회신서에 넣지 않은 참고 사항 ${op.notes.length}건<span class="sub">부처에 보낼 의견은 아니지만 담당자가 알아 두면 좋은 것</span></span></summary>
       <ul class="sub">
         <li title="개정문과 신·구조문대비표가 서로 다르거나 글자가 틀린 곳 — 부처 법제 심사에서 고칠 몫입니다">문구 오류: 대비표와 다르거나 글자가 틀린 곳(회신 안 함)</li>
         <li>지자체 언급 조항: “지방자치단체는 …”처럼 우리 업무가 생길 수 있는 조항</li>
         <li>확신 낮은 의견: AI가 근거가 약하다고 본 의견</li>
       </ul>
-      <ul class="plain">${op.notes.map((n) => `<li>${badge(NOTE_KIND[n.kind] ?? n.kind, 'none')} <b>${h(n.label)}</b>${noteBody(n) ? `<div>${br(noteBody(n))}</div>` : ''}${n.provision ? `<div class="quote">${br(n.provision)}</div>` : ''}</li>`).join('')}</ul></details>` : '';
+      <ul class="plain">${op.notes.map((n) => `<li>${n.todo ? badge('우리 할 일', 'medium') : badge(NOTE_KIND[n.kind] ?? n.kind, 'none')} <b>${h(n.label)}</b>${noteBody(n) ? `<div>${br(noteBody(n))}</div>` : ''}${n.provision ? `<div class="quote">${br(n.provision)}</div>` : ''}</li>`).join('')}</ul></details>` : '';
   return head + aiBox + cards + notes;
 }
 
@@ -180,7 +184,7 @@ function impactTab(r, idx) {
   if (im.skipped) return `<p class="empty">${h(im.skipped)}</p>`;
 
   const local = im.local?.length ? `<section class="callout soft"><div class="callout-title">지자체를 직접 언급하는 개정 조항</div>
-      <ul class="plain">${im.local.map((l) => `<li><b>안 ${h(locKey(l.loc))}${l.part ? ' ' + h(l.part) : ''}</b> <span class="sub">${l.keywords.map(h).join(', ')}</span><div class="quote">${h(l.snippet)}</div></li>`).join('')}</ul></section>` : '';
+      <ul class="plain">${im.local.map((l) => `<li><b>안 ${h(locKey(l.loc))}${l.part ? ' ' + h(l.part) : ''}</b> <span class="sub">${l.keywords.map(h).join(', ')}</span>${l.todo ? `<div>${badge('우리 할 일', 'medium')} ${h(l.todo)}</div>` : ''}<div class="quote">${h(l.snippet)}</div></li>`).join('')}</ul></section>` : '';
 
   const related = relatedSection(r);
   if (!im.ordinances.length) return `${local}${related}<p class="empty">「${h(im.lawName)}」${eulReulOr(im.lawName)} 인용한 ${h(HOME.org)} 조례·규칙이 없습니다. (본문 검색 후보 ${im.candidates}건 확인)</p>${truncNote(im)}`;
@@ -229,7 +233,7 @@ function impactTab(r, idx) {
       </section>`;
   }).join('');
 
-  const head = `<p class="lead">「${h(im.lawName)}」${eulReulOr(im.lawName)} 인용한 ${h(HOME.org)}${HOME.local ? `·${h(HOME.local)}` : ''} 조례·규칙 <b>${im.ordinances.length}건</b>${attention(im) ? ` — 확인할 것 <b class="t-medium">${attention(im)}건</b>` : ''} <span class="sub">(본문 검색 후보 ${im.candidates}건 중 조문에서 실제 인용을 확인한 것)</span></p>${truncNote(im)}`;
+  const head = `${im.others?.length ? `<p class="sub">이 안이 함께 고치는 법령도 맞대었습니다: ${im.others.map((o) => `「${h(o.lawName)}」(${o.from === 'addenda' ? '부칙의 다른 법률 개정' : '일괄개정'})`).join(', ')}</p>` : ''}<p class="lead">「${h(im.lawName)}」${eulReulOr(im.lawName)} 인용한 ${h(HOME.org)}${HOME.local ? `·${h(HOME.local)}` : ''} 조례·규칙 <b>${im.ordinances.length}건</b>${attention(im) ? ` — 확인할 것 <b class="t-medium">${attention(im)}건</b>` : ''} <span class="sub">(본문 검색 후보 ${im.candidates}건 중 조문에서 실제 인용을 확인한 것)</span></p>${truncNote(im)}`;
   return head + local + summaryTable + filters + lists + related;
 }
 

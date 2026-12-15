@@ -17,7 +17,8 @@ import { compact, escRe } from '../bill/text.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planFixes } from './fix.js';
+import { planFixes, ministryFixes } from './fix.js';
+import { gapKind } from './bucket.js';
 import { selfRefCollector } from './selfref.js';
 import { termsCollector } from './terms.js';
 import { rightsCollector } from './rights.js';
@@ -43,6 +44,8 @@ export const ISSUE = {
   localMissing: { level: 'high', title: '없는 자치법규를 인용', fix: '폐지·제명 변경된 우리 조례·규칙인지 확인해 인용을 고칩니다.' },
   missingPart: { level: 'medium', title: '없는 항·호를 인용', fix: '항·호 번호가 바뀌었는지 확인해 인용 위치를 고칩니다.' },
   changedPart: { level: 'medium', title: '인용한 항·호의 내용이 바뀌었을 수 있음', fix: '항·호 번호는 현행에 있지만, 인용 뒤에 적은 이름이 지금 그 항·호에 없습니다. 항이 끼워져 번호가 밀렸거나 제도 이름이 바뀌었는지 법령 연혁에서 확인해 인용 위치·이름을 고칩니다.' },
+  // 조만 인용해 조례로 정하는 근거로 들었는데 지금 그 조가 조례를 말하지 않고 제목도 맞지 않는 곳 — 전부개정 등으로 조 번호가 바뀌었을 수 있다(정답지 b-11)
+  changedArticle: { level: 'medium', title: '조례 근거로 든 조의 내용이 바뀌었을 수 있음', fix: '조례로 정하는 근거로 든 조는 현행에 있지만, 지금 그 조는 조례를 말하지 않고 제목도 인용 문장과 맞지 않습니다. 법이 전부개정되며 조 번호가 바뀌었는지 법령 연혁에서 확인해 근거 조를 고칩니다.' },
   upcomingLaw: { level: 'medium', title: '같은 이름의 법이 새로 제정됨', fix: '인용한 이름의 현행 법령은 없고, 같은 이름의 법이 새로 제정되어 시행을 기다립니다. 옛 법(한시법 등)을 뜻한 인용이면 시행 전에 “법률 제○호”를 밝혀 적고, 새 법을 뜻하면 시행 뒤 조 번호·내용이 맞는지 확인합니다.' },
   pastLaw: { level: 'medium', title: '옛 법을 과거 사실로 인용', fix: '효력이 없어진 법을 법률 번호나 “○○년 이전”처럼 과거 사실로 인용했습니다. 뜻은 통해 급하지 않지만, 정비할 때 “종전의 「…」(법률 제○호로 폐지되기 전의 것을 말한다)”처럼 분명히 적었는지 확인합니다.' },
   adminNotFound: { level: 'medium', title: '고시·지침 등을 찾을 수 없음', fix: '법제처 행정규칙에서 이 이름을 찾지 못했습니다. 이름을 잘못 적었거나(닮은 이름을 함께 보여 줍니다), 폐지됐거나, 책자·공문으로만 내는 지침(법제처 미등록)일 수 있습니다 — 소관 부처에 확인합니다.' },
@@ -421,6 +424,37 @@ export function contentDrift(law, loc, context) {
   // — 2026. 11. 정확도 측정: 이 종류 표본 5곳 중 4곳이 맞는 인용이었고, 다시 돌린 7개 기관의 남은 8곳도 다른 항·호에 이름이 있는 2곳만 번호가 밀린 것이었다
   const known = elsewhere.length > 0;
   return { word, now: first.length > 90 ? first.slice(0, 90) + '…' : first, elsewhere, known };
+}
+// 인용한 조를 ‘조례로 정하는’ 근거로 든 문장 — “제22조에 따라 … 조례로 정함을 목적으로”, “… 조례를 제정”
+const DELEG_CLAIM = /조례로\s*정|조례로써\s*정|조례를\s*제정|조례에\s*위임/;
+/** 조 제목의 낱말(흔한 제목이면 []) — titleFits와 같은 방식 */
+const titleWords = (title) => {
+  const t = compact(title ?? '').replace(/[()「」]/g, '');
+  if (!t || TITLE_GENERIC.test(t)) return [];
+  return String(title).split(/[\sㆍ·,()「」]+|및|또는/).map((w) => w.replace(/(?:에서|에게|으로|에|의|과|와|을|를|은|는|이|가|등)$/, '')).filter((w) => w.length >= 2 && !TITLE_STOP.has(w));
+};
+/**
+ * 조만 인용해 ‘조례로 정하는’ 근거로 든 곳(“「지방자치법」 제22조에 따라 … 조례로 정함을 목적으로”) — 그 조의 제목·본문에 “조례”가 한 번도 없고
+ * 지금 그 조 제목의 낱말도 인용 문장에 없으면, 조 번호가 바뀌어(전부개정 등) 다른 조를 가리키는 것일 수 있다(확인할 곳).
+ * { title: 지금 그 조 제목, elsewhere: 제목 낱말이 인용 문장에 모두 든 같은 법의 다른 조(두 곳까지, 길잡이로만) } — 아니면 null.
+ * (「지방자치법」 2021. 1. 12. 전부개정: 조례 제정 근거가 제22조에서 제28조로 옮겨 가고 지금 제22조는 ‘주민소송’ — 길라잡이 410쪽 3. 마., 정답지 b-11)
+ * 좁힌 까닭(2026. 12. 16. 대전광역시 저장본 검진, 우리 판단): 조만 인용한 곳을 제목으로만 견준 처음 꼴은 130곳, 다른 조 제목이 맞는 곳으로 좁혀도 68곳이 났고
+ *   거의 모두 맞는 인용이었다(조 제목과 인용 문장의 말은 흔히 다르다). 조례 위임 근거로 든 문장 + 그 조에 “조례”가 없음으로 좁히자 대전광역시 0곳,
+ *   서구·유성구 각 1곳(제목에 ‘조례’가 든 「주민조례발안에 관한 법률」 제2조 — 제목도 보게 해 뺐다)
+ * 다른 조 제목의 낱말은 법령 이름에 든 말을 빼고 맞대고, 인용 문장이 함께 인용한 조는 길잡이에서 뺀다.
+ */
+export function titleDrift(law, loc, context) {
+  if (!loc.jo || loc.annex || loc.inRange || loc.hang || loc.ho) return null;
+  const a = law.structure?.[`${loc.jo}-${loc.joSub || 0}`];
+  if (!a || a.deleted || a.moved || !titleWords(a.title).length || titleFits(a.title, context)) return null;
+  if (/조례/.test(`${a.title ?? ''} ${Object.values(a.texts ?? {}).join(' ')}`)) return null;
+  if (!DELEG_CLAIM.test(String(context ?? ''))) return null;
+  const ctx = compact(context ?? ''), lawName = compact(law.name ?? '');
+  const cites = new Set([...String(context ?? '').matchAll(/제\s*(\d+)\s*조(?:\s*의\s*(\d+))?/g)].map((m) => `${m[1]}-${m[2] ?? 0}`));
+  const elsewhere = Object.entries(law.structure ?? {}).filter(([k, b]) => k !== `${loc.jo}-${loc.joSub || 0}` && b && !b.deleted && !b.moved)
+    .filter(([k, b]) => { const ws = titleWords(b.title).filter((w) => !lawName.includes(compact(w))); return ws.length && ws.every((w) => ctx.includes(compact(w))) && !cites.has(k); })
+    .map(([k, b]) => { const [jo, sub] = k.split('-'); return `제${jo}조${+sub ? `의${sub}` : ''}(${b.title})`; });
+  return { title: a.title, elsewhere: elsewhere.length <= 2 ? elsewhere : [] };
 }
 // 지난 판을 몇 개까지 거슬러 볼지 — 판마다 본문을 한 번 받는다(7일 저장). 그보다 오래된 이름은 지금처럼 참고로 둔다
 export const PAST_MAX = 40;
@@ -1743,6 +1777,15 @@ export const citesHang = (locs, d, hang) => locs.some((l) => !l.inRange && l.jo 
 export const spacedSubJos = (context, locs) => locs.filter((l) => l.jo && !l.joSub)
   .flatMap((l) => [...String(context ?? '').matchAll(new RegExp(`제\\s*${l.jo}\\s*조의\\s+(\\d+)(?![\\d.])`, 'g'))].map((m) => `${l.jo}-${m[1]}`));
 
+/** 종류별 건수 — { 조례: 397, 규칙: 68, 의회규칙: 15 } (법제처 목록의 자치법규종류, 조례·규칙·의회규칙 차례로) */
+export function kindCounts(list) {
+  const out = {};
+  for (const x of list ?? []) { const k = String(x?.kind ?? '').trim() || '기타'; out[k] = (out[k] ?? 0) + 1; }
+  const rank = (k) => { const i = ['조례', '규칙', '의회규칙'].indexOf(k); return i < 0 ? 99 : i; };
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, 'ko')));
+}
+/** 종류별 건수 → “조례 397, 규칙 68, 의회규칙 15” (없으면 빈 글) */
+export const kindsText = (k) => (k && typeof k === 'object' ? Object.entries(k).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${Number(n).toLocaleString()}`).join(', ') : '');
 /**
  * @param opts { home, limit: 앞에서 몇 건만(시험용), log, progress(stage, done, total, part): 화면 진행 막대용 — 어느 단계의 몇 번째인지(판정에는 쓰지 않는다). part는 한 단계가 여러 묶음일 때 [몇 번째 묶음, 묶음 수] }
  * @returns { home, ordinances: 검사한 수, citations, laws, issues, gaps, errors }
@@ -2062,6 +2105,11 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       else if (!loc.typo) {
         const d = contentDrift(r.law, loc, x.c.context);
         if (d) push(d.known ? 'changedPart' : 'namedPart', x, { where: locText(loc), current: r.law.name, link: r.law.link, lawTitle: r.law.structure?.[`${loc.jo}-${loc.joSub || 0}`]?.title ?? null, drift: d }, { law: r.law, loc });
+        // 조만 인용해 조례로 정하는 근거로 든 곳 — 지금 그 조가 조례를 말하지 않고 제목도 맞지 않으면 확인할 곳(「지방자치법」 제22조 = 지금 주민소송, 정답지 b-11)
+        else {
+          const td = titleDrift(r.law, loc, x.c.context);
+          if (td) push('changedArticle', x, { where: locText(loc), current: r.law.name, link: r.law.link, lawTitle: td.title, drift: td }, { law: r.law, loc });
+        }
       }
       // “제2조의4호”로 적었지만 제2조제4호가 현행에 있으면 — 표기만 고치면 되는 것
       else if (loc.typo) {
@@ -2447,7 +2495,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
     ordinancesHit: new Set(issues.map((x) => x.ordinance.mst)).size,
     gaps: gaps.length, gapsMust: gaps.filter((g) => !g.optional && !g.ask && !g.other).length,
     // 확인할 것 = 우리 지역 해당 확인(ask) + 다른 조례에 맡긴 것(other) — 전국 현황은 둘을 함께, 보고서는 나눠 보인다
-    gapsAsk: gaps.filter((g) => (g.ask || g.other) && !g.optional).length, gapsOther: gaps.filter((g) => g.other && !g.optional).length, gapsOtherName: gaps.filter((g) => g.otherName && g.other && !g.ask && !g.optional).length /* 의무 공백 중 다른 이름 후보가 있어 확인할 것으로 낮춘 수 */, gapsRest: gaps.filter((g) => g.residual).length, gapsSkippedLaws: incidental /* 근거 법령이 아니라 위임 공백을 보지 않은 법령 수 */,
+    gapsAsk: gaps.filter((g) => (g.ask || g.other) && !g.optional).length, gapsOther: gaps.filter((g) => g.other && !g.optional).length, gapsOtherName: gaps.filter((g) => g.otherName && g.other && !g.ask && !g.optional).length /* 의무 공백 중 다른 이름 후보가 있어 확인할 것으로 낮춘 수 */, gapsRest: gaps.filter((g) => gapKind(g) === 'rest').length /* 보고서 칸(bucket.js gapKind)과 같은 갈래 — 의무·확인할 것·나중에와 겹치지 않게(전반검토3 안티그래비티 15) */, gapsSkippedLaws: incidental /* 근거 법령이 아니라 위임 공백을 보지 않은 법령 수 */,
     // 정비안으로 자동으로 고칠 수 있는 곳 (화면의 ‘정비안 만들기’ 단추는 이 값으로)
     fixable: new Set(planFixes(issues).groups.flatMap((g) => g.fixes.flatMap((f) => f.issues)).map(placeKey)).size,
   };
@@ -2463,6 +2511,10 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   }
   if (annexTerms.size) termGroups.sort((a, b) => a.ordinance.name.localeCompare(b.ordinance.name, 'ko'));
   try { refineMinistries(termGroups, annexCites.length ? [...cites, ...annexCites] : cites, laws); } catch { /* 참고 묶음 — 좁히지 못하면 그대로 */ }
+  // 정비안 만들기(runFix·runBulk)는 planCheckupFixes — 인용 정비에 옛 중앙부처 이름 정비를 더한다. 단추 숫자도 같은 기준으로(전반검토3 안티그래비티 15)
+  //   옛 이름 정비는 자치법규·이름마다 한 곳. fixableCites는 인용 정비만(예전 fixable)
+  summary.fixableCites = summary.fixable;
+  try { summary.fixable += ministryFixes(termGroups).reduce((n, g) => n + g.fixes.length, 0); } catch { /* 옛 이름 표를 못 읽으면 인용 정비만 */ }
   // 기관코드가 없는 곳(통합 직후 전남광주)은 법제처 자료가 이관 중이라 목록이 덜 찼을 수 있다
   // 과태료 맞대기에서 따로 찾은 시행령도 판 식별값에 싣는다(아래 lawVersions)
   const decreeLaws = [];
@@ -2497,20 +2549,21 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       log(`  별표 요금 ${annexFees.length}건 (저장한 별표 글 ${annexFees[0].stored})`);
     }
   } catch { annexFees = []; }
-  return { home: { org: home.org, level: home.level, partial: !REGIONS[home.sidoKey]?.org }, date: kstToday() /* 한국 시간 */, ordinances: list.length, truncated: list.truncated ?? null, citations: cites.length, laws: mainNames.size, issues, gaps, covered: [...covered], summary, errors, ...fine, terms: termGroups, rights: rights.groups(laws), ruleOnly: ruleOnlyList, annexFees, orgNames, directives, lawVersions: lawVersions(laws, allCites, typoOf, decreeLaws) };
+  return { home: { org: home.org, level: home.level, partial: !REGIONS[home.sidoKey]?.org }, date: kstToday() /* 한국 시간 */, ordinances: list.length, kinds: kindCounts(list), truncated: list.truncated ?? null, citations: cites.length, laws: mainNames.size, issues, gaps, covered: [...covered], summary, errors, ...fine, terms: termGroups, rights: rights.groups(laws), ruleOnly: ruleOnlyList, annexFees, orgNames, directives, lawVersions: lawVersions(laws, allCites, typoOf, decreeLaws) };
 }
 
 /**
  * 인용한 이름마다 지금 판 식별값 — { 이름(빈칸 뺌): { v, eff? } }. 판정에는 쓰지 않는다.
  * 의견·해제(src/opinions.js)가 해제 당시와 지금을 견줘, 상위법이 바뀌면 해제를 풀어 다시 올린다.
  *   v: 법령은 'm'+법령일련번호(개정될 때마다 바뀜), 우리 자치법규는 'o'+자치법규일련번호, 현행에 없으면 'none', 행정규칙은 'admin'
+ *   id: 법령ID(판이 바뀌어도 그대로) — 법령 개정 감시가 이름이 바뀔 시행 예정 판을 이 법령에 잇는 데 쓴다(src/mcp/changes.js upcomingLaws)
  *   조회에 실패한 이름은 싣지 않는다 — 판을 알 수 없는 것으로 다뤄, 해제를 유지하지 않고 다시 올린다(놓침 금지)
  */
 export const verKey = (n) => String(n ?? '').replace(/\s+/g, '');
 export function lawVersions(laws, allCites = [], typoOf = new Map(), more = []) {
   const V = {};
   const put = (name, v) => { const k = verKey(name); if (k && !(k in V)) V[k] = v; };
-  const lawVer = (l) => ({ v: `m${l.mst}`, ...(l.effective ? { eff: l.effective } : {}) });
+  const lawVer = (l) => ({ v: `m${l.mst}`, ...(l.effective ? { eff: l.effective } : {}), ...(l.lawId ? { id: String(l.lawId) } : {}) });
   const displayOf = new Map();
   for (const x of allCites) if (!displayOf.has(x.c.name)) displayOf.set(x.c.name, x.c.display);
   for (const [name, hit] of laws) {

@@ -49,6 +49,7 @@ export function settingsFromEnv(env = process.env) {
     maxBody: num(env.MCP_MAX_BODY, 2 * 1024 * 1024),
     callTimeoutMs: num(env.MCP_CALL_TIMEOUT_MS, 120_000),
     maxConcurrent: num(env.MCP_MAX_CONCURRENT, 4),
+    busyWaitMs: num(env.MCP_BUSY_WAIT_MS, 30_000),
     lawDailyMax: num(env.LAW_DAILY_MAX, 3000),
     fileTtlMs: num(env.MCP_FILE_TTL_MS, 60 * 60 * 1000),
     fileMaxBytes: num(env.MCP_FILE_MAX_BYTES, 20 * 1024 * 1024),
@@ -202,6 +203,10 @@ export function createRemoteServer(opts = {}) {
     }
     const tool = typeof msg.params?.name === 'string' && toolsList.includes(msg.params.name) ? msg.params.name : '(모르는 도구)';
     const t0 = Date.now();
+    // 자리가 다 찼으면 바로 거절하지 않고 잠깐 기다린다(여러 사람이 한꺼번에 불러도 오류 대신 조금 늦게 답한다)
+    for (const until = Date.now() + cfg.busyWaitMs; running >= cfg.maxConcurrent && Date.now() < until;) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
     if (running >= cfg.maxConcurrent) {
       log({ 시각: new Date().toISOString(), 도구: tool, 소요_ms: 0, 결과: 'busy' });
       return { jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: '서버가 다른 요청을 처리하고 있습니다. 잠시 뒤 다시 불러 주세요.' }], isError: true } };
@@ -345,7 +350,12 @@ function main() {
   process.on('uncaughtException', (e) => { say({ 시각: new Date().toISOString(), 결과: `crash ${e?.code ?? e?.name ?? ''}`.trim() }); process.exit(1); });
   const { server } = createRemoteServer({ ...cfg, log: say });
   server.listen(cfg.port, cfg.host, () => say({ 시각: new Date().toISOString(), 결과: 'listening', 주소: `${cfg.host}:${server.address().port}`, 법제처_키: lawOc() ? '있음' : '없음(저장본만)', 도구: TOOLS.length }));
-  const stop = () => server.close(() => process.exit(0));
+  // 끌 때 쉬는 연결을 바로 닫고, 늦어도 5초 안에 끝낸다(오래 끌면 그동안 새 요청이 Bad Gateway가 된다)
+  const stop = () => {
+    server.close(() => process.exit(0));
+    server.closeIdleConnections?.();
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }

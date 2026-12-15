@@ -38,7 +38,8 @@ export function enactDraftOf(args) {
   const given = lawNameOf(args.name);
   if (given && !/(조례|규칙)$/.test(given)) throw new ToolError(`이름 “${given}”이 조례나 규칙 이름이 아닙니다. 예) 대전광역시 경계선지능인 평생교육 지원 조례`);
   const read = readDraftText(text, given);
-  if (/일부\s*개정/.test(read.title)) throw new ToolError('일부개정안은 이 도구가 아니라 make_amendment_text와 write_amendment_hwpx로 만듭니다.');
+  // 제목 꼬리를 떼고 읽어도(cleanTitle) 받은 이름·글 머리에 “일부개정”이 있으면 거절한다
+  if (/일부\s*개정/.test(`${read.title} ${args.name ?? ''} ${text.split("\n").find((l) => l.trim()) ?? ''}`)) throw new ToolError('일부개정안은 이 도구가 아니라 make_amendment_text와 write_amendment_hwpx로 만듭니다.');
   const name = given || lawNameOf(read.title);
   const odd = read.articles.filter((a) => a.deleted || a.joSub).map(joName);
   if (odd.length) throw new ToolError(`제정안·전부개정안은 조 번호를 1부터 차례로 매깁니다. 삭제 조나 가지조는 둘 수 없습니다: ${odd.slice(0, 10).join(', ')}`);
