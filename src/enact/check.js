@@ -13,6 +13,7 @@ import { REGIONS, getLaw } from '../law/api.js';
 import { resolveHome, getHome } from '../home.js';
 import { checkCitations } from '../ordinance/cite-check.js';
 import { eulReul, euroRo } from '../ordinance/josa.js';
+import { billTextPlaces } from '../ordinance/place-check.js';
 
 // 문장 비교 전에 지역 이름·단체장 명칭을 같은 표시로 바꾼다 — “서울특별시장” “경기도 수원시장” “대전광역시장” → “@장”
 const SIDO = Object.values(REGIONS).map((R) => R.name).concat(['광주광역시', '전라남도', '전라북도', '강원도']);
@@ -615,6 +616,15 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       if (hit) { add('info', `다른 지자체 조례 문장과 같습니다 (「${hit.name}」) — 표준 문구면 괜찮으나 ${home.short} 실정에 맞는지 확인`, sen.slice(0, 60) + '…', `${joName(a)}`); break; }
     }
   });
+
+  // 주요내용·제정이유가 없는 조를 말하면(“위원회를 설치함(안 제99조)” — 다섯 조뿐인 안) 오류로(전반검토3 Codex 9)
+  {
+    const jos = new Set(draft.articles.filter((x) => !x.deleted).map((x) => `제${x.jo}조${x.joSub ? `의${x.joSub}` : ''}`));
+    for (const x of billTextPlaces({ mainPoints: draft.mainPoints ?? [], reason: draft.reason ?? '' }, jos)) {
+      const jo = x.place.match(/^제\d+조(?:의\d+)?/)?.[0];
+      if (jo && !jos.has(jo)) add('error', `${x.where}가 ${jo}를 말하는데 안에 그 조가 없습니다 — 의안 글을 고치세요`, x.text.slice(0, 80), null);
+    }
+  }
 
   const count = (lv) => issues.filter((x) => x.level === lv).length;
   return { issues, parsed, summary: { articles: draft.articles.filter((a) => !a.deleted).length, errors: count('error'), warnings: count('warn'), infos: count('info') } };

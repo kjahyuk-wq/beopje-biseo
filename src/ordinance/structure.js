@@ -92,9 +92,11 @@ export function parseArticle(article) {
   const rest = m ? raw.slice(m[0].length) : raw;
   const base = { doc: null, jo, joSub, hang: 0, ho: 0, hoSub: 0, mok: 0 };
   const units = [];
-  const push = (loc, level, lead, text, extra = {}) => units.push({ key: locKey(loc), loc, level, lead, text, ...extra });
+  // 항·호·목이 “삭제”뿐이면 삭제된 자리 — 그 자리는 고칠 수 없고 새로 둘 수(신설) 있다
+  const push = (loc, level, lead, text, extra = {}) => units.push({ key: locKey(loc), loc, level, lead, text, ...(level !== 'jo' && /^삭\s*제\.?(?:\s*[<＜〈][^>＞〉]*[>＞〉])*\s*$/.test(String(text ?? '').trim()) ? { deleted: true } : {}), ...extra });
 
-  if (/^삭\s*제\.?$/.test(rest)) {
+  // 법제처 원문 “삭제 <2019.12.20.>” — 꺾쇠가 남아도 삭제(전반검토3 페이블 5)
+  if (/^삭\s*제\.?(?:\s*[<＜〈][^>＞〉]*[>＞〉])*\s*$/.test(rest)) {
     push(base, 'jo', '', '삭제', { title, deleted: true });
     return { jo, joSub, title, deleted: true, units };
   }

@@ -113,7 +113,9 @@ test('별지 서식 글자 바꾸기: 같은 글자는 “각각”으로 한 �
   const r = await call('make_amendment_text', { ...base, kind: '훈령', edits: [EDIT9, ...forms] });
   assert.ok(!r.isError, r.text);
   const lines = r.data.개정문.split('\n');
-  assert.ok(lines.includes('별지 제1호서식 및 별지 제4호서식 중 “교학과장”을 각각 “교육운영과장”으로 한다.'), r.data.개정문);
+  // 고칠 곳(where)이 있는 서식은 개정문에도 그 곳을 쓴다 — 대비표와 같게(전반검토3 Codex 3, 길라잡이 386쪽)
+  assert.ok(lines.includes('별지 제1호서식 허가원 중 결재란 중 “교학과장”을 “교육운영과장”으로 한다.'), r.data.개정문);
+  assert.ok(lines.includes('별지 제4호서식 중 “교학과장”을 “교육운영과장”으로 한다.'), r.data.개정문);
   assert.ok(lines.includes('별지 제2호서식 중 “제9조에 따라”를 “제9조 및 제11조에 따라”로 한다.'));
   assert.ok(lines.findIndex((l) => l.startsWith('별지')) > lines.findIndex((l) => l.includes('제11조제9호')), '서식은 조문 뒤');
   const rows = r.data.신구조문대비표.filter((x) => x.현행.startsWith('[별지'));

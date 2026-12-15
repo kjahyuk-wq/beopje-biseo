@@ -309,7 +309,10 @@ export function validateEdits(st, edits) {
     if (e.type === 'insert') {
       if (unit && !unit.deleted) { fail(`${key}은(는) 이미 있습니다 — 신설이 아니라 replace·rewrite를 쓰세요`); continue; }
       if (level === 'jo') {
-        if (!loc.joSub && st.articles.some((a) => a.jo > loc.jo)) { fail(`${key} 뒤에 조가 이미 있어 번호를 밀어야 합니다 — 가지번호(예: 제${loc.jo - 1 || loc.jo}조의2)를 쓰세요`); continue; }
+        // 삭제된 조의 자리에 새로 두는 것은 신설(길라잡이 367~369쪽) — 뒤 조가 있어도 된다
+        if (!loc.joSub && !unit?.deleted && st.articles.some((a) => a.jo > loc.jo)) { fail(`${key} 뒤에 조가 이미 있어 번호를 밀어야 합니다 — 가지번호(예: 제${loc.jo - 1 || loc.jo}조의2)를 쓰세요`); continue; }
+        // 조 번호를 건너뛰지 않는다 — 마지막이 제6조면 다음은 제7조(전반검토3 페이블 8)
+        if (!loc.joSub && loc.jo > 1 && !unit && ![...st.articles, ...ok.filter((x) => x.level === 'jo').map((x) => x.loc)].some((a) => a.jo === loc.jo - 1 && !(a.joSub > 0))) { fail(`${key} 앞에 제${loc.jo - 1}조가 없습니다 — 조 번호는 차례로 씁니다(지금 마지막 제${Math.max(...st.articles.map((a) => a.jo))}조)`); continue; }
         // 제8조의2의 앞은 제8조, 제8조의3의 앞은 제8조의2 (“제8조의1”은 없다)
         const prevSub = loc.joSub === 2 ? 0 : loc.joSub - 1;
         if (loc.joSub === 1) { fail(`${key}은(는) 쓰지 않는 번호입니다 — 제${loc.jo}조의2부터 씁니다`); continue; }
@@ -346,6 +349,8 @@ export function validateEdits(st, edits) {
         if (noHang && n === 1) { fail(`${key}: 항이 없는 조에는 제1항을 신설하지 않습니다 — 기존 본문이 제1항이 되므로 제2항부터 신설하세요`); continue; }
         if (noHang && st.units.some((u) => u.level === 'ho' && u.loc.jo === loc.jo && (u.loc.joSub || 0) === (loc.joSub || 0) && !u.loc.hang)) { fail(`${key}: 호가 있는 조에 항을 새로 두려면 조 전체를 고쳐 씁니다 — rewrite로 target “${joKey(loc)}”, text에 “① 현행 본문과 각 호(글자 그대로)”를 쓰고 이어서 “② …”부터 새 항을 모두 쓰세요. 이 조의 다른 지시(글자 바꾸기·호 신설·삭제)도 그 text에 함께 반영하고 따로 내지 않습니다`); continue; }
         const max = noHang ? 1 : Math.max(0, ...siblings.map((u) => (level === 'hang' ? u.loc.hang : level === 'ho' ? u.loc.ho : u.loc.mok)));
+        // 삭제된 항·호 자리(“③ 삭제 <2019.12.20.>”)에 다시 두는 개정문은 아직 만들지 못한다 — 말없이 겹쳐 싣지 않고 거부해 알린다(전반검토3 페이블 5)
+        if (unit?.deleted) { fail(`${key}은(는) 삭제된 자리입니다 — 그 자리에 다시 두는 개정문은 아직 만들지 못합니다. 맨 뒤 번호로 신설하거나 개정문을 직접 고치세요`); continue; }
         if (n !== max + 1) {
           fail(n <= max
             ? `${key}을(를) 넣으면 뒤 번호가 밀립니다 — ${level === 'ho' ? `내용이 가장 가까운 호 바로 뒤의 가지번호(예: 제${n - 1}호의2)` : '맨 뒤 번호'}를 쓰세요`
@@ -400,13 +405,15 @@ export function validateEdits(st, edits) {
     ok.splice(ok.indexOf(nameEdit), 1);
     errors.push({ edit: { type: nameEdit.given, target: '제명' }, message: `새 제명이 지금 제명(“${st.name}”)과 같습니다` });
   }
-  const rewrites = ok.filter((x) => x.type === 'rewrite' && (x.level === 'hang' || x.level === 'ho'));
-  const clash = (x) => x.loc && rewrites.find((r) => r !== x && r.key !== x.key && isUnder(x.loc, r.loc));
+  // 조 전체 고쳐 쓰기·조 삭제도 — 전에는 같은 조의 다른 지시가 말없이 버려졌다(전반검토3 페이블 1). 제목 바꾸기는 함께 둘 수 있다
+  const rewrites = ok.filter((x) => (x.type === 'rewrite' && (x.level === 'jo' || x.level === 'hang' || x.level === 'ho')) || (x.type === 'delete' && x.level === 'jo'));
+  const clash = (x) => x.loc && x.type !== 'title' && rewrites.find((r) => r !== x && r.key !== x.key && isUnder(x.loc, r.loc));
   if (!rewrites.length || !ok.some(clash)) return { ok, errors };
   const kept = [];
   for (const x of ok) {
     const r = clash(x);
-    if (r) errors.push({ edit: x, message: `${x.key}은(는) ${r.key}을(를) 다음과 같이 고쳐 쓰는 지시에 들어 있습니다 — 딸린 호·목까지 ${r.key}의 새 글(text)에 함께 쓰세요` });
+    if (r?.type === 'delete') errors.push({ edit: x, message: `${r.key}${eulReul(r.key)} 삭제하는 지시가 함께 있어 ${x.key} 지시는 반영되지 않습니다 — 조를 지울지, 이 지시를 둘지 하나만 고르세요` });
+    else if (r) errors.push({ edit: x, message: `${x.key}은(는) ${r.key}을(를) 다음과 같이 고쳐 쓰는 지시에 들어 있습니다 — ${r.level === 'jo' ? '이 지시 내용을' : '딸린 호·목까지'} ${r.key}의 새 글(text)에 함께 쓰세요` });
     else kept.push(x);
   }
   return { ok: kept, errors };
@@ -501,3 +508,83 @@ function isUnder(loc, parent) {
   return true;
 }
 export { isUnder };
+
+/**
+ * 이어서 고치기에서 같은 조를 앞선 지시와 이번 지시가 함께 고칠 때 — 차례로 얹어 조 전체 고쳐 쓰기 하나로 (2026. 12. 15. 전반검토3)
+ *   전에는 한쪽이 통째로 버려졌다: 제목만 다시 고치면 앞서 넣은 제2항이 사라지고(Codex 1),
+ *   조 전체 고쳐 쓰기가 같은 조의 다른 지시를 말없이 삼켰다(페이블 1).
+ *   이제는 앞선 지시를 현행에 적용한 조문을 “지금 조문”으로 보고 그 위에 이번 지시를 적용한다.
+ *   대상: 두 회차가 같은 조를 고치고, 어느 쪽이든 조 전체 고쳐 쓰기(rewrite)가 있거나 호만 있는 조에 항을 새로 두는 경우.
+ *   그 밖(서로 다른 글자 바꾸기 등)은 원래대로 두 지시를 함께 둔다 — 개정문이 짧게 남도록.
+ * @param base 앞선 지시(toEdit 꼴), fresh 이번 지시(toEdit 꼴)
+ * @returns { base, fresh, composed: [{ key, from: { base: n, fresh: n } }] } — 합친 조의 지시는 빠지고 fresh에 rewrite 하나가 들어간다
+ */
+export function composeArticleEdits(st, base, fresh) {
+  const out = { base: [...base], fresh: [...fresh], composed: [] };
+  if (!st?.articles?.length || !st?.byKey) return out;
+  const keyOf = (e) => { if (!e?.target || isNameTarget(e.target)) return null; const l = parseTarget(e.target); return l?.jo ? joKey(l) : null; };
+  const isJoRewrite = (e) => e.type === 'rewrite' && (() => { const l = parseTarget(e.target); return l && levelOf(l) === 'jo'; })();
+  const hangIntoHoOnly = (e) => { if (e.type !== 'insert') return false; const l = parseTarget(e.target); return !!l && levelOf(l) === 'hang' && hoOnlyArticle(st, l); };
+  // 이번 지시가 처음 현행에는 없고 앞선 지시로 생긴 자리를 가리킴(앞서 넣은 제2항의 글자 바꾸기 등)
+  const onNewPlace = (e) => { if (e.type === 'insert') return false; const l = parseTarget(e.target); return !!l && !st.byKey.has(locKey(l)); };
+  const keys = new Set(base.map(keyOf).filter(Boolean));
+  for (const k of new Set(fresh.map(keyOf).filter((x) => x && keys.has(x)))) {
+    const b = out.base.filter((e) => keyOf(e) === k), f = out.fresh.filter((e) => keyOf(e) === k);
+    if (![...b, ...f].some((e) => isJoRewrite(e) || hangIntoHoOnly(e)) && !f.some(onNewPlace)) continue;
+    if (f.some((e) => e.type === 'delete' && levelOf(parseTarget(e.target)) === 'jo')) continue; // 이번에 조를 지우면 앞선 지시는 원래대로 빠진다
+    if (validateEdits(st, b).errors.length) continue;
+    const st1 = structureWith(st, b); // 앞선 지시를 적용한 “지금 조문”
+    const v2 = validateEdits(st1, f);
+    if (v2.errors.length) continue; // 이번 지시가 지금 조문에 맞지 않으면 원래대로(거부 사유가 그대로 드러난다)
+    const a2 = applyEdits(st1, v2.ok).find((x) => x.key === k);
+    if (!a2 || a2.deleted) continue;
+    const textOf = (units) => units.filter((u) => u.status !== 'deleted' && !(u.level === 'jo' && !String(u.text ?? '').trim()))
+      .map((u) => (u.level === 'jo' ? u.text : `${leadOf(u.loc, u.level)} ${u.text}`)).join('\n');
+    const orig = st.articles.find((a) => joKey({ jo: a.jo, joSub: a.joSub }) === k);
+    const whys = [...new Set([...b, ...f].map((e) => e.why).filter(Boolean))];
+    // 처음 현행에 있던 조는 조 전체 고쳐 쓰기, 앞서 새로 둔 조는 다시 신설 지시로
+    const one = orig
+      ? { type: 'rewrite', target: k, ...(a2.newTitle && a2.newTitle !== orig.title ? { title: a2.newTitle } : {}), text: textOf(a2.new) }
+      : { type: 'insert', target: k, ...(a2.newTitle ? { title: a2.newTitle } : {}), text: textOf(a2.new) };
+    if (whys.length) one.why = whys.join(' / ');
+    out.base = out.base.filter((e) => keyOf(e) !== k);
+    const at = out.fresh.findIndex((e) => keyOf(e) === k);
+    out.fresh = out.fresh.filter((e) => keyOf(e) !== k);
+    out.fresh.splice(Math.max(0, Math.min(at, out.fresh.length)), 0, one);
+    out.composed.push({ key: k, from: { base: b.length, fresh: f.length } });
+  }
+  return out;
+}
+
+/**
+ * 앞선 지시를 적용한 구조 — 이어서 고치기에서 AI가 보고 검증받는 “지금 조문”(전반검토3)
+ *   전에는 처음 현행으로 검증해, 앞서 제2항을 넣은 조에 제3항을 더하면 “차례가 아님”으로 거부됐다.
+ *   여기서 나온 이번 지시는 mergeBase → composeArticleEdits가 앞선 지시 위에 얹어 현행 기준 지시로 바꾼다.
+ */
+export function structureWith(st, edits) {
+  if (!edits?.length || !st?.articles?.length) return st;
+  const v = validateEdits(st, edits);
+  if (!v.ok.length) return st;
+  const changed = new Map(applyEdits(st, v.ok).map((a) => [a.key, a]));
+  const textOf = (units) => units.filter((u) => u.status !== 'deleted' && !(u.level === 'jo' && !String(u.text ?? '').trim()))
+    .map((u) => (u.level === 'jo' ? u.text : `${leadOf(u.loc, u.level)} ${u.text}`)).join('\n');
+  const articles = [];
+  const seen = new Set();
+  for (const a of st.articles) {
+    const k = joKey({ jo: a.jo, joSub: a.joSub });
+    seen.add(k);
+    const c = changed.get(k);
+    if (!c) { articles.push(a); continue; }
+    const L = `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`;
+    articles.push({ ...parseArticle({ jo: a.jo, joSub: a.joSub, text: c.deleted ? `${L} 삭제` : `${L}(${c.newTitle ?? ''}) ${textOf(c.new)}` }), label: a.label });
+  }
+  // 앞서 새로 둔 조(제4조의2 등)도 넣는다
+  for (const [k, c] of changed) {
+    if (seen.has(k) || !c.isNew) continue;
+    const L = `제${c.jo}조${c.joSub ? `의${c.joSub}` : ''}`;
+    articles.push({ ...parseArticle({ jo: c.jo, joSub: c.joSub, text: `${L}(${c.newTitle ?? ''}) ${textOf(c.new)}` }), label: L });
+  }
+  articles.sort((x, y) => x.jo - y.jo || (x.joSub || 0) - (y.joSub || 0));
+  const units = articles.flatMap((a) => a.units);
+  return { ...st, articles, units, byKey: new Map(units.map((u) => [u.key, u])) };
+}

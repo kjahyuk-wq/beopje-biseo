@@ -72,7 +72,7 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
   const kind = /규칙$/.test(draft.title) ? '규칙' : '조례';
   const mode = full ? 'amend' : 'enact';
   const title = full ? `${draft.title} 전부개정${kind}안` : `${draft.title}안`;
-  const review = !full && existing.length ? '_검토필요' : '';
+  let review = !full && existing.length ? '_검토필요' : '';
   const local = await findLocalRules(home.org).catch(() => null);
   // 절차 단계의 낱말 검사는 조문(본문·부칙 — 부칙은 권리 제한 판단에서 뺌)으로 — AI 메모(notes)는 부정문을 뺀 뒤 비용·부패유발·예고 분야 판단에만 (procedure/index.js)
   const procedure = procedureFor({ kind, mode, org: home.org, text: lines.join('\n'), addenda: (draft.addenda ?? []).join('\n'), reason: draft.reason, summary: draft.notes, local, orgRules: loadOrgProcedure(home.org) });
@@ -81,6 +81,8 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
   const coverLaws = [...refsLaws.map((l) => l.name), ...upperLawNames(lines)];
   const cover = billCover({ mode, reason: draft.reason, mainPoints: draft.mainPoints, cost: procedure.flags.cost, submitter: submitterOf(home.org, notice), council: !!notice?.council, period: { start: notice.start, end: notice.deadline } /* 24차 L15 */, laws: coverLaws, note: review ? `같은 주제의 현행 조례 있음(${existing.map((n) => `「${n}」`).join(', ')}) — 제정이 아니라 개정·전부개정인지 확인` : '' });
   const annex = enactAnnexPages(lines, { annexes: draft.annexes, forms: draft.forms, lawName: draft.newTitle || draft.title });
+  // 조문이 인용한 별표·서식을 내용 없이 빈 쪽으로 두면 그대로 결재본이 되지 않게(전반검토3 Codex 5)
+  if (annex.empty.length) review = '_검토필요';
   const billDoc = {
     title, numberLine: `${(home.ordPrefix ?? home.org).replace(/\s+/g, '')}${kind} 제        호`,
     lines: full ? [`${draft.title} 전부를 다음과 같이 개정한다.`, ...lines] : lines, addenda: draft.addenda,
@@ -100,7 +102,7 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
     // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
     related = await relatedOrNames(names, lines, { given, lookup: lookup ?? (async (n) => have.get(n.replace(/\s+/g, '')) ?? null) });
   }
-  return { title, kind, review, procedure, notice, cover, billDoc, sheet, related, annexNotes: annex.notes, aiDraft: isAiDraft(draft) };
+  return { title, kind, review, procedure, notice, cover, billDoc, sheet, related, annexNotes: annex.notes, annexEmpty: annex.empty, aiDraft: isAiDraft(draft) };
 }
 
 /** composeEnactPackage 결과 → 한글 파일 둘(안, 입법예고문) */
@@ -142,6 +144,10 @@ export async function runEnact({ name, purpose, laws = [], regions, outDir = 'ou
   // 같은 주제의 현행 조례가 있으면 결재본으로 바로 쓰지 않게 파일 이름·앞장에 표시(24차 L1) — review
   const pkg = await composeEnactPackage({ draft, lines, home, author, noticeDate, refsLaws: refs.laws, existing: refs.existing ?? [] });
   const { title, review, procedure, notice } = pkg;
+  if (pkg.annexEmpty?.length) {
+    check.issues.push({ level: 'warn', title: `조문이 인용한 ${pkg.annexEmpty.join(', ')}의 내용이 없습니다 — 제목과 빈 칸만 둔 쪽을 붙였으니 한글에서 채운 뒤 결재하세요`, detail: null, article: null });
+    check.summary.warnings += 1;
+  }
   fs.mkdirSync(outDir, { recursive: true });
   const base = path.join(outDir, safe(title) + review);
   const files = { hwpx: base + '.hwpx', html: base + '.html', notice: path.join(outDir, safe(notice.title) + review + '.hwpx') };

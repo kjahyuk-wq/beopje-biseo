@@ -233,7 +233,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     // 빼기만 하면 AI를 부르지 않는다 — 남은 지시로 다시 만든다
     const onlyDrop = base && !params.intent?.trim();
     const edits = onlyDrop ? { edits: base.edits, summary: base.summary, reason: base.reason, addenda: base.addenda } : params.edits ?? null;
-    const { st, draft, pkg } = await runAmend({ query: params.ordinance, intent: onlyDrop ? '' : params.intent ?? '', billPath: billFile, upstream: params.upstream ? String(params.upstream).slice(0, 120) : null, edits, ...(onlyDrop ? { editsFrom: '이어서 고치기(지시 빼기)' } : { base }), outDir, noticeDate: validDate(params.noticeDate), log });
+    const { st, draft, pkg } = await runAmend({ dropped, query: params.ordinance, intent: onlyDrop ? '' : params.intent ?? '', billPath: billFile, upstream: params.upstream ? String(params.upstream).slice(0, 120) : null, edits, ...(onlyDrop ? { editsFrom: '이어서 고치기(지시 빼기)' } : { base }), outDir, noticeDate: validDate(params.noticeDate) ?? validDate(base?.noticeDate), log });
     // 요청 기록 — 요청마다 무엇이 바뀌었는지 한 줄
     const mi = draft.mergeInfo;
     const note = onlyDrop ? `${dropped.length}건 뺌 · 남은 지시 ${draft.edits.length}건`
@@ -242,7 +242,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const asked = onlyDrop ? `지시 빼기: ${dropped.map(editLabel).join(', ')}` : params.upstream ? `「${clip(params.upstream, 40)}」 개정 반영` : clip(params.intent ?? '', 300) || (params.edits ? '수정 지시 파일' : '');
     const history = [...(base?.history ?? []), { asked, note }];
     // 다음에 이어서 고칠 수 있게 이번 수정 지시를 남긴다
-    if (pkg) fs.writeFileSync(path.join(job.dir, 'edits.json'), JSON.stringify({ ordinance: params.ordinance, edits: draft.edits.map(toEdit), reason: draft.reason ?? '', summary: draft.summary ?? '', addenda: draft.addenda ?? [], history }));
+    if (pkg) fs.writeFileSync(path.join(job.dir, 'edits.json'), JSON.stringify({ ordinance: params.ordinance, edits: draft.edits.map(toEdit), reason: draft.reason ?? '', summary: draft.summary ?? '', addenda: draft.addenda ?? [], history, noticeDate: validDate(params.noticeDate) ?? validDate(base?.noticeDate) ?? null }));
     const deviations = (draft.deviations ?? []).map((d) => ({ ...d, basis: DRAFTING_BASIS[d.rule] ?? null, revert: revertRequest(d) }));
     // 같은 조례를 두 번 고쳐도 구분되게 — 요청 앞부분(상위법 반영이면 그 법)을 붙인다
     const what = params.upstream ? `「${clip(params.upstream, 30)}」 개정 반영` : clip(params.intent || draft?.summary || '');

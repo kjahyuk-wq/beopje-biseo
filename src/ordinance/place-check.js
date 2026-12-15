@@ -190,3 +190,50 @@ export function lostRequests(ok = [], rejected = []) {
 
 /** 빠진 자리를 알리는 글 — 결재 전 확인의 맨 앞에 둔다 */
 export const lostLine = (x) => `요청한 내용이 빠졌습니다 — ${x.place}${/[조호]$|\d$/.test(x.place) ? '를' : '을'} 고치려던 지시 ${x.targets.length}건(${[...new Set(x.targets)].join(', ')})이 검증에서 모두 거부되어 아래 개정문에 없습니다. 이대로 쓰지 말고 ‘이어서 고치기’로 다시 요청하거나 직접 써 넣으세요${x.reasons.length ? ` (까닭: ${x.reasons[0]}${x.reasons.length > 1 ? ` 외 ${x.reasons.length - 1}가지` : ''})` : ''}`;
+
+/**
+ * 의안 글(주요내용·제·개정 이유·요약)이 실제 지시와 맞는지 — 거부되거나 뺀 지시, 없는 조·항을 말하면 알린다(전반검토3: Codex 4·7·9, 페이블 3)
+ *   전에는 개정문은 제4조제1항만 고쳤는데 주요내용과 입법예고문은 “제1항 및 제9항을 3분으로”라고 그대로 실었다.
+ *   글을 몰래 고치지 않고(놓침 금지) 결재 전 확인에 올린다.
+ * @param texts { mainPoints: [], reason, summary }
+ * @param places 최종 조문에 있는 자리 열쇠 Set(제4조, 제4조제1항 …) — 개정은 structureWith(st, edits), 제정은 새 조문
+ * @param gone 거부되거나 뺀 지시 [{ target }]
+ */
+export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = {}, places, gone = []) {
+  const out = [];
+  const say = (where, text) => {
+    const t = String(text ?? '');
+    // “(안 제4조)”가 붙은 항목은 그 안의 “제9항”도 그 조의 항으로 읽는다
+    const jo = t.match(/안\s*(제\s*\d+\s*조(?:\s*의\s*\d+)?)/)?.[1]?.replace(/\s+/g, '');
+    const keys = new Set(mentionedPlaces(t).map((p) => p.key));
+    if (jo) for (const m of t.matchAll(/(?<![조\d])제\s*(\d+)\s*항/g)) keys.add(`${jo}제${m[1]}항`);
+    for (const k of keys) {
+      // 상위 법령 인용(「…」 제38조, 법 제38조, 영 제50조, 시행규칙 제3조)은 이 자치법규 자리가 아니다 — 나온 곳이 모두 그러면 뺀다
+      const jk = k.replace(/^(제\d+조(?:의\d+)?).*$/, '$1');
+      const ats = [...t.matchAll(new RegExp(jk.replace(/(\d+)/g, '\\s*$1\\s*'), 'g'))].map((m) => m.index);
+      const outside = (i) => /(?:」|법|영|령|규칙|조례|규정)\s*$|부\s*칙\s*$/.test(t.slice(Math.max(0, i - 12), i));
+      if (ats.length && ats.every(outside)) continue;
+      if (!places.has(k)) out.push({ where, place: k, text: t, kind: 'missing' });
+    }
+    for (const g of gone) {
+      const gk = sq(g.target);
+      if (!gk) continue;
+      // 별표 행·글자 바꾸기는 그 행 이름이나 바꿀 글이 의안 글에 나오면
+      const word = [g.row, g.find].map((w) => sq(w)).find((w) => w.length >= 2 && sq(t).includes(w));
+      if ((gk === '제명' && /제명|명칭/.test(t)) || (gk !== '제명' && keys.has(gk)) || word) {
+        out.push({ where, place: g.target, text: t, kind: 'gone' });
+      }
+    }
+  };
+  mainPoints.forEach((p) => say('주요내용', p));
+  say('제·개정 이유', reason);
+  say('요약', summary);
+  // 같은 자리·같은 곳은 한 번
+  const seen = new Set();
+  const goneAt = new Set(out.filter((x) => x.kind === 'gone').map((x) => `${x.where}|${sq(x.place)}`));
+  return out.filter((x) => { const k = `${x.where}|${x.place}|${x.kind}`; if (seen.has(k) || (x.kind === 'missing' && goneAt.has(`${x.where}|${sq(x.place)}`))) return false; seen.add(k); return true; });
+}
+
+export const billTextPlaceLine = (x) => (x.kind === 'gone'
+  ? `${x.where}에 빠진 지시(${x.place})의 내용이 남아 있습니다 — “${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}”. 개정문에 없는 내용이니 의안 글에서 고치세요`
+  : `${x.where}가 ${x.place}를 말하는데 개정 뒤 조문에 그 자리가 없습니다 — “${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}”. 의안 글을 고치세요`);

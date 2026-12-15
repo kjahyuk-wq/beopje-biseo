@@ -138,15 +138,17 @@ export function buildFormAmendment(all) {
   const forms = all.filter((f) => !isFormInsert(f));
   const groups = new Map();
   for (const f of forms) {
-    const k = `${f.find}\u0000${f.replace}`;
-    if (!groups.has(k)) groups.set(k, { find: f.find, replace: f.replace, labels: [] });
+    // 고칠 곳(앞쪽·뒤쪽·칸)도 개정문에 — 대비표에만 쓰면 둘이 달라진다(길라잡이 386쪽, 전반검토3 Codex 3)
+    const at = String(f.where ?? '').trim();
+    const k = `${f.find}\u0000${f.replace}\u0000${at}`;
+    if (!groups.has(k)) groups.set(k, { find: f.find, replace: f.replace, at, labels: [] });
     groups.get(k).labels.push(f.label);
   }
   return [...groups.values()]
     .sort((a, b) => formNo(a.labels[0]) - formNo(b.labels[0]))
     .map((g) => {
       const labels = [...new Set(g.labels)].sort((a, b) => formNo(a) - formNo(b));
-      const where = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} 및 ${labels.at(-1)}`;
+      const where = (labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} 및 ${labels.at(-1)}`) + (g.at ? ` ${g.at}` : '');
       return `${where} 중 “${g.find}”${eulReul(g.find)} ${labels.length > 1 ? '각각 ' : ''}“${g.replace}”${euroRo(g.replace)} 한다.`;
     })
     .concat(formInsertLine(all.filter(isFormInsert)));

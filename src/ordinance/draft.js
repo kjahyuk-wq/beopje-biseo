@@ -185,7 +185,9 @@ async function call(llm, system, user, schema = EDIT_SCHEMA) {
   return res;
 }
 
-export const toEdit = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, where: e.where || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
+// 제명 지시(name)는 저장할 때 “title 제명 → 새 제명”으로 — 전에는 새 제명이 떨어져 다음 회차에 거부됐다(전반검토3 페이블 3)
+export const toEdit = (e) => (e?.type === 'name' ? { type: 'title', target: '제명', replace: e.newName, ...(e.why ? { why: e.why } : {}) } : toEditPlain(e));
+const toEditPlain = (e) => Object.fromEntries(Object.entries({ type: e.type, target: e.target, row: e.row || undefined, find: e.find || undefined, replace: e.replace || undefined, title: e.title || undefined, text: e.text || undefined, where: e.where || undefined, why: e.why || undefined }).filter(([, v]) => v !== undefined));
 
 /**
  * 조문 지시와 별표 지시, 별지 서식 지시를 나눠 각각 검증
@@ -243,6 +245,7 @@ export async function draftOrdinanceEdits(st, llm, { intent = '', context = '', 
     reason: data.reason,
     mainPoints: data.main_points ?? [],
     addenda: data.addenda?.length ? data.addenda : ['이 조례는 공포한 날부터 시행한다.'],
+    addendaDefault: !data.addenda?.length, // AI가 부칙을 주지 않아 기본 시행문으로 채움 — 이어서 고치기에서 앞선 부칙을 덮지 않게(전반검토3)
     edits: ok,
     rejected: errors,
     model: res.model, provider: res.provider, cached: !!res.cached, usage, attempts, firstRejected,
