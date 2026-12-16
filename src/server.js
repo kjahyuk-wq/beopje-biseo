@@ -44,6 +44,7 @@ import { dotDate, lawOc, snapshotInfo, lawFallback, trackFallback, searchOwnOrdi
 import { structureOrdinance } from './ordinance/structure.js';
 import { getHome, resolveHome } from './home.js';
 import { readWatch, buildWatch, checkupDayOf } from './law-watch.js';
+import { readPre, buildPre } from './prewatch.js';
 import { loadAuthor } from './opinion/index.js';
 import { runReview } from './pipeline/review.js';
 import { aiModeLine } from './llm/replay.js';
@@ -397,6 +398,24 @@ function lawWatchFor(org) {
       .finally(() => watching.delete(org)));
   }
   return { pending: true };
+}
+
+/**
+ * 예고 중인 상위법(국회 본회의 통과, 공포 전) — 새벽 작업 scripts/prewatch.js가 계산해 둔 파일(src/prewatch.js)을 읽는다.
+ * 오늘 것이 없으면 하루 한 번만 뒤에서 계산하고, 그동안은 지난 것(있으면)을 { pending }과 함께 — 국회 목록 몇 번과 걸린 의안 원문만 받는다
+ * 법제처 저장본만 쓰는 PC(LAW_OFFLINE)에서는 국회를 부르지 않는다
+ */
+const preBuilding = new Map(), preTried = new Map();
+function preWatchFor(org) {
+  const w = readPre(org);
+  if (w?.day === kstToday()) return w;
+  if (!process.env.LAW_OFFLINE && preTried.get(org) !== kstToday() && !preBuilding.has(org)) {
+    preTried.set(org, kstToday());
+    preBuilding.set(org, buildPre(org)
+      .catch((x) => console.error(`예고 중인 상위법을 계산하지 못함: ${x.message}`))
+      .finally(() => preBuilding.delete(org)));
+  }
+  return w ? { ...w, pending: preBuilding.has(org) } : { pending: preBuilding.has(org), none: !preBuilding.has(org) };
 }
 
 const EXAMPLE_FILES = {
@@ -932,6 +951,8 @@ async function handle(req, res) {
     if (req.method === 'GET' && p === '/api/changes') return send(res, 200, changesFor(getHome().org));
     // 법령 개정 감시: 새벽에 계산해 둔 것. 없으면 뒤에서 계산을 시작하고 ‘준비 중’ (정비안·개정안은 만들지 않음)
     if (req.method === 'GET' && p === '/api/law-watch') return send(res, 200, lawWatchFor(getHome().org));
+    // 예고 중인 상위법: 새벽에 계산해 둔 것(국회 본회의 통과, 공포 전). 정비안은 만들지 않음
+    if (req.method === 'GET' && p === '/api/law-watch-pre') return send(res, 200, preWatchFor(getHome().org));
     const fm = p.match(/^\/jobs\/([a-f0-9]+)\/(.+)$/);
     if (req.method === 'GET' && fm) {
       const file = inside(path.join(JOBS, fm[1], 'output'), fm[2]);

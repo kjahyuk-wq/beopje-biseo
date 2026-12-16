@@ -1,0 +1,546 @@
+[
+ {
+  "id": "2214884",
+  "law": "지방자치법",
+  "billNo": "2214884",
+  "billName": "지방자치법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-03-31",
+  "transferred": "2026-04-03",
+  "promulgated": "2026-04-14",
+  "promNo": "21544",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2218524",
+  "law": "초ㆍ중등교육법",
+  "billNo": "2218524",
+  "billName": "초·중등교육법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-04-23",
+  "transferred": "2026-05-08",
+  "promulgated": "2026-05-19",
+  "promNo": "21659",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2216765",
+  "law": "개인정보 보호법",
+  "billNo": "2216765",
+  "billName": "개인정보 보호법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-02-12",
+  "transferred": "2026-02-27",
+  "promulgated": "2026-03-10",
+  "promNo": "21445",
+  "entries": [
+   {
+    "ord": {
+     "name": "대전광역시 개인정보 보호 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2166111"
+    },
+    "c": {
+     "article": {
+      "label": "제11조",
+      "title": "개인정보 보호책임자 등의 지정"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 31,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 0,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "제11조(개인정보 보호책임자 등의 지정) 법 제31조 및 영 제32조제2항제1호에 따른 개인정보 보호책임자와 개인정보 관리책임자를 다음 각 호와 같이 지정한다.",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 영상정보처리기기 및 통합관제센터 운영 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2165985"
+    },
+    "c": {
+     "article": {
+      "label": "제7조",
+      "title": "안내판의 설치"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 25,
+       "joSub": 0,
+       "hang": 4,
+       "ho": 0,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "제7조(안내판의 설치) 영상정보처리기기 운영자는 시민이 영상정보처리기기가 설치ㆍ운영 중임을 쉽게 알아볼 수 있도록 「개인정보 보호법」제25조제4항에 따라 안내판 설치 등 필요한 조치를 하여야 한다.",
+     "unsure": false
+    }
+   }
+  ],
+  "truth": [
+   {
+    "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2166111",
+    "ord": "대전광역시 개인정보 보호 조례",
+    "at": "제11조",
+    "jo": "제31조"
+   }
+  ]
+ },
+ {
+  "id": "2205704",
+  "law": "상법",
+  "billNo": "2205704",
+  "billName": "상법 일부개정법률안",
+  "doc": "소관위 심사정보 심사보고서",
+  "voted": "2025-08-25",
+  "transferred": "2025-08-29",
+  "promulgated": "2025-09-09",
+  "promNo": "21044",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2218544",
+  "law": "사회적기업 육성법",
+  "billNo": "2218544",
+  "billName": "사회적기업 육성법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-05-07",
+  "transferred": "2026-05-29",
+  "promulgated": "2026-06-09",
+  "promNo": "21785",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2218525",
+  "law": "평생교육법",
+  "billNo": "2218525",
+  "billName": "평생교육법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-05-07",
+  "transferred": "2026-05-22",
+  "promulgated": "2026-06-02",
+  "promNo": "21721",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2218560",
+  "law": "지방공무원법",
+  "billNo": "2218560",
+  "billName": "지방공무원법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-05-07",
+  "transferred": "2026-05-22",
+  "promulgated": "2026-06-02",
+  "promNo": "21736",
+  "entries": [
+   {
+    "ord": {
+     "name": "대전광역시의회 지방공무원 여비 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2076871"
+    },
+    "c": {
+     "article": {
+      "label": "제5조",
+      "title": "준용"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 63,
+       "joSub": 0,
+       "hang": 2,
+       "ho": 0,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "6. 영 제24조제5항중 “「국가공무원법」 제71조제2항”은 “「지방공무원법」 제63조제2항”으로 본다.",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 지방공무원 여비 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1575577"
+    },
+    "c": {
+     "article": {
+      "label": "제5조",
+      "title": "준용"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 63,
+       "joSub": 0,
+       "hang": 2,
+       "ho": 0,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "5. 영 제24조제5항중 “「국가공무원법」 제71조제2항”은 “「지방공무원법」 제63조제2항”으로 본다.",
+     "unsure": false
+    }
+   }
+  ],
+  "truth": [
+   {
+    "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2076871",
+    "ord": "대전광역시의회 지방공무원 여비 조례",
+    "at": "제5조",
+    "jo": "제63조"
+   },
+   {
+    "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1575577",
+    "ord": "대전광역시 지방공무원 여비 조례",
+    "at": "제5조",
+    "jo": "제63조"
+   }
+  ]
+ },
+ {
+  "id": "2216589",
+  "law": "민법",
+  "billNo": "2216589",
+  "billName": "민법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-02-12",
+  "transferred": "2026-03-06",
+  "promulgated": "2026-03-17",
+  "promNo": "21454",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2205866",
+  "law": "고등교육법",
+  "billNo": "2205866",
+  "billName": "고등교육법 일부개정법률안",
+  "doc": "소관위 심사정보 위원회의결안",
+  "voted": "2025-11-13",
+  "transferred": "2025-11-21",
+  "promulgated": "2025-12-02",
+  "promNo": "21147",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2218551",
+  "law": "도로교통법",
+  "billNo": "2218551",
+  "billName": "도로교통법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-05-07",
+  "transferred": "2026-05-22",
+  "promulgated": "2026-06-02",
+  "promNo": "21728",
+  "entries": [
+   {
+    "ord": {
+     "name": "대전광역시 갑천생태호수공원 주차장 관리 및 운영 규칙",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2131559"
+    },
+    "c": {
+     "article": {
+      "label": "제6조",
+      "title": "주차요금의 감면"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 22,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "1. 「도로교통법」 제2조제22호에 따른 긴급자동차",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 공용차량 자동차보험 자기부담금 지원 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2110263"
+    },
+    "c": {
+     "article": {
+      "label": "제6조",
+      "title": "지원 범위"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 22,
+       "hoSub": 0,
+       "mok": 1
+      }
+     ],
+     "context": "2. 「교통사고처리 특례법」 제3조제2항 단서 및 각 호의 어느 하나에 해당하는 경우. 다만, 「도로교통법」 제2조제22호가목 및 나목에 따른 긴급자동차의 운전자가 그 차를 본래의 긴급한 용도로 운행하는 중에 교통사고를 일으킨 경우에는 「교통사고처리 특례법」 제3조제2항제5호부터 제12호까지 중 어느 하나의 행위로 사고가 발생한 경우에 한한다.",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 긴급차량 출동환경 조성 및 관리 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2110235"
+    },
+    "c": {
+     "article": {
+      "label": "제2조",
+      "title": "정의"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 22,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "1. “긴급차량”이란 「도로교통법」 제2조제22호에 따른 긴급자동차 중 소방차와 구급차를 말한다.",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 노은농수산물도매시장 부설주차장 관리 및 운영 규칙",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2094919"
+    },
+    "c": {
+     "article": {
+      "label": "제5조",
+      "title": "주차요금 감면대상"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 22,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "1. 「도로교통법」 제2조제22호에 따른 긴급자동차",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 둔산대공원 주차장 관리 및 운영 규칙",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1722707"
+    },
+    "c": {
+     "article": {
+      "label": "제6조",
+      "title": "주차요금의 감면"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 22,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "1. 「도로교통법」 제2조제22호에 따른 긴급자동차",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 옥외광고물 등의 관리와 옥외광고산업 진흥에 관한 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2177569"
+    },
+    "c": {
+     "article": {
+      "label": "제7조",
+      "title": "공공시설물 이용 광고물의 표시방법"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 10,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "8. 「도로교통법」제2조제10호에 따른 보도. 이 경우 제4조의2의 전자빔을 이용하여 문자ㆍ도형 등을 투사하여 보도의 노면에 표시하는 공공목적의 광고물만 표시할 수 있으며, 구청장은 자치구심의위원회의 심의를 거쳐 보행자 및 차량의 통행과 안전에 지장이 없는 범위에서 구체적인 표시방법ㆍ표시장소 또는 기간 등에 대한 기준을 정할 수 있다.",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 옥외광고물 등의 관리와 옥외광고산업 진흥에 관한 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2177569"
+    },
+    "c": {
+     "article": {
+      "label": "제16조",
+      "title": "선전탑 및 아치광고물의 표시방법"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 14,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "6.「도로교통법」 제2조제14호에 따른 안전지대에 표시해서는 아니 된다.",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 옥외광고물 등의 관리와 옥외광고산업 진흥에 관한 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=2177569"
+    },
+    "c": {
+     "article": {
+      "label": "제20조",
+      "title": "광고물등의 표시가 금지되는 물건"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 2,
+       "joSub": 0,
+       "hang": 0,
+       "ho": 1,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "7. 「도로교통법」제2조제1호에 따른 도로의 노면(제7조제1항제8호에 따라 보도에 광고물을 표시하는 경우는 제외한다)",
+     "unsure": false
+    }
+   }
+  ],
+  "truth": []
+ },
+ {
+  "id": "2218542",
+  "law": "근로기준법",
+  "billNo": "2218542",
+  "billName": "근로기준법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-05-07",
+  "transferred": "2026-05-29",
+  "promulgated": "2026-06-09",
+  "promNo": "21784",
+  "entries": [],
+  "truth": []
+ },
+ {
+  "id": "2218550",
+  "law": "대한민국재향경찰회법",
+  "alias": "대한민국재향경우회법",
+  "billNo": "2218550",
+  "billName": "대한민국재향경우회법 일부개정법률안(대안)",
+  "doc": "소관위 심사정보 위원회제출안",
+  "voted": "2026-04-23",
+  "transferred": "2026-05-08",
+  "promulgated": "2026-05-19",
+  "promNo": "21670",
+  "entries": [
+   {
+    "ord": {
+     "name": "대전광역시 재향경우회 지원 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1785829"
+    },
+    "c": {
+     "article": {
+      "label": "제1조",
+      "title": "목적"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 15,
+       "joSub": 0,
+       "hang": 3,
+       "ho": 0,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "제1조(목적) 이 조례는 「대한민국재향경우회법」 제15조제3항에 따라 대전광역시 재향경우회의 사업을 지원하여 시민안전과 시정발전에 이바지하는 것을 목적으로 한다.",
+     "unsure": false
+    }
+   },
+   {
+    "ord": {
+     "name": "대전광역시 재향경우회 지원 조례",
+     "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1785829"
+    },
+    "c": {
+     "article": {
+      "label": "제2조",
+      "title": "정의"
+     },
+     "locs": [
+      {
+       "doc": null,
+       "jo": 5,
+       "joSub": 0,
+       "hang": 2,
+       "ho": 0,
+       "hoSub": 0,
+       "mok": 0
+      }
+     ],
+     "context": "제2조(정의) 이 조례에서 “대전광역시 재향경우회”란 「대한민국재향경우회법」 제5조제2항에 따라 대전광역시청 소재지에 두는 경우회를 말한다.",
+     "unsure": false
+    }
+   }
+  ],
+  "truth": [
+   {
+    "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1785829",
+    "ord": "대전광역시 재향경우회 지원 조례",
+    "at": "제2조",
+    "jo": "제5조"
+   },
+   {
+    "link": "https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=1785829",
+    "ord": "대전광역시 재향경우회 지원 조례",
+    "at": "제1조",
+    "jo": "제15조"
+   }
+  ]
+ }
+]

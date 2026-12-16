@@ -92,6 +92,16 @@
       <p class="watch-foot">초안까지만 만듭니다. 고칠지 정하고 확정하는 일은 담당자가 합니다.</p>
       </div>
     </section>
+    <!-- 예고 중인 상위법 — 국회 본회의를 통과했지만 아직 공포되지 않은 법률 가운데 우리가 인용한 것(새벽 작업 scripts/prewatch.js, app.js loadPre).
+         공포되면 빠지고 ‘법이 바뀌었습니다’가 받는다. 정비안 단추는 두지 않는다(2026. 12. 17. 시안 승인) -->
+    <section class="hb-box hb-chg hb-pre" id="hbPre" aria-labelledby="hbPreT" hidden>
+      <div class="hb-cap"><h2 id="hbPreT">예고 중인 상위법</h2><span class="hb-fold-n" id="hbPreHead"></span><span class="hb-note pre-when" id="hbPreWhen"></span></div>
+      <p class="chg-sum pre-lead">아직 공포되지 않은 안입니다. 공포되면 ‘법이 바뀌었습니다’로 옮겨집니다.</p>
+      <div class="watch-list" id="hbPreList"></div>
+      <p class="pre-note" id="hbPreNote" hidden></p>
+      <p class="pre-gov"><span class="chg-tag">정부 입법예고</span>시행령과 시행규칙 예고는 국민참여입법센터 키 승인 뒤 함께 보입니다.</p>
+      <div class="watch-rest" id="hbPreRef" hidden></div>
+    </section>
     <div class="hb-board">
       <!-- 우리 기관의 가장 최근 건강검진 — 숫자는 app.js showLastCheckup -->
       <section class="hb-box" aria-labelledby="hbCkT">

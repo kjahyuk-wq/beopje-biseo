@@ -25,6 +25,7 @@ import { loadMinistries } from '../checkup/ministries.js';
 import { localGovProvisions } from '../impact/assess.js';
 import { iGa, euroRo, eunNeun } from '../ordinance/josa.js';
 import { ToolError, str, clampInt, dot, homeOf, withLaw, noteOf } from './common.js';
+import { readPre, preForMcp } from '../prewatch.js';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const addDays = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -213,7 +214,7 @@ function lawOut(L, { per }) {
   };
 }
 
-const DEFAULT_API = { batchResult, buildIndex, getOldAndNew, weeklyChanges, recentLaws, findLaw, today: kstToday };
+const DEFAULT_API = { batchResult, buildIndex, getOldAndNew, weeklyChanges, recentLaws, findLaw, today: kstToday, readPre };
 const ENACTED = '300201'; // 법제처 제개정 종류 코드: 제정
 const NEW_LAWS = 20; // 새 법(제정)을 열어 조례 위임을 볼 수 — 법제처 조회를 아끼려고
 const GOV_ORG = '정부조직법';
@@ -385,6 +386,9 @@ export async function recentLawChanges(args, api = DEFAULT_API) {
   if (failed) return { ...base, 결과: `자치법규를 읽지 못했습니다. ${failed}`, ...noteOf(notes) };
   const { laws, shown, rest, watchNotes } = result;
   const stale = (r.judgedAt ?? r.date) < today;
+  // 예고 중(국회 본회의 통과, 공포 전) — 새벽 작업이 저장해 둔 것(src/prewatch.js). 이 도구에서 국회를 새로 부르지는 않는다
+  let pre = null;
+  try { pre = api.readPre ? preForMcp(api.readPre(home.org), { only, per }) : null; } catch { pre = null; }
   const upcoming = laws.filter((L) => L.future).length;
   return {
     ...base,
@@ -399,6 +403,7 @@ export async function recentLawChanges(args, api = DEFAULT_API) {
       더_있음: `영향 큰 순으로 ${shown.length}개만 자세히 보였습니다. max_laws를 늘리거나 law에 법령 이름을 넣어 보세요.${rest.length > 50 ? ` 나머지 목록도 50개만 실었습니다(모두 ${rest.length}개).` : ''}`,
     } : {}),
     ...(!laws.length ? { 결과: '이 기간에 시행된 법령 가운데 우리 자치법규가 인용한 것을 찾지 못했습니다.' } : {}),
+    ...(pre ? { 예고_중: pre } : {}),
     보는_법: '시행일은 검진 때 본 현행 판 기준이고, 공포만 되고 시행 전인 개정은 “시행 예정”으로 따로 표시합니다. 판단에 “우리 판단”이 붙은 것은 글자 규칙으로 인용을 맞댄 것이고, 나머지는 건강검진 판정 그대로입니다. 법령 하나를 깊게 보려면 ordinance_impact를 쓰세요.',
     ...(stale ? { 알림: `검진일(${dot(r.judgedAt ?? r.date)}) 뒤에 시행된 법령은 다음 검진 뒤에 나옵니다.` } : {}),
     ...(watchNotes.length ? { 목록_알림: watchNotes } : {}),
@@ -413,7 +418,7 @@ export const restDiffNote = (L) => (L.diff ? (L.hit.length ? `바뀐 조를 인�
 
 export const CHANGES_TOOL = {
   name: 'recent_law_changes',
-  description: '바뀐 법령 알림. “최근 한 달 동안 바뀐 법령 가운데 우리 조례에 영향 있는 것은?”이라는 질문에 쓴다. 기간 안에 개정·시행된 법령 가운데 우리 자치법규가 인용한 것을 영향 큰 순으로, 법령마다 영향받는 조례·조문, 바뀐 조문(전·후), 고칠 필요가 있는지(건강검진 판정)를 돌려준다. 저장된 검진 결과로 고르고 바뀐 조문만 법제처에서 받는다. 서버 AI는 쓰지 않는다.',
+  description: '바뀐 법령 알림. “최근 한 달 동안 바뀐 법령 가운데 우리 조례에 영향 있는 것은?”이라는 질문에 쓴다. 기간 안에 개정·시행된 법령 가운데 우리 자치법규가 인용한 것을 영향 큰 순으로, 법령마다 영향받는 조례·조문, 바뀐 조문(전·후), 고칠 필요가 있는지(건강검진 판정)를 돌려준다. 국회 본회의를 통과했지만 아직 공포되지 않은 법률은 ‘예고_중’에 따로 붙인다(새벽에 저장해 둔 것). 저장된 검진 결과로 고르고 바뀐 조문만 법제처에서 받는다. 서버 AI는 쓰지 않는다.',
   inputSchema: {
     type: 'object',
     properties: {

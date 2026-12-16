@@ -1137,6 +1137,62 @@ $('#hbWatchList').addEventListener('click', async (e) => {
   const item = b.dataset.item != null ? L.items[+b.dataset.item] : (L.items.find((x) => x.box === '고쳐야 할 것') ?? L.items.find((x) => x.box === '확인이 필요한 것'));
   if (item) watchAmend(L, item);
 });
+/* ── 예고 중인 상위법 ─ 국회 본회의를 통과했지만 아직 공포되지 않은 법률(/api/law-watch-pre, src/prewatch.js)
+   새벽에 계산해 둔 것만 읽는다. 공포되면 빠지고 ‘법이 바뀌었습니다’가 받는다. 정비안 단추는 두지 않는다(2026. 12. 17. 시안) */
+let pre = null, preTry = 0, preTimer = null;
+const PRE_ST = { fix: ['r', (x) => `고칠 곳 후보 ${x.cand}`], check: ['a', () => '원문 확인 필요'], none: ['n', () => '고칠 곳 없음'] };
+const PRE_LV = { 높음: 'r', 확인: 'a', 참고: '' };
+async function loadPre() {
+  const w = await fetch('/api/law-watch-pre').then((r) => r.json()).catch(() => null);
+  // 오늘 것을 서버가 뒤에서 고르는 중이면 20초마다 몇 번만 다시 묻는다(그동안은 지난 것을 보인다)
+  if (w?.pending && !preTimer && preTry++ < 6) preTimer = setTimeout(() => { preTimer = null; loadPre(); }, 20000);
+  pre = w?.items ? w : null;
+  renderPre();
+}
+/** 법률 하나 = 표 한 줄. 누르면 바로 아래에 ‘자세히’(바뀌는 조 | 우리 조문 | 판단) */
+function preRow(x, i) {
+  const [tone, label] = PRE_ST[x.status] ?? PRE_ST.check;
+  const cmp = x.rows?.length
+    ? `<table class="wl-cmp pre-cmp"><thead><tr><th scope="col">바뀌는 조</th><th scope="col">우리 조문</th><th scope="col">판단</th></tr></thead><tbody>`
+      + x.rows.map((r) => `<tr><td>${esc(r.law)}</td><td><a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(shortOrd(r.ord))}</a> ${esc(r.at)}${r.cited ? ` <span class="wl-n">(법 ${esc(r.cited)} 인용)</span>` : ''}</td><td><span class="chg-tag ${PRE_LV[r.level] ?? ''}">${esc(r.level)}</span> ${esc(r.why)}</td></tr>`).join('') + '</tbody></table>'
+    : x.status === 'check' ? '' : '<p class="wl-note">이 안이 고치는 조를 인용한 우리 조문이 없습니다.</p>';
+  const more = x.ords > x.ordNames.length ? ` 외 ${x.ords - x.ordNames.length}건` : '';
+  const detail = `<p class="wl-what"><b>의안</b>${esc(x.billName)}</p>`
+    + (x.ordNames.length ? `<p class="wl-ords"><b>인용한 우리 조례</b>${x.ordNames.map((n) => esc(shortOrd(n))).join(' / ')}${more}</p>` : '')
+    + cmp + (x.note ? `<p class="wl-note">${esc(x.note)}</p>` : '')
+    + `<p class="pre-src">근거: 국회 의안 원문 대비표${x.doc ? `(${esc(x.doc.title)})` : ''} · <a href="${esc(x.link)}" target="_blank" rel="noopener">의안 원문 보기</a></p>`;
+  return `<tbody class="wl-law"><tr class="wl-row" data-pre="${i}" tabindex="0" aria-expanded="false" aria-controls="preOpen${i}">`
+    + `<td class="c"><span class="chg-tag b">국회 통과</span></td>`
+    + `<td class="pre-law">「${esc(x.name)}」<span class="pre-k">${esc(x.kind)}</span><small>${esc(x.stage)}</small></td>`
+    + `<td class="c">우리 조례 ${x.ords}건</td>`
+    + `<td class="c"><span class="pre-st ${tone}">${esc(label(x))}</span></td></tr>`
+    + `<tr class="wl-open" id="preOpen${i}" hidden><td colspan="4">${detail}</td></tr></tbody>`;
+}
+function renderPre() {
+  const box = $('#hbPre');
+  box.hidden = !pre;
+  if (!pre) return;
+  $('#hbPreHead').innerHTML = `<b>${pre.items.length}</b>건 · 우리 조례 <b>${pre.counts?.ords ?? 0}</b>건`;
+  $('#hbPreWhen').textContent = `${upDot(pre.day)} 새벽 확인`;
+  const gone = (pre.gone ?? []).map((g) => `<tbody><tr class="gone"><td class="c"><span class="chg-tag">폐기됨</span></td><td class="pre-law">「${esc(g.name)}」<small>${esc(chgMd(g.date))} ${esc(g.result)}</small></td><td class="c"></td><td class="c"></td></tr></tbody>`).join('');
+  $('#hbPreList').innerHTML = pre.items.length || gone
+    ? `<table class="hb-grid wl-grid pre-grid"><thead><tr><th scope="col" class="w-tag">단계</th><th scope="col">법령</th><th scope="col" class="w-ords">우리 조례</th><th scope="col" class="w-st">판단</th></tr></thead>${pre.items.map(preRow).join('')}${gone}</table>`
+    : '<p class="wl-note pre-empty">지금 공포를 기다리는 법률 가운데 우리 자치법규가 인용한 것은 없습니다.</p>';
+  $('#hbPreNote').hidden = !pre.notes?.length;
+  $('#hbPreNote').textContent = (pre.notes ?? []).join(' ');
+  const ref = pre.pending ?? [];
+  $('#hbPreRef').hidden = !ref.length;
+  $('#hbPreRef').innerHTML = ref.length ? `<details class="chg-fold"><summary>참고: 상임위나 법사위만 통과한 법률<b>${ref.length}건</b><small>본회의 전이라 바뀔 수 있어 접어 둡니다</small></summary>`
+    + `<ul class="wl-rest">${ref.map((x) => `<li><a class="wl-rn" href="${esc(x.link)}" target="_blank" rel="noopener" title="「${esc(x.name)}」">「${esc(x.name)}」</a><span class="wl-rd">${esc(x.stage)} ${esc(chgMd(x.date))}</span><span class="wl-rd">우리 조례 ${x.ords}건</span></li>`).join('')}</ul></details>` : '';
+}
+function preToggle(tr) {
+  const open = $('#preOpen' + tr.dataset.pre);
+  open.hidden = !open.hidden;
+  tr.setAttribute('aria-expanded', String(!open.hidden));
+}
+$('#hbPreList').addEventListener('click', (e) => { const tr = e.target.closest('.wl-row'); if (tr && !e.target.closest('a, button')) preToggle(tr); });
+$('#hbPreList').addEventListener('keydown', (e) => { const tr = e.target.closest?.('.wl-row'); if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); preToggle(tr); } });
+
 /** 조례 고치기를 그 조례와 지시로 채워 연다 — 시작은 담당자가 누른다 */
 async function watchAmend(L, item) {
   $('.tab[data-tab=amend]').click();
@@ -1959,6 +2015,7 @@ const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}. ${d.ge
 async function loadHistory() {
   loadChanges(); // 검진이 끝났거나 기관을 바꿨으면 ‘바뀐 것’도 다시
   loadWatch(); // 법령 개정 감시도(저장된 파일만 읽음)
+  loadPre(); // 예고 중인 상위법도(새벽에 계산해 둔 것)
   loadMandatory(); // 필수 자치법규 마련현황(저장본, 하루 한 번만 법제처)
   const list = await fetch('/api/jobs').then((r) => r.json()).catch(() => []);
   const q = $('#histQ').value.trim();
