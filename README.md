@@ -104,7 +104,7 @@ Claude Desktop, Claude Code 같은 AI에 법제비서를 연결하면, 그 AI가
 
 | 도구 | 하는 일 | 구분 |
 |---|---|---|
-| `checkup_summary` | 지자체 검진 결과 요약(칸별 건수, 자료 기준일, 급한 것) | 읽기 |
+| `checkup_summary` | 지자체 검진 결과 요약(칸별 건수, 자료 기준일, 급한 것, 받아 둔 법제처 필수 자치법규 마련현황) | 읽기 |
 | `ordinance_checkup_detail` | 조례 하나의 항목별 판정과 근거 | 읽기 |
 | `get_ordinance_text` | 자치법규 원문 | 읽기 |
 | `find_delegation_clauses` | 법령에서 조례에 맡긴 조항 | 읽기 |

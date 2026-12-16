@@ -110,6 +110,13 @@
         <p class="hb-blank" id="hbStEmpty" hidden>아직 건강검진한 지자체가 없습니다.<br>검진 결과가 쌓이면 지자체끼리 비교해 보여 줍니다.</p>
         <p class="hb-line" id="hbStRank" hidden></p>
       </section>
+      <!-- 필수 자치법규 마련현황(법제처 집계) — app.js loadMandatory. 저장본을 보여 주고 하루 한 번만 법제처에서 받는다(src/law/mandatory.js) -->
+      <section class="hb-box wide hb-mand" id="hbMand" aria-labelledby="hbMandT">
+        <div class="hb-cap"><h2 id="hbMandT">필수 자치법규 마련현황</h2><span class="hb-note" id="hbMandWhen"></span><select id="hbMandPlace" aria-label="볼 곳" hidden></select><button type="button" class="link" id="hbMandRe">다시 받기</button></div>
+        <p class="mand-line" id="hbMandSum"></p>
+        <div id="hbMandList" hidden></div>
+        <p class="mand-foot" id="hbMandFoot" hidden></p>
+      </section>
       <!-- 최근 작업 — app.js loadHistory -->
       <section class="hb-box wide" id="recent" aria-labelledby="hbRcT">
         <div class="hb-cap"><h2 id="hbRcT">최근 작업</h2><span class="hb-note" id="hbRcCount"></span><button type="button" class="link" id="recentAll">모두 보기</button></div>

@@ -659,3 +659,15 @@ mark.dk-mk{background:#fff1a8;padding:0 1px}
 .dk-tbl input[type=checkbox]{width:18px;height:18px}
 .dk-busy{color:var(--sub)}
 .dk-err{color:var(--err);font-weight:700}
+/* 필수 자치법규 마련현황(법제처) — 알림판 칸 */
+.hb-mand .hb-cap select{flex:none;height:26px;font-size:14px}
+.mand-line{margin:0;padding:9px 12px;font-size:14px;color:var(--sub);line-height:1.7}
+.mand-line b{color:var(--fg-head);margin-right:4px}
+.mand-line .mand-rate{font-size:20px;font-weight:bold;color:var(--navy);font-variant-numeric:tabular-nums}
+.mand-line .r{color:var(--red);font-weight:bold;margin-left:6px}.mand-line .g{color:var(--ok);margin-left:6px}
+.mand-line small{display:block}
+.mand-grid td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0}
+.mand-grid td small{color:var(--sub)}
+.mand-grid .w-at{width:34%}.mand-grid .w-day{width:104px}.mand-grid .w-act{width:150px}
+.mand-foot{margin:0;padding:6px 12px;border-top:1px solid var(--line-weak);font-size:14px;color:var(--sub)}
+.hb-mand .wl-note{margin:0;padding:5px 12px;font-size:14px;color:var(--sub)}

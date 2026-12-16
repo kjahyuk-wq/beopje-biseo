@@ -61,6 +61,7 @@ import { selfRefCount } from './checkup/selfref.js';
 import { termCount } from './checkup/terms.js';
 import { renderCheckupReport, renderFixReport } from './report/checkup-html.js';
 import { deptSheetXlsx } from './checkup/dept-sheet.js';
+import { refreshMandatory, loadMandatory, mandatoryView, placeOfHome } from './law/mandatory.js';
 import { refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs, noticeMatcher } from './law/notices.js';
 import { runFix } from './checkup/fix.js';
 import { runBulk } from './checkup/bulk.js';
@@ -611,6 +612,8 @@ function contextOf(req) {
   return home || author || !local ? { home, author } : null;
 }
 
+const mandatoryFail = new Map(); // 시·도 → 받기에 실패한 날(그날은 저절로 다시 부르지 않는다)
+
 // 접속 기록(1년 넘게 보관) — 언제·어디서·무엇을·결과·관리자 이름 (src/security.js)
 const ACCESS_DIR = path.join(ROOT, 'out', 'access-log');
 const server = http.createServer((req, res) => {
@@ -904,6 +907,27 @@ async function handle(req, res) {
         const kit = kitView(await delegateKit({ law, at: b?.at ? String(b.at).slice(0, 20) : null, on: Array.isArray(b?.on) ? b.on.map(String).slice(0, 200) : null, home: getHome() }));
         return send(res, 200, { kit: { law: kit.law, at: kit.at, noDelegation: !!kit.noDelegation, existing: kit.peers?.existing ?? null, title: kit.draft?.title ?? null, reason: kit.draft?.reason ?? null, laws: kit.mandate.laws, on: kit.mandate.items.filter((x) => x.on).map((x) => ({ id: x.id, law: x.law, at: x.at })) }, html: kitHtml(kit, { app: true }) });
       } catch (e) { return send(res, 400, { error: e.message }); }
+    }
+    // 필수 자치법규 마련현황(법제처) — 저장본을 보여 주고, 오늘 받은 것이 아니면 하루 한 번 뒤에서 받는다. ‘다시 받기’는 POST (src/law/mandatory.js)
+    if (p === '/api/mandatory' && (req.method === 'GET' || req.method === 'POST')) {
+      const home = getHome();
+      const want = String(u.searchParams.get('place') ?? '').slice(0, 20).trim();
+      const place = want || placeOfHome(home);
+      const out = (data, extra = {}) => ({ home: home.org, view: data ? mandatoryView(data, place) : null, ...extra });
+      if (req.method === 'POST') {
+        const had = loadMandatory(home.sidoKey);
+        if (had && Date.now() - Date.parse(had.fetchedAt) < 10 * 60e3) return send(res, 200, out(had, { recent: true })); // 10분 안에 받은 것이 있으면 다시 부르지 않음
+        try { return send(res, 200, out(await refreshMandatory(home.sidoKey, { force: true }))); }
+        catch (e) { mandatoryFail.set(home.sidoKey, kstToday()); return send(res, 200, out(loadMandatory(home.sidoKey), { error: e.message })); }
+      }
+      let data = null;
+      try { data = loadMandatory(home.sidoKey); } catch { data = null; }
+      const fetching = !data?.fetchedDay || data.fetchedDay !== kstToday();
+      if (fetching && mandatoryFail.get(home.sidoKey) !== kstToday() && process.env.MANDATORY !== '0') {
+        refreshMandatory(home.sidoKey).catch((e) => { mandatoryFail.set(home.sidoKey, kstToday()); console.error(`필수 자치법규 마련현황을 받지 못함: ${e.message}`); });
+        return send(res, 200, out(data, { fetching: true }));
+      }
+      return send(res, 200, out(data, mandatoryFail.get(home.sidoKey) === kstToday() && !data ? { error: '오늘은 법제처에서 받지 못했습니다. ‘다시 받기’를 눌러 보세요.' } : {}));
     }
     if (req.method === 'GET' && p === '/api/changes') return send(res, 200, changesFor(getHome().org));
     // 법령 개정 감시: 새벽에 계산해 둔 것. 없으면 뒤에서 계산을 시작하고 ‘준비 중’ (정비안·개정안은 만들지 않음)

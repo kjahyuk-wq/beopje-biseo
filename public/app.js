@@ -1959,6 +1959,7 @@ const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}. ${d.ge
 async function loadHistory() {
   loadChanges(); // 검진이 끝났거나 기관을 바꿨으면 ‘바뀐 것’도 다시
   loadWatch(); // 법령 개정 감시도(저장된 파일만 읽음)
+  loadMandatory(); // 필수 자치법규 마련현황(저장본, 하루 한 번만 법제처)
   const list = await fetch('/api/jobs').then((r) => r.json()).catch(() => []);
   const q = $('#histQ').value.trim();
   const type = $('#histType').value;
@@ -2017,6 +2018,48 @@ const barRow = ({ name, sub = '', value, max, label, title = '', mine = false, a
   <span class="bar-name">${button ? `<button type="button" class="bar-btn" aria-label="${esc(`${name}${mine ? ' (우리 기관)' : ''}${pill ? ` (${pill})` : ''} ${label}`)}">` : ''}${esc(name)}${mine ? ' <em>우리 기관</em>' : ''}${pill ? ` <em class="pill">${esc(pill)}</em>` : ''}${sub ? `<small>${esc(sub)}</small>` : ''}${button ? '</button>' : ''}${more ? `<details class="bar-more"><summary>지자체 ${more.length}곳 보기</summary>${esc(more.join(', '))}</details>` : ''}</span>
   <span class="bar-track"><span class="bar-fill" style="width:${max ? Math.max(2, (value / max) * 100) : 0}%"></span></span>
   <span class="bar-val">${esc(label)}</span></li>`;
+
+/* ── 필수 자치법규 마련현황(법제처 집계) — 알림판 칸. 서버는 저장본을 주고 하루 한 번만 법제처에서 받는다(src/law/mandatory.js) ── */
+let mandPlace = '', mandTimer = null, mandTry = 0;
+async function loadMandatory(post = false) {
+  const q = mandPlace ? `?place=${encodeURIComponent(mandPlace)}` : '';
+  if (post) { $('#hbMandRe').disabled = true; $('#hbMandWhen').textContent = '법제처에서 받는 중입니다'; }
+  const r = await fetch('/api/mandatory' + q, post ? { method: 'POST' } : {}).then((x) => x.json()).catch((e) => ({ error: `서버 응답 없음 (${e.message})` }));
+  $('#hbMandRe').disabled = false;
+  // 처음 받는 중이면 15초마다 몇 번만 다시 묻는다
+  if (r.fetching && !r.view && !mandTimer && mandTry++ < 6) mandTimer = setTimeout(() => { mandTimer = null; loadMandatory(); }, 15000);
+  renderMandatory(r);
+}
+function renderMandatory(r) {
+  const v = r?.view;
+  const sel = $('#hbMandPlace');
+  $('#hbMandList').hidden = true; $('#hbMandFoot').hidden = !v;
+  if (!v) {
+    $('#hbMandWhen').textContent = '법제처';
+    sel.hidden = true;
+    $('#hbMandSum').innerHTML = r?.error ? `<span class="r">${esc(r.error)}</span>` : r?.fetching ? '법제처에서 받는 중입니다. 잠시 뒤 보입니다.' : '아직 받은 자료가 없습니다. ‘다시 받기’를 눌러 주세요.';
+    return;
+  }
+  $('#hbMandWhen').textContent = `${upDot(v.fetchedDay)} 법제처에서 받음`;
+  // 시·도 본청과 소속 시·군·구를 고른다(기본은 우리 기관)
+  sel.innerHTML = v.places.map((p) => `<option value="${esc(p.place)}"${p.place === v.place ? ' selected' : ''}>${esc(p.place === '본청' ? `${v.sidoName} 본청` : p.place)}</option>`).join('');
+  sel.hidden = v.places.length < 2;
+  const p = v.pickSummary;
+  const name = p.place === '본청' ? `${v.sidoName} 본청` : `${v.sidoName} ${p.place}`;
+  $('#hbMandSum').innerHTML = `<b>${esc(name)}</b> <span class="mand-rate">${p.rate.toFixed(1)}%</span> <span>(${p.total.toLocaleString()}건 중 ${p.done.toLocaleString()}건 마련)</span>`
+    + (p.missing ? ` <span class="r">미마련 ${p.missing}건</span>` : ' <span class="g">미마련 없음</span>')
+    + (r.error ? `<small class="r">${esc(r.error)} 저장해 둔 것을 보여 줍니다.</small>` : '');
+  if (v.missing.length) {
+    $('#hbMandList').hidden = false;
+    $('#hbMandList').innerHTML = `<details class="chg-fold"><summary>미마련 목록<b>${v.missing.length}건</b><small>자세히</small></summary>`
+      + `<div class="hb-scroll"><table class="hb-grid mand-grid"><thead><tr><th scope="col">법령</th><th scope="col" class="w-at">조문</th><th scope="col" class="w-day">법령 시행일</th><th scope="col" class="w-act">동작</th></tr></thead><tbody>`
+      + v.missing.map((x) => `<tr><td title="「${esc(x.law)}」">「${esc(x.law)}」</td><td title="${esc(x.at)}${x.title ? `(${esc(x.title)})` : ''}">${esc(x.at)}${x.title ? ` <small>${esc(x.title)}</small>` : ''}</td><td class="c">${esc(upDot(x.lawEffective))}</td><td class="c">${kitBtn(x.law, x.at)}</td></tr>`).join('')
+      + `</tbody></table></div>${v.merged ? `<p class="wl-note">같은 법령 조문이 두 번 적힌 ${v.merged}건은 한 줄로 보였습니다.</p>` : ''}</details>`;
+  }
+  $('#hbMandFoot').innerHTML = `출처: <a href="${esc(v.source.page)}" target="_blank" rel="noopener">법제처 국가법령정보센터 ↗</a>. 문의: ${esc(v.source.contact.replace(/^법제처\s*/, ''))}. 법제처 집계라 우리 건강검진의 위임 공백과 다를 수 있습니다.`;
+}
+$('#hbMandRe').addEventListener('click', () => loadMandatory(true));
+$('#hbMandPlace').addEventListener('change', (e) => { mandPlace = e.target.value; loadMandatory(); });
 
 async function loadStats() {
   stats = await fetch('/api/stats').then((r) => r.json()).catch(() => null);

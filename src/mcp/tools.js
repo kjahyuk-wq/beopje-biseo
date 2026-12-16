@@ -2,7 +2,7 @@
  * MCP 도구 1단계(읽기 전용) — 다른 AI(Claude Desktop·Claude Code·ChatGPT 등)가 법제비서의 근거 자료를 불러 쓴다.
  * 판정은 법제비서 규칙이 하고(여기서는 저장된 결과를 읽어 전달만), 문장은 사용자 쪽 AI가 쓴다. 이 서버의 AI 키는 쓰지 않는다.
  *
- *   checkup_summary          지자체 검진 결과 요약 (저장본만 — 법제처 키 없이)
+ *   checkup_summary          지자체 검진 결과 요약 (저장본만 — 법제처 키 없이). 받아 둔 법제처 필수 자치법규 마련현황이 있으면 덧붙임
  *   ordinance_checkup_detail 조례 하나의 항목별 판정 (저장본만)
  *   get_ordinance_text       자치법규 원문 (법제처, 키 없으면 저장본)
  *   find_delegation_clauses  상위법의 조례 위임 조항 (법제처, 키 없으면 저장본)
@@ -44,6 +44,7 @@ import { VERIFY_TOOLS } from './verify.js';
 import { CHANGES_TOOL } from './changes.js';
 import { COST_TOOL } from './cost.js';
 import { DELEGATE_TOOL } from './delegate.js';
+import { loadMandatory, mandatoryView, placeOfHome } from '../law/mandatory.js';
 
 export { CAUTION, NO_KEY, ToolError };
 
@@ -117,7 +118,29 @@ const dataDay = (r) => ({
 /** 1. 검진 결과 요약 */
 function checkupSummary(args) {
   const home = homeOf(args.jurisdiction);
-  return summaryFrom(home, checkupOf(home), args);
+  return { ...summaryFrom(home, checkupOf(home), args), ...mandatoryOut(home) };
+}
+/**
+ * 법제처 ‘필수 자치법규 마련현황’ 요약 — 이 PC에 받아 둔 것(7일 안)만 덧붙인다. 여기서 법제처를 부르지 않는다(src/law/mandatory.js).
+ * 법제처 집계라 우리 위임 공백 판정과 다를 수 있다.
+ */
+export function mandatoryOut(home, data = loadMandatory(home.sidoKey)) {
+  if (!data) return {};
+  const place = placeOfHome(home);
+  const v = mandatoryView(data, place);
+  if (v.pickSummary?.place !== place) return {};
+  const p = v.pickSummary;
+  return {
+    법제처_필수_자치법규_마련현황: {
+      기관: p.place === '본청' ? `${v.sidoName} 본청` : `${v.sidoName} ${p.place}`,
+      마련률: `${p.rate}%`, 대상: p.total, 마련: p.done, 미마련: p.missing,
+      미마련_목록: v.missing.slice(0, 30).map((x) => ({ 법령: x.law, 조문: x.at, 조문_제목: x.title || null })),
+      ...(v.missing.length > 30 ? { 더_있음: `미마련 ${v.missing.length}건 가운데 30건만 보였습니다.` } : {}),
+      받은_날: dot(v.fetchedDay),
+      출처: `${v.source.name} (${v.source.page})`,
+      주의: '법제처 집계를 옮긴 것입니다. 우리 건강검진의 위임 공백 판정과 기준이 달라 서로 다를 수 있습니다.',
+    },
+  };
 }
 /** 검진 결과(r) → 요약 응답. 시험에서 꾸민 결과를 넣어 볼 수 있게 따로 둔다 */
 export function summaryFrom(home, r, args = {}) {
@@ -334,7 +357,7 @@ const JUR = { type: 'string', description: '지자체 이름. 시·도 또는 �
 export const TOOLS = [
   {
     name: 'checkup_summary',
-    description: '지자체 자치법규(조례·규칙) 건강검진 결과 요약. 고쳐야 할 것 / 확인이 필요한 것 / 참고 세 칸과 따로 세는 ‘자동 판정이 어려운 것’, 종류별 건수, 자료 기준일, 급한 것 상위 몇 건을 돌려준다. 저장된 검진 결과만 읽는다(법제처 키 필요 없음).',
+    description: '지자체 자치법규(조례·규칙) 건강검진 결과 요약. 고쳐야 할 것 / 확인이 필요한 것 / 참고 세 칸과 따로 세는 ‘자동 판정이 어려운 것’, 종류별 건수, 자료 기준일, 급한 것 상위 몇 건을 돌려준다. 이 PC에 받아 둔 법제처 ‘필수 자치법규 마련현황’(마련률과 미마련 법령 조문)이 있으면 함께 붙인다. 저장된 결과만 읽는다(법제처 키 필요 없음).',
     inputSchema: { type: 'object', properties: { jurisdiction: JUR, top: { type: 'integer', description: '급한 것을 몇 건 보일지 (기본 10, 최대 30)', minimum: 1, maximum: 30 } }, required: ['jurisdiction'] },
     run: checkupSummary,
   },
