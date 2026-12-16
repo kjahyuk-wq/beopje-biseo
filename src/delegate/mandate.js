@@ -258,7 +258,8 @@ export function mandates(laws, home, { delegationsFn = delegations } = {}) {
     try { wideAt = new Set((delegationSourcesOf(law).index ?? []).filter((e) => e.kind === 'deleg').map((e) => e.at)); } catch (e) { errors.push(`「${law.name}」 넓은 그물 판정 실패: ${String(e.message).slice(0, 80)}`); }
     let narrow = [], narrowFailed = false;
     // 판정 실패를 ‘우리 몫 아님’으로 숨기지 않는다 — 오류를 알리고 그 법의 “조례로 정한다”는 꼭 담을 것ㆍ확인으로(Codex 검토 6)
-    try { narrow = delegationsFn(law, home); } catch (e) { narrow = []; narrowFailed = true; errors.push(`「${law.name}」 건강검진 위임 판정 실패: ${String(e.message).slice(0, 80)}`); }
+    // 건강검진이 2026. 12. 16. 더한 “바에 따라” 꼴(byOrd)과 규칙 위임은 여기서는 예전처럼 아래 꼴 판정에 맡긴다(의무 부과 안내 duty를 그쪽이 붙인다)
+    try { narrow = delegationsFn(law, home).filter((x) => !x.byOrd && x.form !== '규칙'); } catch (e) { narrow = []; narrowFailed = true; errors.push(`「${law.name}」 건강검진 위임 판정 실패: ${String(e.message).slice(0, 80)}`); }
     for (const a of law.articles ?? []) {
       if (a.deleted || /과태료|벌칙|양벌/.test(a.title ?? '')) continue;
       for (const { line, ho, at } of linesOf(a)) {

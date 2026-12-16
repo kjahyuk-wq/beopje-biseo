@@ -19,6 +19,7 @@
 import { ISSUE, placeKey, onlyForText, mayInstText, MAY_INST_MORE } from '../checkup/index.js';
 import { issueItemId, gapItemId, rowItemId } from '../opinions.js';
 import { ruleOnlyItemId } from '../checkup/rule-only.js';
+import { mandatoryNote } from '../checkup/mandatory-gaps.js';
 import { annexFeeItemId, feeWordOf, feeBasisLines } from '../checkup/byeolpyo-fees.js';
 import { issueBucket, gapKind, gapBucketNo, rowBucket, rightsBucket, inUnsureBox } from '../checkup/bucket.js';
 import { rightsTierOf, RIGHTS_TODO } from '../checkup/rights.js';
@@ -351,7 +352,8 @@ function localText(g, local) {
 
 function gapItem(g, fresh, local) {
   const k = gapKindOf(g);
-  const [prob, todo, gist] = GAP_LINE[k](g);
+  // 법령이 규칙으로 정하라고 한 것(“해당 지방자치단체의 규칙으로 정한다”)은 글의 ‘조례’를 ‘규칙’으로
+  const [prob, todo, gist] = GAP_LINE[k](g).map((t) => (g.form === '규칙' && k !== 'rule' ? String(t).replace(/조례로 정하라고/g, '규칙으로 정하라고').replace(/정한 조례가/g, '정한 규칙이').replace(/이 조례를 두지/g, '이 규칙을 두지').replace(/조례를 만들거나 고칠지/g, '규칙을 만들거나 고칠지').replace(/이름의 조례에/g, '이름의 규칙에') : t));
   const depts = g.citingDepts ?? [...new Set((g.citingOrdinances ?? []).map((o) => o.department).filter(Boolean))];
   const basis = [[/시행령|시행규칙|령$/.test(g.law ?? '') ? '법령 문장' : '법 문장', g.sentence ?? '']];
   if ((k === 'alias' || k === 'other') && g.other) basis.push(['확인할 것', g.other]);
@@ -362,6 +364,7 @@ function gapItem(g, fresh, local) {
   }
   const lt = localText(g, local);
   const more = [
+    ...(g.mandatory ? [mandatoryNote(g.mandatory)] : []),
     ...(lt ? [lt] : []),
     ...(g.baseUnchecked ? ['본법을 확인하지 못해, 법이 그 기관을 꼭 두게 했는지는 보지 못했습니다.'] : []),
     ...(k === 'rule' ? ['조례가 이 내용을 규칙에 맡겼다면 문제가 아닐 수 있습니다. 다만 법이 “조례로 정한다”고 한 내용을 규칙이 정하면 위임형식에 맞지 않을 수 있어 따로 모았습니다. 프로그램은 규칙이 끌어온 법 조문과 낱말이 겹치는지만 보았고, 조례 본문과는 맞대지 않았습니다.'] : []),

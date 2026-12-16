@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 법제처 ‘필수 자치법규 마련현황’과 우리 건강검진의 위임 공백을 맞대 본다 — 정확도 점검용. 판정 규칙은 바꾸지 않는다(2026. 12. 16.).
-//   node scripts/compare-mandatory.js [--sido 대전] [--out 보고서.md]
+//   node scripts/compare-mandatory.js [--sido 대전] [--out 보고서.md] [--stats 검진결과_폴더]
+//   --stats: 저장된 검진 결과(out/stats) 대신 그 폴더의 <기관>.json을 읽는다(판정 규칙을 고친 뒤 따로 돌린 결과를 잴 때)
 //
 // · 법제처 자료는 이 PC에 받아 둔 것(out/mandatory/<시·도>.json)을 쓴다. 없으면 법제처에서 한 번 받는다.
 // · 우리 결과는 저장된 검진 결과(batchResult)의 gaps(위임 공백)와 covered(이미 정했다고 본 위임 ‘법령|조’)
@@ -13,12 +14,15 @@ import path from 'node:path';
 import { REGIONS, lawKey } from '../src/law/api.js';
 import { batchResult } from '../src/checkup/stats.js';
 import { loadMandatory, refreshMandatory } from '../src/law/mandatory.js';
+import { safeFileName } from '../src/bill/text.js';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const sido = arg('--sido', '대전');
 const R = REGIONS[sido];
 if (!R) throw new Error(`알 수 없는 시·도: ${sido}`);
 const out = arg('--out', path.join('out', `필수자치법규_대조_${sido}.md`));
+const statsDir = arg('--stats', null);
+const resultOf = (org) => { if (!statsDir) return batchResult(org); try { return JSON.parse(fs.readFileSync(path.join(statsDir, safeFileName(org) + '.json'), 'utf8')); } catch { return null; } };
 
 const data = loadMandatory(sido, { any: true }) ?? await refreshMandatory(sido);
 const jo = (s) => String(s ?? '').replace(/\s+/g, '').match(/제\d+조(?:의\d+)?/)?.[0] ?? '';
@@ -31,13 +35,13 @@ const put = (s = '') => lines.push(s);
 put(`# 법제처 필수 자치법규 마련현황과 우리 위임 공백 대조 (${R.name})`);
 put('');
 put(`- 법제처 자료: ${data.fetchedDay} 받음 (국가법령정보센터 필수 자치법규 마련현황 ‘저장’ 파일)`);
-put('- 우리 자료: 저장된 건강검진 결과의 위임 공백(gaps)과 이미 정했다고 본 위임(covered)');
+put(`- 우리 자료: ${statsDir ? `따로 돌린 검진 결과(${statsDir})` : '저장된 건강검진 결과'}의 위임 공백(gaps)과 이미 정했다고 본 위임(covered)`);
 put('- 견주는 단위: 법령 이름 + 조(항은 보지 않음). 정확도 점검용이며 판정 규칙은 바꾸지 않았습니다.');
 put('');
 
 for (const place of places) {
   const org = place === '본청' ? R.name : `${R.name} ${place}`;
-  const r = batchResult(org);
+  const r = resultOf(org);
   const mine = data.items.filter((x) => x.place === place);
   const missing = mine.filter((x) => !x.done);
   const doneKeys = new Set(mine.filter((x) => x.done).map((x) => key(x.law, x.at)));

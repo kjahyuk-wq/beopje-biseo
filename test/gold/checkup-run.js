@@ -12,6 +12,7 @@
  *     { articles: [{ label: '제5조의2', title, text(줄마다 항 ①…, 호 1.…, 목 가.…), deleted? }], renamedFrom?: 옛 이름, abbrev?, wholeRevision?, effective? }
  *     { past: [{ number, promulgated }], upcoming?: { name, number, promulgated, effective } }   현행에는 없고 지난 판·시행 예정 판만 있는 이름
  *   orgNames?: true   옛 기관 이름 찾기를 켠다(행정기구 조례의 부칙을 읽는다)
+ *   mandatory?: [{ law, at, title }]   법제처 필수 자치법규 마련현황의 미마련 줄(없으면 끔 — 이 PC 저장본을 쓰지 않는다)
  *   expect:
  *     has: [{ cat, tag?, grade?: '고칠 것' | '확인'(기본) | '참고', where?: 정규식(“자치법규 이름 조”), text?: 정규식(항목 글) }]
  *          그 등급 이상으로 짚어야 한다. 못 짚으면 ‘놓침’, 더 낮은 칸으로만 짚으면 ‘놓침(낮게 짚음)’ — 놓침 금지
@@ -171,7 +172,8 @@ export async function runCase(c) {
     try { st = await buildState(c, home); } catch (e) { return { id: c.id, status: '건너뜀', fails: [{ kind: '저장본 없음', detail: short(e.message, 120) }], got: null }; }
     globalThis.__checkupGold = st;
     if (st.limit && [...(c.expect?.has ?? []), ...(c.expect?.notFix ?? [])].some((w) => w.cat === 'gap')) throw new Error('실제 자치법규를 쓰는 사례는 위임 공백을 잴 수 없습니다(목록을 일부만 읽음)');
-    const r = await runCheckup({ home, limit: st.limit, orgNamesOn: !!c.orgNames });
+    // 법제처 필수 자치법규 마련현황은 사례가 적은 것만(mandatory: [{ law, at, title }]) — 이 PC의 저장본(대전)이 다른 사례에 섞이지 않게
+    const r = await runCheckup({ home, limit: st.limit, orgNamesOn: !!c.orgNames, mandatory: c.mandatory ?? null });
     // 사례의 자치법규에서 난 줄만 본다(위임 공백은 법령 쪽 줄이라 그대로) — 저장해 둔 별표 요금처럼 기관 전체에서 읽어 오는 줄은 사례와 상관없다
     const items = checkupItems(r).filter((x) => (x.src === 'gap' && x.tag !== 'annexFee') || st.names.has(key(x.group?.name))).map((x) => ({
       cat: x.cat, tag: x.tag, grade: GRADES[x.bucket] ?? String(x.bucket), bucket: x.bucket, ...(x.fold ? { fold: true } : {}),
