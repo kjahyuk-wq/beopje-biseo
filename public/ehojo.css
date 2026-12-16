@@ -213,7 +213,7 @@ details.more>summary,.look>summary{font-size:14px}
 .chg-tag.b{background:var(--blue-bg);color:var(--blue);border-color:#cddcf3}
 .chg-full{border-top:1px solid var(--line);max-height:340px;overflow:auto}
 .chg-full .hb-grid td{height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0}
-.chg-full .hb-grid .w-tag{width:92px}.chg-full .hb-grid .w-art{width:92px}.chg-full .hb-grid .w-ord{width:34%}
+.chg-full .hb-grid .w-tag{width:124px}.chg-full .hb-grid .w-art{width:92px}.chg-full .hb-grid .w-ord{width:34%}
 .chg-full .hb-grid .w-day{width:64px}
 .chg-sum .chg-rule,.ck-chg .chg-rule{color:var(--sub)}
 .chg-row .chg-day{flex:none;font-size:14px;color:var(--sub);font-variant-numeric:tabular-nums}

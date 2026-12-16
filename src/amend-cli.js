@@ -40,6 +40,7 @@ import { loadOrgProcedure } from './procedure/org-rules.js';
 import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
 import { eulReulOr, eulReul, euroRo } from './ordinance/josa.js';
 import { checkCitations } from './ordinance/cite-check.js';
+import { amendDeptNotes } from './ordinance/dept-name.js';
 import { findRelatedFixes, findCitedBy, xrefCount, xrefLine, isRenameEdit, renamePairs, renamedTitle, findNameElsewhere, unitsAfter } from './ordinance/xref.js';
 
 // 공백 없는 파일 이름 — 여는 방식에 따라 경로가 공백에서 끊기지 않게
@@ -367,6 +368,8 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   // 새로 생기는 글(신설·전부 고쳐 쓴 글, 바꿀 문구)의 인용이 실제로 있는지 — 보고서에만 보이고 파일 이름(_검토필요)은 바꾸지 않는다
   // 건강검진 정비안이 넣은 새 이름(draft.trustedNames)은 검진이 법제처 자료로 이미 확인한 값 — 다시 조회하지 않는다
   const citeCheck = await citeCheckFor(st, articleEdits, citeLookups, draft.trustedNames ?? []);
+  // 새 문구에 과 이름을 적은 장(“교학과장”) — 참고로만(결재 전 확인·파일 이름에는 넣지 않음). 근거는 우리 판단(src/ordinance/dept-name.js)
+  const deptNotes = amendDeptNotes(st, draft.edits, annexes);
   const annexChk = annexApplied.length ? annexCheck(annexApplied) : null;
   // 함께 고칠 곳 — 같은 조례 안(relatedFixes)과 이 조례를 인용한 다른 자치법규(citedBy). 개정문에는 넣지 않는다. 같은 조례 안의 ‘고쳐야 함’만 아래 warnings에 한 줄(전반검토3 페이블 24)
   // citedByFrom: 시험용 — 받아 둔 자치법규 목록을 주면 법제처를 조회하지 않는다
@@ -547,7 +550,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
   //   (본청 서식이 아니면 관계법령 발췌를 쓰지 않으므로 조회하지 않는다 — 빈 목록. 훈령·예규는 개정안 끝에 싣는다)
   const related = await relatedOrNames(daejeon || admin ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw, changed: cited.changed ?? null });
-  return { st, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexNotes, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
+  return { st, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, deptNotes, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexNotes, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
 }
 
 /**
@@ -794,6 +797,7 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
   for (const w of pkg.warnings) log(`⚠ 검토 필요: ${w}`);
   for (const x of pkg.formInfo ?? []) log(`· 서식 확인: ${x}`);
   if (pkg.relatedFixes || pkg.citedBy) log(xrefLine(pkg.relatedFixes, pkg.citedBy) + (pkg.xrefCount ? ' — 보고서의 “함께 고칠 곳”' : ''));
+  for (const x of pkg.deptNotes ?? []) log(`※ 참고: ${x.article ? x.article + ' ' : ''}${x.title}`);
   for (const x of pkg.citeCheck ?? []) log(`${x.level === 'error' ? '✗' : x.level === 'warn' ? '⚠' : '·'} 새 문구의 인용 확인: ${x.article ? x.article + ' ' : ''}${x.title}`);
   const f = pkg.procedure.flags;
   if (pkg.noNotice) log(`절차 안내: ${pkg.kind}은(는) 입법예고·조례규칙심의회·공포가 없습니다 — 발령 절차만 보고서에 적었습니다`);

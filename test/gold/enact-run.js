@@ -6,14 +6,15 @@
  *
  * A. 초안 점검 — checkEnactment(src/enact/check.js)
  *   draft: { title, kind?, source?('file'이면 한글 초안 검사), articles: [{ title, text, jo?, joSub?, deleted? }](jo 없으면 1부터 매김),
- *            addenda: [문장…] | null(부칙을 안 봄), annexes?: [{ label, text }], reason?, mainPoints? }
+ *            addenda: [문장…] | null(부칙을 안 봄), annexes?: [{ label, text }], forms?: [{ label, title?, text }], reason?, mainPoints? }
  *   refs?: { laws: [{ name, provisions: [{ id, label, title, text, delegation: [], asked?, role? }] }], similar: [], existing?, existingSame? }
  *   cite?: 인용 법령·자치법규 실존 확인(없으면 끔)
  *     { missing: [없는 법령 이름…], ordinances: [우리 기관 현행 자치법규 이름…], cache: true(나머지 법령은 저장본에서 읽음 — 없으면 건너뜀) }
  *   expect:
- *     has: [{ level: 'error' | 'flag'(오류든 확인이든 짚기만 하면 됨 — 놓침 금지), title: 정규식, article?: 정규식 }]   없으면 ‘놓침’
+ *     has: [{ level: 'error' | 'flag'(오류든 확인이든 짚기만 하면 됨 — 놓침 금지) | 'info'(참고 점검 — 참고까지 짚으면 됨), title: 정규식, article?: 정규식 }]   없으면 ‘놓침’
  *     notError: [정규식…]   이 제목으로 오류(error)가 뜨면 ‘오탐(오류)’ — 확인(warn)·참고(info)로 낮춘 것은 허용한다
  *     notAny: [정규식…]     오류·확인 어느 쪽으로도 뜨면 안 된다(참고 info는 허용) — 뚜렷이 바른 글에만 쓴다
+ *     notEven: [정규식…]    참고(info)까지 어느 등급으로도 뜨면 안 된다 — 참고 점검의 ‘잡지 말 것’
  *     errors: 수            오류 건수(보통 0 — 바른 안)
  *
  * B. 초안 정리 — AI가 낸 글 → tidyArticles(src/enact/draft.js) → 번호 매김 → tidyEnactDraft·enactLines(src/enact-cli.js)
@@ -77,7 +78,7 @@ async function runCheck(c, fails) {
     title: d.title, kind: d.kind ?? '제정', ...(d.source ? { source: d.source } : {}),
     articles: d.articles.map((a, i) => ({ jo: a.jo ?? i + 1, joSub: a.joSub ?? 0, title: a.title ?? '', text: a.text ?? '', basis: a.basis ?? [], ...(a.deleted ? { deleted: true } : {}) })),
     ...(d.addenda === null ? {} : { addenda: d.addenda ?? ['이 조례는 공포한 날부터 시행한다.'] }),
-    annexes: d.annexes ?? [], reason: d.reason ?? '', mainPoints: d.mainPoints ?? [], notes: '',
+    annexes: d.annexes ?? [], forms: d.forms ?? [], reason: d.reason ?? '', mainPoints: d.mainPoints ?? [], notes: '',
   };
   const refs = { home: '대전광역시', laws: [], similar: [], warnings: [], ...(c.refs ?? {}) };
   let cacheMiss = null;
@@ -99,7 +100,7 @@ async function runCheck(c, fails) {
   const got = { summary: res.summary, issues };
   if (cacheMiss) return { skip: `저장본 없음 — ${short(cacheMiss, 100)}`, got };
   const ex = c.expect ?? {};
-  const flagged = (lv) => (lv === 'error' ? ['error'] : ['error', 'warn']);
+  const flagged = (lv) => (lv === 'error' ? ['error'] : lv === 'info' ? ['error', 'warn', 'info'] : ['error', 'warn']);
   for (const h of ex.has ?? []) {
     const hit = issues.some((x) => flagged(h.level ?? 'flag').includes(x.level) && re(h.title).test(x.title) && (!h.article || re(h.article).test(x.article)));
     if (hit) continue;
@@ -109,6 +110,7 @@ async function runCheck(c, fails) {
   }
   for (const r of ex.notError ?? []) { const hit = issues.find((x) => x.level === 'error' && re(r).test(x.title)); if (hit) fails.push({ kind: '오탐(오류)', detail: short(`${hit.article} ${hit.title}`, 140) }); }
   for (const r of ex.notAny ?? []) { const hit = issues.find((x) => x.level !== 'info' && re(r).test(x.title)); if (hit) fails.push({ kind: hit.level === 'error' ? '오탐(오류)' : '오탐(확인)', detail: short(`${hit.article} ${hit.title}`, 140) }); }
+  for (const r of ex.notEven ?? []) { const hit = issues.find((x) => re(r).test(x.title)); if (hit) fails.push({ kind: '오탐(참고)', detail: short(`${hit.article} ${hit.title}`, 140) }); }
   if (ex.errors != null && res.summary.errors !== ex.errors) fails.push({ kind: res.summary.errors > ex.errors ? '오탐(오류)' : '놓침', detail: `오류 ${res.summary.errors}건(기대 ${ex.errors}건): ${short(issues.filter((x) => x.level === 'error').map((x) => x.title).join(' ／ '), 200)}` });
   return { got };
 }

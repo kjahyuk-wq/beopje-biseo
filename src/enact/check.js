@@ -14,6 +14,7 @@ import { resolveHome, getHome } from '../home.js';
 import { checkCitations } from '../ordinance/cite-check.js';
 import { eulReul, euroRo } from '../ordinance/josa.js';
 import { billTextPlaces } from '../ordinance/place-check.js';
+import { draftDeptNotes } from '../ordinance/dept-name.js';
 
 // 문장 비교 전에 지역 이름·단체장 명칭을 같은 표시로 바꾼다 — “서울특별시장” “경기도 수원시장” “대전광역시장” → “@장”
 const SIDO = Object.values(REGIONS).map((R) => R.name).concat(['광주광역시', '전라남도', '전라북도', '강원도']);
@@ -575,6 +576,8 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
   }
   // 규칙안(“… 조례 시행규칙”·“… 규칙”)은 다시 하위 시행규칙을 두지 않는다 — 안내를 내지 않는다(전반검토3 안티그래비티 21, 지방자치법 제29조: 규칙은 단체장이 정함)
   if (!/규칙$/.test(String(draft.title ?? '').trim()) && !draft.articles.some((a) => /규칙으로\s*정한다/.test(a.text))) add('info', '시행규칙 위임 조항이 없습니다', '세부 사항을 규칙으로 정할 필요가 있으면 마지막에 “시행규칙” 조를 두세요');
+  // 과 이름을 적은 장(“교학과장”) — 조직개편으로 과 이름이 바뀌면 함께 고쳐야 한다. 참고로만(우리 판단, src/ordinance/dept-name.js)
+  for (const x of draftDeptNotes(draft)) add('info', x.title, x.detail, x.article);
 
   // 부칙이 없는 조를 가리킴 — “제2조(유효기간) 제9조의 규정은 …” (다섯 조뿐인 안, 전반검토3 안티그래비티 8)
   //   근거: 법제처 「자치법규 입안 길라잡이」 부칙 작성 — 부칙의 유효기간·적용례·경과조치는 본칙 조를 가리킨다

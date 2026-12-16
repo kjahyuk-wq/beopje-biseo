@@ -208,6 +208,7 @@ async function amendmentText(args) {
     ...rejectedOut(r),
     ...unreadOut(r),
     ...(pkg.citeCheck?.length ? { 새_문구_인용_확인: pkg.citeCheck.map((x) => ({ 등급: LEVEL[x.level] ?? x.level, 조문: x.article ?? null, 내용: maskOc(x.title), ...(x.detail ? { 자세히: x.detail } : {}) })) } : {}),
+    ...(pkg.deptNotes?.length ? { 참고_과_이름: pkg.deptNotes.map((x) => ({ 등급: '참고', 조문: x.article ?? null, 내용: x.title, 근거: x.detail })) } : {}),
     ...(pkg.relatedFixes?.length ? { 함께_고칠_곳: pkg.relatedFixes.map((x) => ({ 곳: x.where, 판정: VERDICT[x.verdict] ?? x.verdict, 까닭: x.reason, ...(x.text ? { 글: x.text } : {}) })) } : {}),
     ...(cited.length ? { 이_조례를_인용한_자치법규: cited.slice(0, 30).map((x) => ({ 자치법규: x.name, 곳: x.where ?? null, 판정: VERDICT[x.verdict] ?? x.verdict ?? null, 까닭: x.reason ?? null })) } : {}),
     다음: currentRemote() ? '한글 파일은 write_amendment_hwpx에 같은 값을 넣으면 한 번만 받는 내려받기 주소로 줍니다.' : '한글 파일은 write_amendment_hwpx에 같은 값을 넣으면 out/mcp/ 폴더에 만듭니다.',

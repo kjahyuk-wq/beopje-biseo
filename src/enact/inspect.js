@@ -55,12 +55,12 @@ export function draftFromBlocks(blocks) {
   if (first < 0) throw new Error('조례안 본문(“제1조(목적) …”)을 찾지 못했습니다. 제정안·전부개정안 한글 파일인지 확인하세요.');
   const title = lines.slice(0, first).reverse().find((l) => TITLE.test(l) && l.length <= 80);
   if (!title) throw new Error('조례안 제명(“○○ 조례안”)을 찾지 못했습니다.');
-  const articles = [], addenda = [], annexes = [];
-  let inAddenda = false, part = 'body'; // body → addenda → annex(별표 글을 모음) / form(별지 서식은 건너뜀)
+  const articles = [], addenda = [], annexes = [], forms = [];
+  let inAddenda = false, part = 'body'; // body → addenda → annex(별표 글을 모음) / form(별지 서식 글을 모음 — 과 이름 참고 점검만 씀)
   for (const l of lines.slice(first)) {
     // 부칙 뒤의 별표·별지 서식·관계법령은 부칙이 아니다(전반검토3 Codex 14, 안티그래비티 9)
     //   “[별표 1]”·“■ 대전광역시 … 조례 [별표 1]” → 별표 글은 따로 모아 과태료 한도 등을 본다
-    //   “[별지 제1호서식]”·“■ … [별지 제1호서식]” → 서식은 건너뜀
+    //   “[별지 제1호서식]”·“■ … [별지 제1호서식]” → 서식 글은 따로 모은다(조문·부칙에 섞지 않음)
     //   “관계법령”·신구조문대비표·제정이유·주요내용·참고사항 → 조례안 끝
     if (inAddenda) {
       // 비용추계서·미첨부 사유서도 조례안 뒤에 붙는 서류다(지방자치법 제78조 붙임 서류 — 우리 판단)
@@ -68,9 +68,10 @@ export function draftFromBlocks(blocks) {
       // 별표 머리는 “[별표 1]”이 바른 표시(길라잡이 346쪽)지만 “<별표 1>”·“〈별표 1〉”·“【별표 1】”로 쓴 초안도 별표로 알아본다 — 별표의 과태료 금액을 놓치지 않게(우리 판단)
       const annexHead = l.match(/^(?:■[^[<〈【]*)?[[<〈【]\s*(별표[^\]>〉】]*)[\]>〉】]/);
       if (annexHead) { part = 'annex'; annexes.push({ label: annexHead[1].replace(/\s+/g, ' ').trim(), text: l.slice(annexHead[0].length).trim() }); continue; }
-      if (/^(?:■[^[<〈【]*)?[[<〈【]\s*별지[^\]>〉】]*[\]>〉】]/.test(l)) { part = 'form'; continue; }
+      const formHead = l.match(/^(?:■[^[<〈【]*)?[[<〈【]\s*(별지[^\]>〉】]*)[\]>〉】]/);
+      if (formHead) { part = 'form'; forms.push({ label: formHead[1].replace(/\s+/g, ' ').trim(), text: l.slice(formHead[0].length).trim() }); continue; }
       if (part === 'annex') { const ax = annexes.at(-1); ax.text += (ax.text ? '\n' : '') + l; continue; }
-      if (part === 'form') continue;
+      if (part === 'form') { const fm = forms.at(-1); fm.text += (fm.text ? '\n' : '') + l; continue; }
     }
     const ad = l.match(ADDENDA);
     if (ad && !(ad[1] && ADDENDA_REF.test(ad[1]))) { inAddenda = true; part = 'addenda'; if (ad[1]) addenda.push(ad[1].trim()); continue; }
@@ -112,7 +113,7 @@ export function draftFromBlocks(blocks) {
   for (const a of articles) delete a.untitled;
   if (!articles.length) throw new Error('조문을 읽지 못했습니다.');
   const kind = /전부\s*개정\s*(?:조례|규칙)\s*(?:\(\s*안\s*\)|안)$/.test(title) ? '전부개정' : '제정';
-  return { title: cleanTitle(title), kind, articles, addenda, annexes };
+  return { title: cleanTitle(title), kind, articles, addenda, annexes, forms };
 }
 
 /**
@@ -144,6 +145,7 @@ export async function inspectDraft(read, { home = getHome(), regions, log = () =
     articles: read.articles.map((a) => ({ ...a, title: curlyQuotes(a.title), text: curlyQuotes(a.text), basis: [] })),
     addenda: read.addenda.map(curlyQuotes),
     annexes: (read.annexes ?? []).map((x) => ({ ...x, text: curlyQuotes(x.text) })),
+    forms: (read.forms ?? []).map((x) => ({ ...x, text: curlyQuotes(x.text) })),
     reason: '', mainPoints: [], notes: '', source: 'file',
   };
   log(`읽은 조례안: 「${draft.title}」 ${draft.articles.length}개 조`);
