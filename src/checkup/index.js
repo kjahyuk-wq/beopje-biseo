@@ -32,7 +32,7 @@ import { fineDecreeItems } from './fines-decree.js';
 import { loadAnnexTables } from '../ordinance/annex.js';
 import { kstToday } from '../config.js';
 import { pickSplitLaw } from './split-pick.js';
-import { applyCommonGaps } from './common-gaps.js';
+import { applyCommonGaps, applyProvisoGaps } from './common-gaps.js';
 
 // 보고서도 이 순서로 보여 준다 — 확실한 것(법제처가 확인해 준 이름 변경·삭제)부터
 export const ISSUE = {
@@ -266,6 +266,18 @@ export function goneLawKind(context, display, status) {
 }
 
 /**
+ * 옛 법을 판(법률 번호)까지 밝혀 적었거나 “폐지 법률”이라고 적은 인용인지 — 이런 인용은 이미 옛 법을 분명히 가리켜 고칠 것이 없다(참고로 낮춤, 지우지 않음)
+ *   “「특정건축물정리에 관한 특별조치법」(법률 제12649호 …)”, “법률 제6252호 「토지구획정리사업법」 폐지법률 부칙 제3조에 따라”
+ * 근거: 법제처 「법령 입안ㆍ심사 기준」이 폐지 법령을 “구 「국가연구개발사업의 관리 등에 관한 규정」(2020. 12. 29. 대통령령 제31297호로 폐지되기 전의 것을 말함)”처럼
+ *   판을 밝혀 적는다(입안심사기준.md 10736줄, 각주 444). 판을 밝혀 적은 꼴이면 확인할 곳에 둘 까닭이 없다 (2026. 12. 16. 정확도 재측정 M254·M255 틀림)
+ */
+export function pastLawDated(context, display) {
+  const t = String(context ?? ''), at = t.indexOf(display);
+  const near = at < 0 ? t : t.slice(Math.max(0, at - 30), at + String(display ?? '').length + 40);
+  return /법률\s*제\s*\d+\s*호|폐지\s*법률/.test(near);
+}
+export const PAST_DATED_WHY = '옛 법을 법률 번호나 “폐지 법률”로 밝혀 적어 가리키는 법이 분명합니다 — 고칠 것은 없어 참고로 둡니다(법제처 「법령 입안ㆍ심사 기준」도 폐지 법령을 판을 밝혀 적습니다).';
+/**
  * 낫표 안 이름에서 “법”이 빠졌거나 조사가 낫표 안에 든 것의 바로잡을 후보 — 없으면 null
  *   「주민등록법에」따른                                  → { to: '주민등록법', josa: '에' }
  *   「국가기술자격」 그 밖의 법령에 따른, 「지방공기업」에 따라 → { to: '국가기술자격법' }
@@ -291,6 +303,7 @@ export function nameTypoCandidate(display, context) {
  * 법제처에 올리지 않는 지침·내부 규정으로 볼 수 있는지 — { why, by } | null  (name: 조례에 적힌 이름, context: 그 문장)
  *   known      config/unregistered-guides.json 에 적어 둔 이름 (법제처가 책자로 내는 「법령 입안ㆍ심사 기준」 등)
  *   toMake     “「기업관리규정」을 제정할 경우”처럼 앞으로 만들 내부 규정을 가리킨 것
+ *   approved   “○○부장관이 승인한 「…규정」” — 법인·단체가 장관 승인을 받아 정한 규정(우리 판단)
  *   otherLocal 다른 시·도 이름으로 시작하는 규정·지침(조례·규칙이 아닌 것) — 그 지자체의 훈령이나 승인 규정이라 법제처 자료에 없다
  *   agency     부처·공공기관 이름을 낫표 바로 앞에 붙여 적은 지침·기준·요령 — “질병관리청 「…관리지침」”, “법제처의 「…기준」”
  *              · “○○부장관이 고시한 「…」”, “장관이 정하는 「…」”는 고시라 법제처에 있어야 한다 — 넣지 않는다
@@ -309,11 +322,26 @@ export function unregisteredGuide(name, context, { similar = [], known = loadGui
   const before = at < 0 ? '' : t.slice(Math.max(0, at - 40), at), after = at < 0 ? '' : t.slice(t.indexOf('」', at) + 1);
   if (/^\s*(?:을|를)\s*제정/.test(after)) return { why: 'toMake', by: null };
   if (SIDO_HEAD.test(n) && !ownPrefixes.some((p) => n.startsWith(p))) return { why: 'otherLocal', by: n.match(SIDO_HEAD)[0] };
+  // “문화체육관광부장관이 승인한 「공공저작권 사용료 징수규정」”처럼 장관 승인을 받아 법인·단체가 정한 규정 — 법령도 행정규칙도 아니라 법제처에 없다
+  // (「저작권법」 제105조제9항: 저작권신탁관리업자가 장관 승인을 받아 정하는 사용료. 그 규정이 이것이라는 연결은 우리 판단 — 2026. 12. 16. 정확도 재측정 M227)
+  const ap = /규정$/.test(n) && before.match(/([가-힣]{2,14}(?:장관|청장|처장|위원장))(?:이|의)?\s*(?:승인한|승인을\s*받은|승인받은)\s*$/);
+  if (ap) return { why: 'approved', by: ap[1] };
   const a = before.match(AGENCY_BEFORE);
   if (!a || similar.length) return null;
   if (/규정$/.test(n) && !new RegExp(`${PUBLIC_BODY}$`).test(a[1])) return null;
   return { why: 'agency', by: a[1] };
 }
+
+/**
+ * 낫표 안 행정규칙 이름 앞에 붙인 부처 이름과 “고시·훈령·예규”(번호까지)를 뗀 이름 — 뗄 것이 없으면 null
+ *   「국토교통부 고시 조경기준」 → 조경기준, 「환경부고시 제2020-1호 ○○기준」 → ○○기준
+ * (부처 이름만 붙인 것은 findAdminRule이 떼어 찾는다. “고시”까지 넣은 것은 2026. 12. 16. 정확도 재측정 M229 — 확인할 곳에 두던 것, 우리 판단)
+ */
+export function adminBareName(name) {
+  const m = String(name ?? '').trim().match(/^[가-힣]{2,14}(?:부|처|청|위원회)(?:장관|장)?\s*(?:고시|훈령|예규|공고)\s*(?:제\s*[\d-]+\s*호\s*)?(.{2,})$/);
+  return m ? m[1].trim() : null;
+}
+export const TRIMMED_WHY = (to, head) => `낫표 안의 부처 이름과 “고시” 등을 떼면 법제처 행정규칙 「${to}」이(가) 있습니다 — 가리키는 규칙은 분명해 참고로 둡니다. 다음에 고칠 때 낫표 안에는 행정규칙 이름만 적으세요(예: ${head} 「${to}」).`;
 
 /** 인용 위치가 현행 법령에 있는지 — 없으면 이슈 종류 */
 export function checkLoc(law, loc) {
@@ -427,6 +455,40 @@ export function contentDrift(law, loc, context) {
 }
 // 인용한 조를 ‘조례로 정하는’ 근거로 든 문장 — “제22조에 따라 … 조례로 정함을 목적으로”, “… 조례를 제정”
 const DELEG_CLAIM = /조례로\s*정|조례로써\s*정|조례를\s*제정|조례에\s*위임/;
+/**
+ * 인용한 그 조를 조례 근거로 든 문장인지 — 그 조 바로 뒤에 “에서·에 따라 …”가 오고, 이어지는 말에서 처음 나오는 ‘정하는’ 말이 “조례로 정하는”일 때만.
+ * 가리는 것(2026. 12. 16. 정확도 재측정, 우리 판단):
+ *   “법 제118조제1항에서 “…조례로 정하는 정비사업”이란 법 제25조에 따라 …” — 조례 말이 앞의 다른 근거 조에 걸림(인용 조가 뒤에 옴)
+ *   “법 제25조부터 제27조까지” — 범위의 처음·끝
+ *   “「건축법 시행령」 제80조에서 정하는 면적 미만인 경우에도 … 조례로 정하는 면적” — 그 조에 걸린 말은 ‘정하는 면적’이고 조례 말은 다른 근거(영 제62조제2항) 이야기
+ *   “영 제14조 관련 별표 9 …에서”, “영 제3조의5 및 별표 1 …에서” — 조례 말은 뒤에 함께 든 별표·조에 걸림
+ *   “법 제87조의2에 따라 … 영 제119조의3에 따라 조례로 정하는” — 조례 말 앞에 다른 조가 끼면 그 조에 걸림
+ * 이 꼴이 아니어도 인용 뒤 제도 이름이 지금 그 법령 어디에도 없으면(lostNoun, “「하천법」 제10조에 따른 연안구역”) 그대로 짚는다 — 놓침 금지
+ */
+function claimsBasis(context, loc) {
+  const s = String(context ?? '');
+  const re = new RegExp(`제\\s*${loc.jo}\\s*조${loc.joSub ? `\\s*의\\s*${loc.joSub}` : '(?!\\s*의\\s*\\d)'}(?!\\s*제\\s*\\d+\\s*[항호])(?!\\d)`, 'g');
+  for (const m of s.matchAll(re)) {
+    if (/부터\s*$/.test(s.slice(0, m.index))) continue; // 범위의 끝
+    const after = s.slice(m.index + m[0].length);
+    const c = after.match(/^\s*(?:(?:각\s*호\s*외의\s*부분|본문|단서|전단|후단)\s*)?(?:에서|에\s*따라|에\s*따른|에\s*의하여|에\s*의한|의\s*규정에\s*따라|의\s*규정에\s*의하여|에\s*근거하여)/);
+    if (!c) continue; // “부터”, “및 별표 …”, “관련 별표 …” 등
+    const rest = after.slice(c[0].length);
+    const d = rest.match(DELEG_CLAIM);
+    if (!d || d.index > 80) continue;
+    // 조례 말 앞에 다른 ‘정하는’ 말·조건·정의가 끼면 그 조에 걸린 말이 아니다
+    if (/정하|정한|정해|규정하|경우|이란|\s란\s|다음\s*각\s*호|제\s*\d+\s*조/.test(rest.slice(0, d.index))) continue;
+    return true;
+  }
+  return false;
+}
+/** 인용 바로 뒤의 제도 이름(“제10조에 따른 연안구역”)이 지금 그 법령 어디에도 없는지 — 있으면 null, 없으면 그 이름 */
+function lostNoun(law, loc, context) {
+  const n = citedNoun(context, loc);
+  if (!n) return null;
+  const all = compact((law.articles ?? []).map((x) => `${x.title ?? ''} ${x.text ?? ''}`).join(' ') + ' ' + Object.values(law.structure ?? {}).flatMap((b) => [b?.title ?? '', ...Object.values(b?.texts ?? {})]).join(' '));
+  return n.forms.some((f) => all.includes(compact(f))) ? null : n.word;
+}
 /** 조 제목의 낱말(흔한 제목이면 []) — titleFits와 같은 방식 */
 const titleWords = (title) => {
   const t = compact(title ?? '').replace(/[()「」]/g, '');
@@ -447,8 +509,12 @@ export function titleDrift(law, loc, context) {
   if (!loc.jo || loc.annex || loc.inRange || loc.hang || loc.ho) return null;
   const a = law.structure?.[`${loc.jo}-${loc.joSub || 0}`];
   if (!a || a.deleted || a.moved || !titleWords(a.title).length || titleFits(a.title, context)) return null;
-  if (/조례/.test(`${a.title ?? ''} ${Object.values(a.texts ?? {}).join(' ')}`)) return null;
+  // 조 본문 전체도 본다 — 항 번호가 없는 조는 첫 문장이 항·호 글(texts)에 들지 않는다
+  // (2026. 12. 16. 정확도 재측정: 「빈집 및 소규모주택 정비에 관한 특례법 시행령」 제19조, 「건축법 시행령」 제119조의3은 본문에 “조례로 정하는”이 있는데 texts가 비어 짚었다)
+  const whole = (law.articles ?? []).find((x) => x.jo === loc.jo && (x.joSub || 0) === (loc.joSub || 0))?.text ?? '';
+  if (/조례/.test(`${a.title ?? ''} ${Object.values(a.texts ?? {}).join(' ')} ${whole}`)) return null;
   if (!DELEG_CLAIM.test(String(context ?? ''))) return null;
+  if (!claimsBasis(context, loc) && !lostNoun(law, loc, context)) return null;
   const ctx = compact(context ?? ''), lawName = compact(law.name ?? '');
   const cites = new Set([...String(context ?? '').matchAll(/제\s*(\d+)\s*조(?:\s*의\s*(\d+))?/g)].map((m) => `${m[1]}-${m[2] ?? 0}`));
   const elsewhere = Object.entries(law.structure ?? {}).filter(([k, b]) => k !== `${loc.jo}-${loc.joSub || 0}` && b && !b.deleted && !b.moved)
@@ -1460,6 +1526,7 @@ const DONG_LEVEL = /읍면동|읍면|동별|각동|동마다|동주민센터|행
  *   basis 'purpose': 그 법령을 목적 조에서 근거로 삼은 조례가 핵심어가 든 기구를 둠 (가장 믿을 만함)
  *         'citing' : 그 법령을 인용한 조례가 둠
  *         'level'  : 위임이 “읍ㆍ면ㆍ동 ○○”이고, 읍·면·동에 두는 기구로 정한 다른 조례가 있음
+ *         'named'  : 그 법령을 인용하지 않아도 조례 이름에 그 위원회 이름(핵심어)이 들고 그 위원회를 두는 조례 — 목적 조 근거만 있는 후보보다 먼저
  *   그 법령과 이어지지 않는 조례의 비슷한 이름(“영어학습센터”)은 후보로 삼지 않는다.
  * 어느 쪽이든 공백 목록에서 빼지 않고 ‘확인할 것’으로만 낮춘다 — 판단은 사람이 한다
  * ords: [mst, { name, articles }] 묶음, inPurpose·inCiting: (mst) => boolean
@@ -1468,15 +1535,25 @@ export function otherNameCandidate({ terms = [], wording = '', ords = [], inPurp
   const cores = [...new Set(terms.map(bodyCore).filter(Boolean))];
   if (!cores.length) return null;
   const dong = /읍ㆍ면ㆍ동|읍ㆍ면/.test(wording);
-  const rank = { purpose: 3, citing: 2, level: 1 };
-  let best = null;
+  const rank = { purpose: 3, named: 3, citing: 2, level: 1 };
+  // 조례 이름에 그 위원회·협의회·심의회 이름(핵심어)이 든 것을 갈래와 상관없이 먼저(센터는 갈래가 먼저 — G277 이천), 같은 갈래면 이름에 핵심어나 기구 종류 말(위원회·센터 …)이 든 것을 먼저 — 그 기구를 두려고 만든 조례일 가능성이 크다
+  // (2026. 12. 16. 정확도 재측정 G285 세종: 「…자연유산의 보존 및 활용에 관한 조례」보다 「…유산위원회 구성 및 운영에 관한 조례」, 우리 판단)
+  const named = (o) => { const n = nameKey(o.name ?? ''); return cores.some((c) => n.includes(nameKey(c))) ? 2 : cores.some((c) => n.includes(c.match(BODY_KIND)?.[2] ?? '\u0000')) ? 1 : 0; };
+  const committee = (o) => cores.some((c) => /(?:위원회|협의회|심의회)$/.test(c) && nameKey(o.name ?? '').includes(nameKey(c)));
+  let best = null, bestScore = -1;
   for (const [mst, o] of ords) {
     const at = cores.flatMap((c) => otherNameBodies(o, c))[0];
     if (!at) continue;
     const basis = inPurpose(mst) ? 'purpose' : inCiting(mst) ? 'citing'
-      : dong && (o.articles ?? []).some((a) => DONG_LEVEL.test(nameKey(`${a.title} ${a.text}`))) ? 'level' : null;
-    if (basis && (!best || rank[basis] > rank[best.basis])) best = { basis, ordinance: o.name, article: at.label, articleTitle: at.title };
-    if (basis === 'purpose') break;
+      : dong && (o.articles ?? []).some((a) => DONG_LEVEL.test(nameKey(`${a.title} ${a.text}`))) ? 'level'
+        // 조례 이름에 그 위원회 이름이 든 것(「세종특별자치시 유산위원회 구성 및 운영에 관한 조례」 — 근거는 다른 법 「국가유산기본법」) — 위원회·협의회·심의회만
+        // (센터는 “영어학습센터”처럼 이름만 닮은 것이 많아 넣지 않는다)
+        : committee(o) ? 'named' : null;
+    if (!basis) continue;
+    // 조례 이름에 그 기구 이름이 든 것이 갈래보다 먼저 — 세종 유산위원회 조례는 그 법령을 인용한 조례(citing)로 잡혀 목적 조 후보(자연유산 조례)에 밀렸다
+    const score = committee(o) ? 100 + rank[basis] : rank[basis] * 10 + named(o);
+    if (score > bestScore) { best = { basis, ordinance: o.name, article: at.label, articleTitle: at.title }; bestScore = score; }
+    if (score >= 100 + rank.purpose) break;
   }
   return best;
 }
@@ -2063,7 +2140,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         // (지난 판이 있는 이름은 옛 법을 뜻했을 수 있어 그대로 확인 필요)
         const aligned = kind === 'upcomingLaw' && !st.past.length
           ? startsAligned({ addenda: addendaOf.get(x.ord.mst), article: x.c.article, context: x.c.context, law: x.c.display, lawEffective: st.upcoming.effective }) : null;
-        push(kind, x, kind === 'upcomingLaw' ? { upcoming: st.upcoming, ...(aligned ? { level: 'low', aligned, why: ALIGNED_WHY[aligned](st.upcoming.effective) } : {}) } : kind === 'pastLaw' ? { past: st.past.slice(0, 5) } : {});
+        push(kind, x, kind === 'upcomingLaw' ? { upcoming: st.upcoming, ...(aligned ? { level: 'low', aligned, why: ALIGNED_WHY[aligned](st.upcoming.effective) } : {}) } : kind === 'pastLaw' ? { past: st.past.slice(0, 5), ...(pastLawDated(x.c.context, x.c.display) ? { level: 'low', dated: true, why: PAST_DATED_WHY } : {}) } : {});
       }
       continue;
     }
@@ -2447,6 +2524,12 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       const g = unregisteredGuide(x.law, x.context, { similar: admins, ownPrefixes });
       if (g) { delete x.similar; Object.assign(x, { type: 'guide', ...ISSUE.guide, guide: g }); }
     }
+    // 낫표 안에 부처 이름과 “고시”까지 넣은 것(「국토교통부 고시 조경기준」) — 떼고 다시 찾아 있으면 표기만 다듬을 것이라 참고로(지우지 않음, 우리 판단)
+    if (x.type === 'adminNotFound' && !x.successor) {
+      const bare = adminBareName(x.law);
+      const hit = bare ? (await lookup('bare|' + bare, async () => [await findAdminRule(bare)].filter(Boolean)))[0] : null;
+      if (hit) { delete x.similar; Object.assign(x, { level: 'low', trimmed: { to: hit.name, kind: hit.kind ?? '', ministry: hit.ministry ?? '' }, why: TRIMMED_WHY(hit.name, String(x.law).slice(0, String(x.law).lastIndexOf(bare)).trim()) }); }
+    }
   }
   // 없는 우리 자치법규는 우리 현행 자치법규 중 이름이 닮은 것을 붙인다 (「수원시 보조금 관리 조례」 → 「수원시 지방보조금 관리 조례」)
   // 기관명과 “설치 및 운영”·“에 관한”·“조례” 같은 공통 부분은 떼고 핵심어끼리 — 「청년센터」와 「청소년센터」가 꼬리 덕에 닮아 보이지 않게
@@ -2476,6 +2559,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   const byOrder = (a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.ordinance.name.localeCompare(b.ordinance.name, 'ko');
   issues.sort(byOrder);
   // 법은 의무인데 같은 급 자치단체 대부분(80% 이상)이 조례를 두지 않은 위임(옥외광고발전기금 등)은 ‘확인할 것’으로 — 지우지 않고 전국 현황을 까닭으로 (config/common-gaps.json)
+  if (!limit) applyProvisoGaps(gaps);
   if (!limit) applyCommonGaps(gaps, home.level);
   gaps.sort((a, b) => a.optional - b.optional);
   // 셈은 “곳” 단위 — 한 자치법규에서 같은 법령·같은 위치를 여러 조가 인용한 것은 한 곳

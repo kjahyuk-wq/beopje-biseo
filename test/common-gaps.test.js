@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyCommonGaps, commonGapOf, loadCommonGaps } from '../src/checkup/common-gaps.js';
+import { applyCommonGaps, commonGapOf, loadCommonGaps, applyProvisoGaps, loadProvisoGaps } from '../src/checkup/common-gaps.js';
 import { gapKind } from '../src/checkup/bucket.js';
 
 const LAW = '옥외광고물 등의 관리와 옥외광고산업 진흥에 관한 법률';
@@ -85,4 +85,16 @@ test('조건부·확인할 것·다른 조례에 맡긴 것은 건드리지 않�
   assert.equal(applyCommonGaps(gaps, 'sido', table), 0);
   assert.equal(gaps[1].ask, '다른 까닭');
   assert.ok(gaps.every((g) => !g.common));
+});
+
+test('단서로 일부는 두지 않아도 되는 위임(config/proviso-gaps.json)은 ‘고쳐야 함’을 ‘확인할 것’으로 낮추고 지우지 않는다 — 「공동주택관리법」 제80조(제71조제1항 단서)', () => {
+  const items = loadProvisoGaps();
+  assert.ok(items.some((x) => x.law === '공동주택관리법' && x.label === '제80조'));
+  const gaps = [must('공동주택관리법', '제80조'), must('공동주택관리법', '제81조'), { ...must('공동주택관리법', '제80조'), optional: true }];
+  assert.equal(applyProvisoGaps(gaps, items), 1);
+  assert.equal(gaps.length, 3);
+  assert.equal(gapKind(gaps[0]), 'ask');
+  assert.match(gaps[0].ask, /제71조제1항 단서/);
+  assert.equal(gapKind(gaps[1]), 'must');
+  assert.equal(gaps[2].ask, undefined);
 });

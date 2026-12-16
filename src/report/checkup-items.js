@@ -101,12 +101,13 @@ const GUIDE_WHY = {
   agency: (g) => `${g.by}의 지침으로 적혀 있음 — 법제처에 등록되지 않는 책자·공문 지침으로 보임`,
   otherLocal: (g) => `${g.by}의 내부 규정으로 보임 — 다른 지자체의 훈령·승인 규정은 법제처 자료에 없음`,
   toMake: () => '앞으로 제정할 내부 규정을 가리킨 것으로 보임',
+  approved: (g) => `${g.by}이(가) 승인한 규정으로 적혀 있음 — 법인·단체가 승인을 받아 정한 규정은 법제처에 등록되지 않음(우리 판단)`,
 };
 /** 인용한 법령의 지금 상태 한 줄(판정 쪽 사실 그대로) */
 export function state(x) {
   switch (x.type) {
     case 'notFound': return x.split && !x.successor ? `그런 이름의 법령은 없음 — ${orNamesRo(x.split.candidates ?? x.split.also)} 나뉘어 있음${x.split.pick ? `, 인용한 내용은 「${x.split.pick}」` : ''}` : x.successor ? `폐지된 법령 → 「${x.successor.to}」${x.successor.year ? `(${x.successor.year}년)` : ''}` : '현행 법령·행정규칙에서 이 이름을 찾지 못함';
-    case 'adminNotFound': return x.successor ? `폐지됨 → 「${x.successor.to}」${x.successor.year ? `(${x.successor.year}년)` : ''}` : '';
+    case 'adminNotFound': return x.successor ? `폐지됨 → 「${x.successor.to}」${x.successor.year ? `(${x.successor.year}년)` : ''}` : x.trimmed ? `행정규칙 「${x.trimmed.to}」은(는) 현행에 있음 — 낫표 안에 부처 이름·“고시”까지 넣은 표기` : '';
     case 'soleHang': return `${cur(x)}그 조는 항으로 나뉘어 있지 않음 — “제1항”을 빼고 조만 적으면 됨${x.lawTitle ? ` (그 조: “${x.lawTitle}”)` : ''}`;
     case 'joHo': return x.typo?.ambiguous ? `${cur(x)}“${x.typo.from}”는 “${x.typo.to}”(호)인지 “${x.typo.alt}”(가지조)인지 알 수 없는 표기 — 둘 다 현행에 있으니 조례 내용과 맞는 쪽으로 고치세요`
       : `${cur(x)}“${x.typo?.from ?? x.where}”는 “${x.typo?.to ?? ''}”의 잘못된 표기 — ${x.typo?.branch ? '끝의 “호”를 잘못 붙임, 그 조는 현행에 있음' : '그 호는 현행에 있음'}`;

@@ -270,8 +270,8 @@
     <!-- 최근 7일 바뀐 것 한 줄, ‘목록’을 누르면 아래에 펼친다 — app.js loadChanges -->
     <p class="ck-chg" id="ckChg" hidden></p>
     <div class="chg-full ck-chg-full" id="ckChgFull" hidden></div>
-    <!-- 정확도 한 줄 — 자세한 것은 설정 › 검진 범위와 개선 계획 (2026. 11. 28. 표본 측정 — regulation-review\정확도측정_2026-11) -->
-    <p class="ck-acc"><b>정확도</b> 고쳐야 할 곳 98.9% · 확인할 곳 81.3% · 위임 공백(의무) 82.5% · 인용 오류 찾는 비율 100% <small>2026. 11. 28. 표본 측정</small> <button type="button" class="link" id="ckScopeLink">검진 범위와 개선 계획 ›</button></p>
+    <!-- 정확도 한 줄 — 자세한 것은 설정 › 검진 범위와 개선 계획 (2026. 12. 16. 표본 다시 측정 — regulation-review\정확도측정_2026-11\재측정결과_2026-12-16.md) -->
+    <p class="ck-acc"><b>정확도</b> 고쳐야 할 곳 98.9% · 확인할 곳 90.0% · 위임 공백(의무) 100% · 인용 오류 찾는 비율 100% <small>2026. 12. 16. 표본 측정</small> <button type="button" class="link" id="ckScopeLink">검진 범위와 개선 계획 ›</button></p>
   </section>
 
   <!-- 위임조례 자가진단(조례 전체) — 예전엔 ② 조례 만들기 › 초안 검사 안의 글줄 단추로만 들어갔다 -->
@@ -361,17 +361,17 @@
     <h2>설정</h2>
     <!-- 지금 할 수 있는 일 — 기술 정보 대신 업무 말로(화면 교차 검수 2026. 12. 11.), app.js loadStatus -->
     <div class="group cap-now"><h3>지금 할 수 있는 일</h3><p id="capList"></p></div>
-    <!-- 검진 범위와 개선 계획 — 2026. 11. 28. 표본 측정(7개 기관, 표본 300건 원문 대조) 결과. 숫자를 바꾸면 건강검진 화면 한 줄(.ck-acc)과 매뉴얼도 함께 -->
+    <!-- 검진 범위와 개선 계획 — 2026. 12. 16. 표본 다시 측정(11. 28.과 같은 7개 기관 표본 300건, 같은 판정, 위임 공백 표본 41개 기관) 결과. 숫자를 바꾸면 건강검진 화면 한 줄(.ck-acc)과 매뉴얼도 함께 -->
     <details class="more group ck-scope" id="ckScope">
       <summary>검진 범위와 개선 계획 <small>조례 건강검진 정확도 98.9%</small></summary>
       <div class="ck-scope-body">
         <table class="ck-acc-table">
-          <caption>정확도 (2026. 11. 28. 표본 측정 · 7개 기관 표본 원문 대조)</caption>
+          <caption>정확도 (2026. 12. 16. 표본 측정 · 7개 기관 표본 원문 대조)</caption>
           <thead><tr><th scope="col">구분</th><th scope="col">정확도</th><th scope="col">표본</th><th scope="col">95% 신뢰구간</th></tr></thead>
           <tbody>
             <tr><th scope="row">고쳐야 할 곳</th><td class="n"><b>98.9%</b></td><td>178곳 중 176곳 맞음</td><td>96.0 ~ 99.7%</td></tr>
-            <tr><th scope="row">확인할 곳</th><td class="n"><b>81.3%</b></td><td>32곳 중 26곳 맞음</td><td>64.7 ~ 91.1%</td></tr>
-            <tr><th scope="row">위임 공백(의무)</th><td class="n"><b>82.5%</b></td><td>40건 중 33건 맞음</td><td>68.0 ~ 91.3%</td></tr>
+            <tr><th scope="row">확인할 곳</th><td class="n"><b>90.0%</b></td><td>20곳 중 18곳 맞음</td><td>69.9 ~ 97.2%</td></tr>
+            <tr><th scope="row">위임 공백(의무)</th><td class="n"><b>100%</b></td><td>33건 중 33건 맞음</td><td>89.6 ~ 100%</td></tr>
             <tr><th scope="row">인용 오류를 찾는 비율</th><td class="n"><b>100%</b></td><td>검증 묶음 443곳 모두 찾음</td><td>4개 기관 자치법규 3,241건</td></tr>
             <tr><th scope="row">옛 중앙부처 이름</th><td class="n"><b>100%</b></td><td>무작위 50곳 모두 맞음</td><td>92.9 ~ 100%</td></tr>
           </tbody>

@@ -162,3 +162,13 @@ test('설정 › 검진 범위와 개선 계획: 다른 이름으로 정해 둔 
   const next = scope.slice(scope.indexOf('<b>다음에 더할 것</b>'), scope.indexOf('<b>사람이 판단할 것</b>'));
   assert.doesNotMatch(next, /다른 이름/);
 });
+
+test('잡을 것(G285 세종, 2026. 12. 16. 재측정): 이름에 그 위원회 이름이 든 조례를 목적 조 후보보다 먼저 — 그 법을 인용했든(citing) 안 했든(named)', () => {
+  const committee = ord('세종특별자치시 유산위원회 구성 및 운영에 관한 조례', [
+    ['제2조', '설치 및 기능', '① 「국가유산기본법」 제9조의3제1항에 따라 세종특별자치시 유산위원회(이하 “위원회”라 한다)를 둔다.'],
+  ]);
+  assert.deepEqual(pick(NATURE, [sejong, committee], { purpose: [0] }), { basis: 'named', ordinance: '세종특별자치시 유산위원회 구성 및 운영에 관한 조례', article: '제2조', articleTitle: '설치 및 기능' });
+  assert.equal(pick(NATURE, [sejong, committee], { purpose: [0], citing: [1] })?.ordinance, '세종특별자치시 유산위원회 구성 및 운영에 관한 조례');
+  // 위원회 조례가 없으면 예전처럼 목적 조 후보
+  assert.equal(pick(NATURE, [sejong], { purpose: [0] })?.ordinance, '세종특별자치시 자연유산의 보존 및 활용에 관한 조례');
+});

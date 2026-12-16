@@ -63,3 +63,36 @@ export function applyCommonGaps(gaps, level, table = loadCommonGaps()) {
   }
   return n;
 }
+
+/**
+ * 단서로 일부 지자체는 두지 않아도 되는 위임(config/proviso-gaps.json — 조문을 확인한 것만 하나씩 올림)
+ * 「공동주택관리법」 제80조(지방분쟁조정위원회 회의ㆍ운영은 시ㆍ군ㆍ구 조례): 제71조제1항 단서로 공동주택 비율이 낮아 국토교통부장관이 인정한 곳은 위원회를 두지 않을 수 있다
+ * — 2026. 12. 16. 정확도 재측정 G269(옹진군). 단서를 읽는 일반 규칙은 두지 않는다(오탐이 늘 수 있어, 우리 판단)
+ */
+export const PROVISO_GAPS_FILE = path.join(ROOT, 'config', 'proviso-gaps.json');
+let provisoCached;
+export function loadProvisoGaps() {
+  const f = process.env.PROVISO_GAPS_FILE;
+  if (f === 'none') return [];
+  const file = f ? path.resolve(f) : PROVISO_GAPS_FILE;
+  if (provisoCached?.file === file) return provisoCached.items;
+  let items = [];
+  try { items = JSON.parse(fs.readFileSync(file, 'utf8')).items ?? []; } catch { items = []; }
+  provisoCached = { file, items };
+  return items;
+}
+export const provisoGapText = (p) => `법 문언상 의무입니다. 다만 ${p.basis}에 따라 ${p.proviso} — 우리 지역이 여기에 해당하는지 확인하고, 해당하지 않으면 정비를 검토하세요`;
+/** ‘고쳐야 함’ 위임 공백 중 목록에 오른 단서 있는 위임을 ‘확인할 것’으로 낮춘다(지우지 않음). @returns 낮춘 수 */
+export function applyProvisoGaps(gaps, items = loadProvisoGaps()) {
+  if (!Array.isArray(gaps) || !items.length) return 0;
+  let n = 0;
+  for (const g of gaps) {
+    if (g.optional || g.ask || g.other || g.ruleOnly) continue;
+    const p = items.find((x) => x.law === g.law && x.label === g.label);
+    if (!p) continue;
+    g.ask = provisoGapText(p);
+    g.proviso = { basis: p.basis };
+    n++;
+  }
+  return n;
+}
