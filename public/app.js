@@ -1010,6 +1010,7 @@ async function loadChanges() {
     $('#hbChgFull').innerHTML = detail;
   }
   showWatchBox();
+  watchHead();
 }
 
 /* ── 법이 바뀌었습니다(법령 개정 감시) ─ 새벽 검진 뒤 계산해 둔 것(/api/law-watch, src/law-watch.js)
@@ -1017,8 +1018,29 @@ async function loadChanges() {
    정비안·개정안은 미리 만들지 않는다 — 담당자가 단추를 누를 때만(2026. 12. 11. 사용자 결정) */
 let watch = null, watchTry = 0, watchAll = false, watchTimer = null;
 const WATCH_TAG = { 1: ['r', '고쳐야 함'], 2: ['a', '확인'], 3: ['', '대조'] };
+/** 구분 꼬리표 — 시행 전인 개정은 파란 ‘시행 예정’(2026. 12. 16.) */
+const watchTag = (L) => (L.future ? ['b', '시행 예정'] : WATCH_TAG[L.level] ?? WATCH_TAG[3]);
 /** 칸 전체 — 감시 결과나 지난 검진 비교 가운데 하나라도 있으면 */
 function showWatchBox() { $('#hbChg').hidden = !watch?.laws?.length && $('#hbWeek').hidden; }
+/** 칸 접기·펼치기 — 기본은 접힘. 펼친 상태는 이 브라우저에 기억한다 */
+const CHG_OPEN_KEY = 'hbChgOpen';
+function setChgOpen(open, save = true) {
+  $('#hbChgBody').hidden = !open;
+  $('#hbChg').classList.toggle('open', open);
+  $('#hbChgToggle').setAttribute('aria-expanded', String(open));
+  $('#hbChgToggle').textContent = open ? '접기' : '펼치기';
+  if (save) try { localStorage.setItem(CHG_OPEN_KEY, open ? '1' : '0'); } catch { /* 저장 못 하는 브라우저는 이번 화면에서만 */ }
+}
+setChgOpen((() => { try { return localStorage.getItem(CHG_OPEN_KEY) === '1'; } catch { return false; } })(), false);
+$('#hbChgCap').addEventListener('click', (e) => { if (!e.target.closest('a')) setChgOpen($('#hbChgBody').hidden); });
+/** 접힌 머리 한 줄 — 고칠 곳 있는 법령·확인·시행 예정 수. 감시 결과가 없으면 지난 검진 비교 숫자 */
+function watchHead() {
+  const h = $('#hbWatchHead');
+  if (watch?.laws?.length) {
+    const ask = watch.laws.filter((L) => !L.future && L.level === 2).length;
+    h.innerHTML = `고칠 곳 있는 법령 <b class="r">${watch.toFix}</b>개 · 확인 <b class="a">${ask}</b> · 시행 예정 <b class="b">${watch.upcoming}</b>`;
+  } else h.innerHTML = changes?.counts.total ? `지난 검진과 비교 ${chgLine(changes)}` : '';
+}
 async function loadWatch() {
   const w = await fetch('/api/law-watch').then((r) => r.json()).catch(() => null);
   // 오늘 것이 아직 없으면 서버가 뒤에서 고른다(1분 안팎) — 20초마다 몇 번만 다시 묻는다
@@ -1029,47 +1051,73 @@ async function loadWatch() {
 }
 const shortOrd = (n) => (status?.home?.org && n.startsWith(status.home.org + ' ') ? n.slice(status.home.org.length + 1) : n);
 const watchCut = (s, n = 140) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n) + '…' : t; };
+/** 법령 하나 = 표 한 줄(‘바뀐 것’ 표와 같은 모양). 줄을 누르면 바로 아래에 바뀐 조문과 우리 조문 맞대 보기가 펼쳐진다 */
 function watchRow(L, i) {
-  const [tone, tag] = WATCH_TAG[L.level] ?? WATCH_TAG[3];
-  const ords = L.ords.slice(0, 3).map((o) => `${esc(shortOrd(o.name))}${o.at.length ? ` ${esc(o.at.slice(0, 3).join(', '))}` : ''}`).join(' / ');
-  const moreOrds = L.ords.length > 3 ? ` 외 ${L.ords.length - 3}건` : '';
+  const [tone, tag] = watchTag(L);
+  const ordTxt = (o) => `${shortOrd(o.name)}${o.at.length ? ` ${o.at.slice(0, 3).join(', ')}` : ''}`;
+  const ords = L.ords.length ? `${esc(ordTxt(L.ords[0]))}${L.ords.length > 1 ? ` <span class="wl-n">외 ${L.ords.length - 1}</span>` : ''}` : '';
   const fixItem = L.items.find((x) => x.box === '고쳐야 할 것') ?? L.items.find((x) => x.box === '확인이 필요한 것');
   const act = L.renamedOnly
-    ? `<button type="button" class="primary ghost" data-watch-fix>정비안 만들기</button><small>AI 없이 한글 개정안을 만듭니다</small>`
-    : fixItem ? `<button type="button" class="primary" data-watch-amend="${i}">개정안 초안 쓰기</button><small>조례 고치기에 지시를 채워 엽니다</small>` : '';
+    ? `<button type="button" class="wl-btn" data-watch-fix title="AI 없이 한글 개정안을 만듭니다">정비안</button>`
+    : fixItem ? `<button type="button" class="wl-btn" data-watch-amend="${i}" title="조례 고치기에 지시를 채워 엽니다">초안 쓰기</button>` : '';
   const cmpRows = [
     ...L.items.map((x, k) => `<tr><th scope="row">${esc(shortOrd(x.ord))}${x.at ? ` ${esc(x.at)}` : ''}</th><td><span class="chg-tag ${x.box === '고쳐야 할 것' ? 'r' : x.box === '확인이 필요한 것' ? 'a' : ''}">${esc(x.box === '고쳐야 할 것' ? '고칠 것' : x.box === '확인이 필요한 것' ? '확인할 것' : '참고')}</span> ${esc(x.prob)} ${esc(x.todo)}${x.box !== '참고' && !L.renamedOnly ? ` <button type="button" class="link" data-watch-amend="${i}" data-item="${k}">이 조례 초안 쓰기</button>` : ''}</td></tr>`),
     ...L.changed.map((a) => `<tr><th scope="row">법 ${esc(a.label)}</th><td><b>${esc(a.kind)}</b> ${esc(a.title)}${a.after ? `<div class="wl-diff"><span>전</span>${esc(watchCut(a.before) || '(없음)')}</div><div class="wl-diff"><span>후</span>${esc(watchCut(a.after))}</div>` : ''}</td></tr>`),
     ...L.hits.map((h) => `<tr><th scope="row">${esc(shortOrd(h.ord))} ${esc(h.at)}</th><td>바뀐 법 ${esc(h.law)}를 인용합니다. 개정 내용과 조례 문장이 맞는지 대조하세요(우리 판단).</td></tr>`),
   ];
   const notes = [L.changedMore, L.changedNote, L.ordsMore].filter(Boolean).map((t) => `<p class="wl-note">${esc(t)}</p>`).join('');
-  return `<li class="watch-law"><span class="chg-tag ${tone}">${tag}</span>
-    <div class="wl-body"><div class="wl-name"><a href="${esc(L.link)}" target="_blank" rel="noopener">「${esc(L.name)}」</a><span class="wl-eff">${esc(upDot(L.eff))} 시행${L.future ? ' 예정' : ''}${L.kind ? ` · ${esc(L.kind)}` : ''}</span></div>
-      <div class="wl-what">${esc(L.what)}</div>
-      <div class="wl-ords">${ords}${moreOrds}</div>
-      ${cmpRows.length || notes ? `<details class="wl-cmp"><summary>바뀐 조문과 우리 조문 맞대 보기</summary><table>${cmpRows.join('')}</table>${notes}</details>` : ''}</div>
-    <div class="wl-act">${act}</div></li>`;
+  // 펼친 칸 — 줄에서 줄인 것(무엇이 바뀌었나 전문, 우리 조문 전부, 개정 구분)도 빠짐없이
+  const detail = `<p class="wl-what"><b>${esc(upDot(L.eff))} 시행${L.future ? ' 예정' : ''}${L.kind ? ` · ${esc(L.kind)}` : ''}</b>${esc(L.what)}</p>`
+    + (L.ords.length ? `<p class="wl-ords"><b>우리 조문</b>${L.ords.map((o) => esc(ordTxt(o))).join(' / ')}</p>` : '')
+    + `<h4 class="wl-cmp-t">바뀐 조문과 우리 조문 맞대 보기</h4>`
+    + (cmpRows.length ? `<table class="wl-cmp">${cmpRows.join('')}</table>` : '<p class="wl-note">맞대 볼 조문이 없습니다.</p>') + notes;
+  return `<tbody class="wl-law"><tr class="wl-row" data-row="${i}" tabindex="0" aria-expanded="false" aria-controls="wlOpen${i}">`
+    + `<td class="c"><span class="chg-tag ${tone}">${tag}</span></td><td class="c">${esc(chgMd(L.eff))}</td>`
+    + `<td title="「${esc(L.name)}」"><a href="${esc(L.link)}" target="_blank" rel="noopener">「${esc(L.name)}」</a></td>`
+    + `<td title="${esc(L.what)}">${esc(L.what)}</td>`
+    + `<td title="${esc(L.ords.map(ordTxt).join(' / '))}">${ords}</td>`
+    + `<td class="c">${act}</td></tr>`
+    + `<tr class="wl-open" id="wlOpen${i}" hidden><td colspan="6">${detail}</td></tr></tbody>`;
+}
+/** 고칠 곳 없는 인용 법령(watch.rest) — 접어 두고, 펼치면 여러 열 격자 표로. 검진에 걸린 것은 앞에 빨강으로 */
+function watchRest(rest) {
+  const hit = rest.filter((x) => x.items).length;
+  const list = [...rest].sort((a, b) => (b.items ? 1 : 0) - (a.items ? 1 : 0));
+  return `<details class="chg-fold"><summary>${hit ? '그 밖의 인용 법령' : '고칠 곳 없는 인용 법령'}<b>${rest.length}개</b>${hit ? `<small>검진에 걸린 법령 <span class="r">${hit}개</span> 포함</small>` : ''}</summary>`
+    + `<ul class="wl-rest">${list.map((x) => `<li><span class="wl-rn" title="「${esc(x.name)}」">「${esc(x.name)}」</span><span class="wl-rd">${esc(chgMd(x.eff))}${x.future ? ' 예정' : ''}</span>${x.items ? `<span class="chg-tag r">검진 ${x.items}건</span>` : ''}</li>`).join('')}</ul></details>`;
 }
 function renderWatch() {
   const has = !!watch?.laws?.length;
   $('#hbWatchSum').hidden = !has && !watch?.note;
   $('#hbWatchList').hidden = !has;
+  $('#hbWatchRest').hidden = !has || !watch.rest.length;
   if (watch) {
     $('#hbWatchSum').innerHTML = watch.note ? esc(watch.note)
       : `최근 ${watch.days}일에 시행된 법령 ${watch.inForce}개 가운데 우리 자치법규가 인용한 것이 ${watch.cited}개입니다. 그중 <span class="r">고칠 곳이 있는 법령은 ${watch.toFix}개</span>입니다.${watch.upcoming ? ` 시행 예정인 개정도 ${watch.upcoming}개 있습니다.` : ''}${watch.stale ? `<small>${esc(watch.stale)}</small>` : ''}${watch.listNote ? `<small>${esc(watch.listNote)}</small>` : ''}`;
   }
   if (has) {
     const shown = watchAll ? watch.laws : watch.laws.slice(0, 5);
-    $('#hbWatchList').innerHTML = shown.map((L) => watchRow(L, watch.laws.indexOf(L))).join('')
-      + (watchAll && watch.rest.length ? `<li class="watch-rest"><b>그 밖에 우리가 인용한 법령</b> ${watch.rest.map((x) => `「${esc(x.name)}」 ${esc(upDot(x.eff))}${x.future ? ' 시행 예정' : ''}${x.items ? ` <span class="r">검진 ${x.items}건</span>` : ''}`).join(', ')}</li>` : '');
-    const more = watch.laws.length - 5 + (watch.rest.length ? 1 : 0);
+    $('#hbWatchList').innerHTML = `<table class="hb-grid wl-grid"><thead><tr><th scope="col" class="w-tag">구분</th><th scope="col" class="w-day">시행일</th><th scope="col" class="w-law">법령</th><th scope="col">무엇이 바뀌었나</th><th scope="col" class="w-ords">우리 조문</th><th scope="col" class="w-act">동작</th></tr></thead>`
+      + shown.map((L) => watchRow(L, watch.laws.indexOf(L))).join('') + '</table>';
+    if (watch.rest.length) $('#hbWatchRest').innerHTML = watchRest(watch.rest);
+    const more = watch.laws.length - 5;
     $('#hbWatchMore').hidden = more <= 0;
-    $('#hbWatchMore').innerHTML = watchAll ? '<button type="button" class="link" id="watchAll">접기</button>'
-      : `<button type="button" class="link" id="watchAll">법령 ${watch.laws.length - 5 > 0 ? `${watch.laws.length - 5}개 더` : ''}${watch.rest.length ? `${watch.laws.length - 5 > 0 ? ', ' : ''}나머지 ${watch.rest.length}개 이름` : ''} 보기</button>`;
+    $('#hbWatchMore').innerHTML = `<button type="button" class="link" id="watchAll">${watchAll ? '접기' : `법령 ${more}개 더 보기`}</button>`;
   } else $('#hbWatchMore').hidden = true;
   showWatchBox();
+  watchHead();
 }
 $('#hbWatchMore').addEventListener('click', (e) => { if (e.target.closest('#watchAll')) { watchAll = !watchAll; renderWatch(); } });
+/** 줄 펼치기·접기 */
+function watchToggle(tr) {
+  const open = $('#wlOpen' + tr.dataset.row);
+  open.hidden = !open.hidden;
+  tr.setAttribute('aria-expanded', String(!open.hidden));
+}
+$('#hbWatchList').addEventListener('keydown', (e) => {
+  const tr = e.target.closest?.('.wl-row');
+  if (tr && e.target === tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); watchToggle(tr); }
+});
 $('#hbWatchList').addEventListener('click', async (e) => {
   if (e.target.closest('[data-watch-fix]')) {
     // 새벽 검진 결과로 정비안을 만든다 — 바뀐 법령 이름·약칭 등 문구만 고치면 되는 곳 전부(AI 없음)
@@ -1078,7 +1126,11 @@ $('#hbWatchList').addEventListener('click', async (e) => {
     return;
   }
   const b = e.target.closest('[data-watch-amend]');
-  if (!b) return;
+  if (!b) {
+    const tr = e.target.closest('.wl-row');
+    if (tr && !e.target.closest('a, button')) watchToggle(tr);
+    return;
+  }
   const L = watch.laws[+b.dataset.watchAmend];
   const item = b.dataset.item != null ? L.items[+b.dataset.item] : (L.items.find((x) => x.box === '고쳐야 할 것') ?? L.items.find((x) => x.box === '확인이 필요한 것'));
   if (item) watchAmend(L, item);

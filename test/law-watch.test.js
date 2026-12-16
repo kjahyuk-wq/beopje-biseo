@@ -98,5 +98,15 @@ test('서버·화면: /api/law-watch, 새벽 검진으로 정비안(누를 때�
   assert.match(app, /async function watchAmend\(L, item\) \{/);
   assert.match(app, /개정\(\$\{upDot\(L\.eff\)\} 시행\)에 맞춰/);
   assert.match(app, /if \(from === 'batch'\) \{ window\.open\(`\/stats\/report\//);
-  assert.match(css, /\.watch-law\{display:grid/);
+  // 기본은 접힘, 법령은 ‘바뀐 것’과 같은 hb-grid 표 한 줄씩, 줄을 누르면 맞대 보기(2026. 12. 16.)
+  assert.match(index, /<div class="hb-fold-body" id="hbChgBody" hidden>/);
+  assert.match(index, /id="hbChgToggle" aria-expanded="false" aria-controls="hbChgBody">펼치기</);
+  assert.match(app, /localStorage\.getItem\(CHG_OPEN_KEY\) === '1'/, '펼친 적이 없으면 접힘');
+  assert.match(app, /<table class="hb-grid wl-grid">/);
+  assert.match(app, /L\.future \? \['b', '시행 예정'\]/, '시행 전 개정은 파란 시행 예정');
+  assert.match(app, /바뀐 조문과 우리 조문 맞대 보기/);
+  assert.match(app, /data-watch-amend="\$\{i\}" data-item="\$\{k\}">이 조례 초안 쓰기/);
+  assert.ok(!/그 밖에 우리가 인용한 법령/.test(app), '나머지 법령은 줄글 대신 접은 격자 표');
+  assert.match(app, /<ul class="wl-rest">/);
+  assert.match(css, /\.wl-grid td\{height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0\}/);
 });

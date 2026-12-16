@@ -24,11 +24,28 @@ export function checkAddenda(o) {
   }
   // 부칙에서 이번에 고친 본칙 조를 가리킬 때는 “제○조의 개정규정”(자치법규 입안 길라잡이 285쪽)
   const body = text.split('\n').map((l) => l.replace(/^제\s*\d+\s*조(?:의\s*\d+)?\([^)]*\)\s*/, '')).join('\n');
-  const bare = (o.changedLabels ?? []).filter((L) => new RegExp(`(?<!종전의\\s*)(?<!부칙\\s*)${L}(?![의\\d])(?:\\s*제\\s*\\d+\\s*항)?(?:\\s*제\\s*\\d+\\s*호)?(?!\\s*제\\s*\\d)(?!의\\s*개정규정)`).test(body));
-  if (bare.length) add('amended-provision', `부칙이 이번에 고친 ${bare.join(', ')}를 가리키는데 “개정규정”이 없습니다 — 고친 뒤의 조문을 가리키면 “${bare[0]}의 개정규정”으로 씁니다. 근거: 자치법규 입안 길라잡이 285쪽`);
+  const bare = bareRefs(body, o.changedLabels ?? []);
+  if (bare.length) add('amended-provision', `부칙의 “${bare.join('”, “')}”는 고치기 전 조문으로 읽힐 수 있습니다 — 이번에 고친 뒤의 조문을 가리키려면 “${bare[0]}의 개정규정”으로 쓰세요. 여러 곳을 늘어놓을 때는 끝에 한 번만 붙여도 됩니다(예: “제10조제9호 및 별표 1의 개정규정”). 근거: 자치법규 입안 길라잡이 285쪽`);
   // 고친 조가 3분의 2 이상이면 전부개정 검토
   if (o.totalArticles >= 6 && o.changedArticles * 3 >= o.totalArticles * 2) {
     add('consider-full', `현행 ${o.totalArticles}개 조 가운데 ${o.changedArticles}개 조를 고칩니다(3분의 2 이상) — 일부개정 대신 전부개정을 검토하세요. 근거: ${QNA(19133)}`);
+  }
+  return out;
+}
+
+// 늘어놓은 끝에 한 번 붙인 “의 개정규정”도 앞의 것들에 걸린다(“제10조제9호, 같은 조 제9호의2 및 별표 1의 개정규정” — 2026. 12. 16. 학칙 개정안 오탐)
+const ITEM = String.raw`(?:같은\s*조\s*|제\s*\d+\s*조(?:의\s*\d+)?\s*)?(?:제\s*\d+\s*(?:항|호)(?:의\s*\d+)?\s*)*(?:별표\s*\d+(?:의\s*\d+)?|별지\s*제\s*\d+\s*호(?:의\s*\d+)?\s*서식)?`;
+const LIST_TAIL = new RegExp(String.raw`^(?:\s*(?:,|및|와|과|또는)\s*${ITEM})*\s*의\s*개정규정`);
+/** 부칙 글에서 이번에 고친 조를 “개정규정” 없이 가리킨 곳 — 조마다 처음 것 하나(“제10조제9호”처럼 항·호까지) */
+function bareRefs(body, labels) {
+  const out = [];
+  for (const L of labels) {
+    const re = new RegExp(String.raw`(?<!종전의\s*)(?<!부칙\s*)${L}(?![의\d])(?:\s*제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호(?:의\s*\d+)?)?(?!\s*제\s*\d)`, 'g');
+    for (const m of body.matchAll(re)) {
+      if (LIST_TAIL.test(body.slice(m.index + m[0].length))) continue;
+      out.push(m[0].replace(/\s+/g, ''));
+      break;
+    }
   }
   return out;
 }

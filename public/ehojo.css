@@ -537,30 +537,54 @@ button[aria-busy=true]{cursor:progress}
 .hb-acts .ghost{background:#fff;color:var(--navy);border:1px solid var(--navy)}
 .cap-now p{margin:4px 0 0;display:flex;gap:6px;flex-wrap:wrap}.cap-now .chip.warn{background:#fdf5e4;color:#7a4a00}
 @media (min-width:900px){.bar .icon.tab{display:none}}
-/* 법이 바뀌었습니다(법령 개정 감시) — app.js renderWatch. 지난 검진 비교(hbWeek)는 그 아래 작은 머리로 */
-.watch-list{list-style:none;margin:0;padding:0}
-.watch-list[hidden],.watch-more[hidden],.watch-week[hidden],.chg-sum[hidden]{display:none}
-.watch-law{display:grid;grid-template-columns:5.4em 1fr auto;gap:2px 12px;align-items:start;padding:8px 12px;border-top:1px solid var(--line-weak)}
-.watch-law:first-child{border-top:0}
-.wl-name{font-size:14px}.wl-name a{color:var(--navy);font-weight:bold}
-.wl-eff{margin-left:8px;color:var(--sub);font-size:14px}
-.wl-what{font-size:14px;color:var(--fg)}
-.wl-ords{font-size:14px;color:var(--sub)}
-.wl-act{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:9.5em}
-.wl-act small{font-size:13px;color:var(--sub);text-align:center}
-.wl-cmp{margin-top:4px}.wl-cmp>summary{font-size:14px;color:var(--blue);cursor:pointer}
-.wl-cmp table{width:100%;margin-top:4px;border-collapse:collapse;font-size:14px;background:var(--soft)}
-.wl-cmp th,.wl-cmp td{padding:4px 8px;border-bottom:1px solid var(--line-weak);text-align:left;vertical-align:top}
-.wl-cmp th{width:30%;font-weight:normal;color:var(--fg-head)}
+/* 법이 바뀌었습니다(법령 개정 감시) — app.js renderWatch. 지난 검진 비교(hbWeek)는 그 아래 작은 머리로
+   기본은 접힘(머리 한 줄에 숫자), 법령은 ‘바뀐 것’ 표와 같은 hb-grid 한 줄씩, 줄을 누르면 맞대 보기가 그 아래 펼쳐진다(2026. 12. 16.) */
+.hb-fold-cap{flex-wrap:wrap;cursor:pointer;user-select:none}
+.hb-chg:not(.open) .hb-fold-cap{border-bottom:0}
+.hb-fold-n{font-size:14px;color:var(--fg-head);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hb-fold-n b{margin:0 1px}.hb-fold-n .r{color:var(--red)}.hb-fold-n .a{color:var(--orange)}.hb-fold-n .b{color:var(--blue)}.hb-fold-n .g{color:var(--ok)}
+.hb-fold-body[hidden]{display:none}
+.watch-list{margin:0;padding:0}
+.watch-list[hidden],.watch-more[hidden],.watch-rest[hidden],.watch-week[hidden],.chg-sum[hidden]{display:none}
+.wl-grid td{height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0}
+.wl-grid .w-tag{width:124px}.wl-grid .w-day{width:64px}.wl-grid .w-law{width:24%}.wl-grid .w-ords{width:22%}.wl-grid .w-act{width:96px}.wl-grid td:last-child{padding:0 6px}
+.wl-grid tbody tr td{background:#fff}
+.wl-grid tbody:nth-of-type(even) .wl-row td{background:#fafbfd}
+.wl-grid tbody .wl-row td{border-bottom:1px solid var(--line-weak)}
+.wl-grid tbody:last-of-type .wl-row:has(+ .wl-open[hidden]) td{border-bottom:0}
+.wl-row{cursor:pointer}
+.wl-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.wl-grid tbody .wl-row:hover td{background:var(--hover)}
+.wl-row[aria-expanded=true] td{background:var(--hover)}
+.wl-row[aria-expanded=true] td:first-child{box-shadow:inset 3px 0 0 var(--navy)}
+.wl-row a{color:var(--navy);font-weight:bold}
+.wl-n{color:var(--sub)}
+.wl-btn{appearance:none;height:24px;padding:0 6px;border:1px solid var(--navy);border-radius:2px;background:#fff;color:var(--navy);font:inherit;font-size:13px;line-height:22px;white-space:nowrap;cursor:pointer}
+.wl-btn:hover{background:var(--navy);color:#fff}
+.wl-open[hidden]{display:none}
+.wl-grid tbody .wl-open td,.wl-grid tbody .wl-open:hover td{height:auto;padding:8px 12px 10px;white-space:normal;overflow:visible;max-width:none;background:var(--soft);border-bottom:1px solid var(--line)}
+.wl-what,.wl-ords{margin:0 0 4px;font-size:14px;color:var(--fg)}
+.wl-what b,.wl-ords b{margin-right:8px;color:var(--fg-head)}
+.wl-cmp-t{margin:8px 0 4px;font-size:14px;color:var(--navy)}
+.wl-cmp{width:100%;border-collapse:collapse;font-size:14px;background:#fff;border:1px solid var(--line-weak);table-layout:auto}
+.wl-cmp th,.wl-cmp td{padding:4px 8px;border-bottom:1px solid var(--line-weak);text-align:left;vertical-align:top;white-space:normal}
+.wl-cmp th{width:30%;font-weight:normal;color:var(--fg-head);background:#fafbfd;border-right:1px solid var(--line-weak)}
 .wl-diff{margin-top:2px;color:var(--sub)}.wl-diff span{display:inline-block;min-width:1.8em;color:var(--fg-head);font-weight:bold}
 .wl-note{margin:4px 0 0;font-size:13px;color:var(--sub)}
-.watch-rest{padding:8px 12px;border-top:1px solid var(--line-weak);font-size:14px;color:var(--sub)}.watch-rest b{color:var(--fg-head);margin-right:6px}.watch-rest .r{color:var(--red)}
-.watch-more{margin:0;padding:4px 12px 8px;font-size:14px}
+.watch-more{margin:0;padding:3px 12px 5px;font-size:13px;text-align:right;border-top:1px solid var(--line-weak)}
+.watch-more .link{font-size:13px}
+.watch-rest .chg-fold>summary .r{color:var(--red);font-weight:bold}
+.wl-rest{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));margin:0;padding:0;list-style:none;font-size:14px;border-top:1px solid var(--line-weak)}
+.wl-rest li{display:flex;align-items:center;gap:8px;min-width:0;height:28px;padding:0 10px;border-bottom:1px solid var(--line-weak);border-right:1px solid #eef1f5}
+.wl-rn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.wl-rd{flex:none;color:var(--sub);font-variant-numeric:tabular-nums}
+.wl-rest .chg-tag{min-width:0}
 .chg-sum .r{color:var(--red);font-weight:bold}
 .watch-week{border-top:1px solid var(--line)}
 .hb-cap.sub{background:#fff;box-shadow:none;border-bottom:1px solid var(--line-weak)}.hb-cap.sub h3{margin:0;font-size:14px;color:var(--fg-head)}
 .watch-foot{margin:0;padding:6px 12px;border-top:1px dashed var(--line);font-size:13px;color:var(--sub)}
-@media (max-width:720px){.watch-law{grid-template-columns:1fr}.wl-act{min-width:0}}
+@media (max-width:1200px){.wl-grid .w-tag{width:96px}.wl-grid .w-law{width:26%}.wl-grid .w-ords{width:20%}}
+@media (max-width:720px){.wl-grid .w-ords,.wl-grid td:nth-child(5){display:none}.hb-fold-n{white-space:normal}}
 
 /* 이어서 고치기(2026. 12. 15.) */
 .more-edit{margin:12px 0;padding:12px 14px;border:1px solid var(--line-weak);background:#fafbfd;display:flex;flex-direction:column;gap:8px}

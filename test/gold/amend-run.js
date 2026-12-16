@@ -18,7 +18,7 @@
  *     rejected: [정규식…]      이 지시는 거부되어야 맞다(“종류 위치: 까닭”에 맞는 것이 있어야 함). 없으면 거부 0건이어야 한다
  *     error: 정규식            개정안을 만들지 않고 이 까닭으로 멈춰야 맞다
  *     warnings: { none: true | has: [정규식…], not: [정규식…] }
- *     notes: { none: true | has: [정규식…], not: [정규식…] }   참고(과 이름을 적은 장 등, pkg.deptNotes) — “안 별지 제1호서식 ｜ 내용” 꼴 줄과 견준다
+ *     notes: { none: true | has: [정규식…], not: [정규식…] }   참고(과 이름을 적은 장 등, pkg.deptNotes ㆍ 장에게 맡기는 문장, pkg.delegateNotes) — “안 별지 제1호서식 ｜ 내용” 꼴 줄과 견준다
  *     hwpx: { annex: { label, cols, rows, notesAfter: [글…], noCell: [글…], sameCells: true }, paras: [글…], notParas: [글…] }
  *   basis: 근거(길라잡이 쪽수, 공포 조례, 근거가 없으면 “우리 판단”)
  *   layerB: { status: '녹화 필요' | '녹화 있음', note }
@@ -200,7 +200,7 @@ export async function runCase(c) {
   try {
     const { draft, pkg } = res;
     const rejected = (draft.rejected ?? []).map((r) => `${r.edit.type} ${r.edit.target}: ${r.message}`);
-    const got = { rejected, deviations: draft.deviations ?? [], amendLines: pkg?.amendLines ?? [], addenda: pkg?.billDoc?.addenda ?? [], compareRows: pkg?.compareRows ?? [], warnings: pkg?.warnings ?? [], notes: (pkg?.deptNotes ?? []).map((x) => `${x.article ?? ''} ｜ ${x.title}`) };
+    const got = { rejected, deviations: draft.deviations ?? [], amendLines: pkg?.amendLines ?? [], addenda: pkg?.billDoc?.addenda ?? [], compareRows: pkg?.compareRows ?? [], warnings: pkg?.warnings ?? [], notes: [...(pkg?.deptNotes ?? []), ...(pkg?.delegateNotes ?? [])].map((x) => `${x.article ?? ''} ｜ ${x.title}`) };
     if (ex.error) fails.push({ kind: '멈춰야 하는데 만듦', detail: `기대한 멈춤: ${ex.error}` });
     if (ex.rejected?.length) { for (const r of ex.rejected) if (!rejected.some((x) => re(r).test(x))) fails.push({ kind: '거부되어야 하는데 통과', detail: r }); }
     else if (rejected.length && !ex.rejectedOk) fails.push({ kind: '거부됨', detail: short(rejected.join(' / '), 300) });

@@ -36,6 +36,11 @@ test('부칙 확인 — 개정규정, 위원 임기, 다른 입법형식, 부칙
   const keys = (o) => checkAddenda({ kind: '조례', addenda: ['이 조례는 공포한 날부터 시행한다.'], changedText: '', changedArticles: 1, totalArticles: 20, changedLabels: ['제3조'], ...o }).map((x) => x.key);
   assert.deepEqual(keys({ addenda: ['제1조(시행일) 이 조례는 공포한 날부터 시행한다.', '제2조(적용례) 제3조는 이 조례 시행 이후 신청하는 경우부터 적용한다.'] }), ['amended-provision']);
   assert.deepEqual(keys({ addenda: ['제1조(시행일) 이 조례는 공포한 날부터 시행한다.', '제2조(적용례) 제3조제2항의 개정규정은 이 조례 시행 이후 적용한다.'] }), []);
+  // 늘어놓은 끝에 한 번 붙인 “개정규정”(2026. 12. 16. 학칙 개정안 오탐)
+  assert.deepEqual(keys({ changedLabels: ['제10조'], addenda: ['제1조(시행일) 이 학칙은 발령한 날부터 시행한다.', '제2조(경과조치) 이 학칙 시행 당시 교육 중인 교육생에 대해서는 제10조제9호, 같은 조 제9호의2 및 별표 1의 개정규정에도 불구하고 종전의 규정에 따른다.'] }), []);
+  assert.deepEqual(keys({ changedLabels: ['제3조', '제5조'], addenda: ['제2조(적용례) 제3조 및 제5조의 개정규정은 이 조례 시행 이후 적용한다.'] }), []);
+  // 다른 문장에서 따로 쓴 개정규정은 앞의 것에 걸리지 않는다 — 계속 짚는다
+  assert.deepEqual(keys({ addenda: ['제2조(경과조치) 제3조에 따라 위촉된 위원은 제5조의 개정규정에 따른다.'] }), ['amended-provision']);
   assert.deepEqual(keys({ changedText: '위원의 임기는 2년으로 한다.' }), ['term-transition']);
   assert.deepEqual(keys({ addenda: ['이 조례는 공포한 날부터 시행한다.', '「대전광역시 ○○ 규칙」을 폐지한다.'] }), ['other-form']);
   assert.deepEqual(keys({ addenda: [] }), ['no-addenda']);

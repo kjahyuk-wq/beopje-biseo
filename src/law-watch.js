@@ -56,7 +56,8 @@ export function shapeWatch(r, { org, day, checkupDay }) {
       verdict: L.판단,
       what: whatOf(L),
       ords: (L.영향받는_자치법규 ?? []).map((g) => ({ name: g.자치법규, at: g.인용_조문 ?? [], link: g.원문주소 })),
-      ordsMore: L.자치법규_더_있음 ?? null,
+      // 웹 화면에는 MCP 도구 이름(ordinance_impact)을 보이지 않는다
+      ordsMore: L.자치법규_더_있음 ? L.자치법규_더_있음.replace(/ *ordinance_impact로.*$/, ' 위 우리 조문 목록에서 모두 볼 수 있습니다.') : null,
       counts: L.건강검진 ?? {},
       renamedOnly: items.length > 0 && items.every((x) => RENAMED.test(x.prob)),
       items,
