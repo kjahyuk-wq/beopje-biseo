@@ -2048,7 +2048,9 @@ function renderMandatory(r) {
   const name = p.place === '본청' ? `${v.sidoName} 본청` : `${v.sidoName} ${p.place}`;
   $('#hbMandSum').innerHTML = `<b>${esc(name)}</b> <span class="mand-rate">${p.rate.toFixed(1)}%</span> <span>(${p.total.toLocaleString()}건 중 ${p.done.toLocaleString()}건 마련)</span>`
     + (p.missing ? ` <span class="r">미마련 ${p.missing}건</span>` : ' <span class="g">미마련 없음</span>')
-    + (r.error ? `<small class="r">${esc(r.error)} 저장해 둔 것을 보여 줍니다.</small>` : '');
+    + (r.error ? `<small class="r">${esc(r.error)} 저장해 둔 것을 보여 줍니다.</small>` : '')
+    // 전남광주 본청처럼 표만 보면 오해할 수 있는 곳 — 법제처 옛 표 주소를 함께(src/law/mandatory.js SIDO_NOTE)
+    + (v.note ? `<small class="wl-note">${esc(v.note.text)} ${v.note.old.map((o) => `<a href="${esc(o.page)}" target="_blank" rel="noopener">${esc(o.name)} ↗</a>`).join(' ')}</small>` : '');
   if (v.missing.length) {
     $('#hbMandList').hidden = false;
     $('#hbMandList').innerHTML = `<details class="chg-fold"><summary>미마련 목록<b>${v.missing.length}건</b><small>자세히</small></summary>`

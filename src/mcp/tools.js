@@ -139,6 +139,7 @@ export function mandatoryOut(home, data = loadMandatory(home.sidoKey)) {
       받은_날: dot(v.fetchedDay),
       출처: `${v.source.name} (${v.source.page})`,
       주의: '법제처 집계를 옮긴 것입니다. 우리 건강검진의 위임 공백 판정과 기준이 달라 서로 다를 수 있습니다.',
+      ...(v.note ? { 안내: v.note.text, 옛_표: v.note.old.map((o) => `${o.name} (${o.page})`) } : {}),
     },
   };
 }

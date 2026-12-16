@@ -12,6 +12,8 @@
  * 저장: out/mandatory/<시·도>.json — { fetchedAt, sido, items }. 7일 지난 것은 보여 주지 않는다. 받기에 실패하면 저장하지 않는다.
  * 부르는 횟수: 화면을 열 때마다 부르지 않는다 — 저장본이 오늘 것이 아니면 하루 한 번 뒤에서 받고, ‘다시 받기’를 누를 때 받는다.
  * 꼴이 바뀌면(칸 이름이 다르거나 0줄) 조용히 0건으로 두지 않고 오류를 낸다.
+ * 셈: 대상·마련 수와 마련률은 법제처 화면처럼 줄 수로 센다(같은 법령·조가 법령 개정 판마다 여러 줄 — 전남광주 표는 같은 곳·같은 조가
+ *     두 줄 넘는 묶음이 744개). 그래야 법제처 화면 숫자(전남광주 6,333/6,901, 91.8%)와 맞는다. 미마련 목록만 같은 법령·조를 한 줄로 합친다(missingOf).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,22 +32,46 @@ export const SOURCE = {
 // 저장 파일 머리줄 — 이 차례가 아니면 꼴이 바뀐 것
 const HEAD = ['법령명', '법령조문', '공포일', '시행일', '지자체명', '개선여부', '자치법규명', '조문', '공포일', '시행일'];
 
-/** 시·도 키 → 법제처 기관 코드. 전남광주통합특별시는 아직 법제처 표가 옛 두 기관으로 나뉘어 있어 받지 않는다 */
+/**
+ * 마련현황 표에서만 쓰는 기관 코드 — 자치법규 검색(REGIONS.org)에서는 아직 확인하지 않은 코드라 따로 둔다.
+ * 전남광주통합특별시: 법제처 ‘지자체별 마련현황’ 목록(ordinDeleArea.do)에 6130000으로 있고, 표 한 개에 본청과 시·군·구 27곳이
+ * 모두 든다(2026. 12. 16. 확인: 6,901줄, 마련 6,333줄). 옛 광주광역시(6290000)·전라남도(6460000)는 ‘(구)’ 표로 따로 남아 있다.
+ */
+const MANDATORY_ORG = { 전남광주: '6130000' };
+/**
+ * 화면·MCP에 덧붙이는 안내 — 표만 보면 오해할 수 있는 시·도.
+ * 전남광주 본청: 새 표에는 통합 뒤 생긴 의무(주로 「전남광주통합특별시 설치를 위한 특별법」)만 있어(2026. 12. 16. 54줄, 마련 4줄) 마련률이 낮게 보인다.
+ * 옛 광주광역시·전라남도 본청이 지던 의무는 ‘(구)’ 표에 있다. 그 표를 받아 합치지는 않는다 — 법제처가 지금 기관으로 매긴 집계를
+ * 그대로 옮기고, 옛 표는 눌러 볼 수 있게 주소만 단다(우리 판단).
+ */
+const SIDO_NOTE = {
+  전남광주: {
+    places: ['본청'],
+    text: '법제처 표에서 전남광주통합특별시 본청은 통합 뒤 새로 생긴 의무만 집계합니다. 옛 광주광역시·전라남도 본청 집계는 법제처의 ‘(구)광주광역시’·‘(구)전라남도’ 표에 따로 있습니다.',
+    old: [{ name: '(구)광주광역시', org: '6290000' }, { name: '(구)전라남도', org: '6460000' }],
+  },
+};
+/** 시·도 키 → 법제처 기관 코드 */
 export function sidoCode(sidoKey) {
   const R = REGIONS[sidoKey];
   if (!R) throw new Error(`알 수 없는 시·도: ${sidoKey}`);
-  if (!R.org) throw new Error(`${R.name}은(는) 법제처 마련현황에서 아직 한 기관으로 받을 수 없습니다.`);
-  return R.org;
+  const c = MANDATORY_ORG[sidoKey] ?? R.org;
+  if (!c) throw new Error(`${R.name}은(는) 법제처 마련현황에서 아직 한 기관으로 받을 수 없습니다.`);
+  return c;
 }
+const popUrl = (c, name) => `${HOST}/ordinDelAreaPop.do?orgCd=${c}&alOrgNm=${encodeURIComponent(name)}&ordinGubun=compulsory&fsOrgCd=${c}`;
 export const mandatoryUrl = (sidoKey, { rprYn = '' } = {}) => {
   const c = sidoCode(sidoKey);
   return `${HOST}/ordinDelAreaPop.do?orgCd=${c}&fsOrgCd=${c}&ordinGubun=compulsory&orgGubun=siDo&rprYn=${rprYn}&save=save`;
 };
 /** 화면으로 보는 주소(사람이 눌러 확인) */
-export const mandatoryPageUrl = (sidoKey) => {
-  const c = sidoCode(sidoKey);
-  return `${HOST}/ordinDelAreaPop.do?orgCd=${c}&alOrgNm=${encodeURIComponent(REGIONS[sidoKey].name)}&ordinGubun=compulsory&fsOrgCd=${c}`;
-};
+export const mandatoryPageUrl = (sidoKey) => popUrl(sidoCode(sidoKey), REGIONS[sidoKey].name);
+/** 고른 곳(place)에 붙일 안내 — { text, old: [{ name, page }] } 또는 null */
+export function mandatoryNoteOf(sidoKey, place) {
+  const n = SIDO_NOTE[sidoKey];
+  if (!n || (n.places && !n.places.includes(place))) return null;
+  return { text: n.text, old: n.old.map((o) => ({ name: o.name, page: popUrl(o.org, o.name) })) };
+}
 
 /** “2026. 8. 11” → “2026-08-11” */
 const isoDay = (s) => { const m = String(s ?? '').match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null; };
@@ -178,6 +204,7 @@ export function mandatoryView(data, place) {
     sido: data.sido, sidoName: data.sidoName, fetchedAt: data.fetchedAt, fetchedDay: data.fetchedDay,
     total: mandatoryTotal(data), places, place: pick?.place ?? null, pickSummary: pick ?? null, missing,
     merged: pick ? pick.missing - missing.length : 0, // 같은 법령·조가 두 번 적혀 한 줄로 합친 수
+    note: pick ? mandatoryNoteOf(data.sido, pick.place) : null,
     source: { ...SOURCE, page: mandatoryPageUrl(data.sido) },
   };
 }
