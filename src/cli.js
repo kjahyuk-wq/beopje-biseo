@@ -6,6 +6,7 @@
  *   node src/cli.js enact "<제명>" --purpose "…"     조례 제정안 (enact-cli.js)
  *   node src/cli.js inspect <조례안.hwpx>              올린 초안 검사 — 만들지 않고 제정안 점검 규칙으로 (enact/inspect.js)
  *   node src/cli.js delegation <목록.xlsx>            자치법규 위임사항 통보 검토 (delegation/)
+ *   node src/cli.js delegate "<상위법>" [--at 제11조] [--out 폴더]  조례 만들기 도우미 — 상위법이 맡긴 조례의 뼈대 초안 (delegate/)
  *   node src/cli.js selfcheck-all [--org "기관"]       필수 위임조례 자가진단 — 지금 자치법규 전체의 후보 목록 (enact/selfcheck-all.js)
  *   npm start                                        웹 화면 (server.js)
  * 폴더를 주면 하위의 .hwpx/.hwp 중 신구조문대비표가 있는 파일만 골라 분석한다.
@@ -25,7 +26,7 @@ import { loadEnv } from './config.js';
 // 없는 파일·없는 하위 명령에 Node 영문 스택 대신 한국어 한 줄과 종료 코드 1(31차)
 const fail = (e) => {
   console.error(e?.code === 'ENOENT'
-    ? `파일이나 폴더를 찾지 못했습니다: ${e.path ?? ''} — 경로를 확인하세요 (하위 명령은 amend·enact·inspect·selfcheck-all·delegation)`
+    ? `파일이나 폴더를 찾지 못했습니다: ${e.path ?? ''} — 경로를 확인하세요 (하위 명령은 amend·enact·inspect·selfcheck-all·delegation·delegate)`
     : `오류: ${e?.message ?? e}`);
   process.exit(1);
 };
@@ -76,6 +77,30 @@ if (process.argv[2] === 'selfcheck-all') {
   console.log(`\n${r.org}: 자치법규 ${r.total}건 중 위임 근거를 인용한 ${r.delegated}건, 후보가 나온 ${r.ordinances.length}건`);
   for (const it of ITEMS) if (r.counts[it.no]) console.log(`  ${it.no}. ${it.title} — ${r.counts[it.no]}건`);
   console.log(`\n보고서: ${path.resolve(file)}`);
+  setTimeout(() => process.exit(process.exitCode ?? 0), 50);
+  await new Promise(() => {});
+}
+
+// 하위 명령: 조례 만들기 도우미 — 상위법이 맡긴 일, 다른 지자체 조례, 뼈대 초안 한글 파일, 점검 (AI 쓰지 않음)
+if (process.argv[2] === 'delegate') {
+  const rest = process.argv.slice(3);
+  const take = (f) => { const i = rest.indexOf(f); if (i < 0) return null; const v = rest[i + 1]; rest.splice(i, 2); return v ?? null; };
+  const at = take('--at'), outDir = take('--out') ?? 'out/delegate';
+  const law = rest.join(' ').trim();
+  if (!law) { console.error('사용법: node src/cli.js delegate "<상위법 이름>" [--at 제11조] [--out 폴더] [--org "기관"]'); process.exit(2); }
+  const { runDelegateKit } = await import('./delegate/index.js');
+  try {
+    const { kit, files } = await runDelegateKit({ law, at, outDir, log: (m) => console.log('  ' + m) });
+    console.log('');
+    if (kit.noDelegation) console.log(`  ${kit.mandate.note}`);
+    else {
+      console.log(`  ${kit.mandate.summary}`);
+      console.log(`  ${kit.peers.message}`);
+      console.log(`  초안 「${kit.draft.title}」안 ${kit.draft.articles.length}개 조 · 맡긴 일 ${kit.cover.filter((c) => c.cover).map((c) => `${c.at} ${c.cover}`).join(', ')} · 점검 오류 ${kit.check.summary.errors} · 확인할 것 ${kit.check.summary.warnings}`);
+      console.log(`\n한글 파일: ${path.resolve(files.hwpx)}\n입법예고문: ${path.resolve(files.notice)}`);
+    }
+    console.log(`보고서: ${path.resolve(files.html)}`);
+  } catch (e) { console.error(e.message); process.exitCode = 2; }
   setTimeout(() => process.exit(process.exitCode ?? 0), 50);
   await new Promise(() => {});
 }

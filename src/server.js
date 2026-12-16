@@ -9,6 +9,7 @@
  *   GET  /api/ordinance/:mst/annex/:i  별표·별지 한 건 (한글 첨부를 받아 문단·표로)
  *   GET  /api/ordinance/:mst/upstream  상위법 확인 (인용 법령이 조례 뒤에 바뀌었는지)
  *   GET  /api/admin             기관 설정 보기 (누구나) · POST /api/admin/* 고치기 (관리자 암호 — src/admin.js)
+ *   POST /api/delegate-kit      조례 만들기 도우미 { law, at?, on? } → 맡긴 일·다른 지자체·초안·점검과 네 칸 화면 조각 (AI 쓰지 않음, 단추를 눌렀을 때만)
  *   POST /api/jobs              작업 시작 { type: review|amend|enact|delegation|checkup|fix, params, files: [{ path, data(base64) }] }
  *                               — 같은 요청이 진행 중이면 그 작업 번호를 돌려준다 ({ id, same: true })
  *   GET  /api/jobs              작업 기록 (out/jobs/<id>/job.json — 서버를 다시 켜도 남음, 이 PC 안에만)
@@ -78,6 +79,8 @@ import { jobFingerprint, sameRunningJob } from './job-key.js';
 import { REASONS, KIND_LABEL, LIMITS, itemsOf, rateOk, submitOpinion, decide, syncRevive, overlayFor, listFor, logRows, toCsv } from './opinions.js';
 import { injectOpinions } from './report/opinion-overlay.js';
 import { checkupItems, bucketCounts } from './report/checkup-items.js';
+import { delegateKit, kitView, runDelegateKit } from './delegate/index.js';
+import { kitHtml } from './report/delegate-html.js';
 
 loadEnv();
 const PORT = +(process.env.PORT || 3000);
@@ -258,6 +261,15 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     job.title = `${r.org} 위임조례 자가진단(조례 전체)`;
     const checks = SELF_ITEMS.filter((it) => r.counts[it.no]).map((it) => `자가진단 ${it.no}번 · ${it.title} — ${r.counts[it.no]}건`);
     job.result = { report: url(file), summary: `자치법규 ${r.total}건 중 위임 근거를 인용한 ${r.delegated}건을 보고, 후보가 나온 ${r.ordinances.length}건을 보고서에 적었습니다 — 모두 후보이니 원문을 열어 확인하세요`, checks };
+  } else if (job.type === 'enact' && params.delegate) {
+    // 조례 만들기 도우미 — 뼈대 초안을 기존 제정안 서식 한글 파일로(AI 쓰지 않음, src/delegate/index.js)
+    const d = params.delegate;
+    const { kit, files } = await runDelegateKit({ law: String(d.law ?? ''), at: d.at ? String(d.at) : null, on: Array.isArray(d.on) ? d.on.map(String).slice(0, 200) : null, outDir, noticeDate: validDate(params.noticeDate), log });
+    if (kit.noDelegation) throw new Error(kit.mandate.note);
+    job.title = `${kit.draft.title} 제정(도우미)`;
+    const checks = kit.check.issues.filter((x) => x.level === 'error' || x.level === 'warn').map((x) => `${x.level === 'error' ? '오류' : '확인'} · ${x.article ? `${x.article} — ` : ''}${x.title}`);
+    for (const c of kit.cover.filter((x) => x.cover && x.cover !== '담음')) checks.push(`맡긴 일 ${c.cover} · ${c.at} — ${c.why}`);
+    job.result = { report: url(files.html), files: [hwpxFile(files.hwpx, url), hwpxFile(files.notice, url)], summary: `${kit.draft.articles.length}개 조 · 점검 오류 ${kit.check.summary.errors} · 확인할 것 ${kit.check.summary.warnings} · 파일 끝 붙임(참고한 조례와 확인할 곳)은 결재 전에 떼어 내세요`, existing: kit.peers.existingAll?.length ? kit.peers.existingAll : null, existingSame: false, checks };
   } else if (job.type === 'enact' && params.inspect) {
     // 초안 검사 — 올린 조례안을 만들지 않고 제정안 점검 규칙으로 검사만 (enact/inspect.js)
     const file = fs.readdirSync(inputDir, { recursive: true }).map((n) => path.join(inputDir, n)).find((x) => /\.(hwpx|hwp)$/i.test(x));
@@ -458,7 +470,8 @@ async function createJob(body, owner = null) {
   }
   if (type === 'amend' && !p.ordinance) throw new Error('고칠 조례를 골라 주세요');
   if (type === 'amend' && !p.intent?.trim() && !p.billFile && !p.edits && !p.upstream && !(p.base != null && p.drop?.length)) throw new Error('무엇을 고칠지 적거나 상위법 의안원문을 올려 주세요');
-  if (type === 'enact' && !p.inspect && !p.selfcheckAll && (!p.name?.trim() || !p.purpose?.trim())) throw new Error('조례 제명과 제정 목적을 적어 주세요');
+  if (type === 'enact' && p.delegate && !String(p.delegate.law ?? '').trim()) throw new Error('상위법 이름을 적어 주세요');
+  if (type === 'enact' && !p.inspect && !p.selfcheckAll && !p.delegate && (!p.name?.trim() || !p.purpose?.trim())) throw new Error('조례 제명과 제정 목적을 적어 주세요');
   if (type === 'enact' && p.inspect && !(body.files ?? []).some((f) => /\.(hwpx|hwp)$/i.test(String(f.path ?? f.name ?? '')))) throw new Error('검사할 조례안 한글 파일(.hwpx·.hwp)을 올려 주세요');
   // 서버 AI 끄기: 내 키 없이 온 AI 작업은 여기서 돌려보낸다 (작업 기록·폴더를 남기지 않게 만들기 전에)
   // 예시 작업 — ‘예시로 해 보기’(example) 또는 ‘예시 넣기’로 넣은 입력 그대로(화면이 demo로 알린다)
@@ -495,7 +508,7 @@ async function createJob(body, owner = null) {
     : type === 'delegation' ? `위임사항 통보 ${folders[0] ?? ''}`.trim()
     : type === 'checkup' ? `${getHome().org} 조례 건강검진`
     : type === 'fix' ? '조례 정비안'
-      : type === 'amend' ? `${String(p.ordinanceName ?? '').trim() || p.ordinance} 개정` : p.selfcheckAll ? `${getHome().org} 위임조례 자가진단(조례 전체)` : p.inspect ? `초안 검사 ${folders[0] ?? ''}`.trim() : `${p.name} 제정`;
+      : type === 'amend' ? `${String(p.ordinanceName ?? '').trim() || p.ordinance} 개정` : p.selfcheckAll ? `${getHome().org} 위임조례 자가진단(조례 전체)` : p.inspect ? `초안 검사 ${folders[0] ?? ''}`.trim() : p.delegate ? `「${String(p.delegate.law).slice(0, 60)}」 조례 만들기 도우미` : `${p.name} 제정`;
   // 작업마다 기관을 적어 둔다 — 기록은 자기 기관 것만 보이고, 사용 현황도 기관별로 센다
   const job = { id, type, title, org: getHome().org, owner, dir, status: 'running', log: [], result: null, error: null, started: Date.now(), fingerprint, ai: plan.ai };
   jobs.set(id, job);
@@ -882,6 +895,16 @@ async function handle(req, res) {
       return send(res, 200, deptSheetXlsx(r, { local: localCoverage(r), fresh: freshMarks(r) }), TYPES['.xlsx'], { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
     }
     // 바뀐 것 알림: 우리 기관의 가장 최근 검진을 7일 전 무렵 검진과 견준 것 (저장된 기록만 견줌, 법제처 조회 없음)
+    // 조례 만들기 도우미 — 누를 때만 계산한다(새벽 작업에 넣지 않음). 같은 날 다시 부르면 다른 지자체 조회는 저장한 결과를 쓴다
+    if (req.method === 'POST' && p === '/api/delegate-kit') {
+      const b = await readBody(req, 16 * 1024);
+      const law = String(b?.law ?? '').slice(0, 120).trim();
+      if (!law) return send(res, 400, { error: '상위법 이름을 적어 주세요' });
+      try {
+        const kit = kitView(await delegateKit({ law, at: b?.at ? String(b.at).slice(0, 20) : null, on: Array.isArray(b?.on) ? b.on.map(String).slice(0, 200) : null, home: getHome() }));
+        return send(res, 200, { kit: { law: kit.law, at: kit.at, noDelegation: !!kit.noDelegation, existing: kit.peers?.existing ?? null, title: kit.draft?.title ?? null, reason: kit.draft?.reason ?? null, laws: kit.mandate.laws, on: kit.mandate.items.filter((x) => x.on).map((x) => ({ id: x.id, law: x.law, at: x.at })) }, html: kitHtml(kit, { app: true }) });
+      } catch (e) { return send(res, 400, { error: e.message }); }
+    }
     if (req.method === 'GET' && p === '/api/changes') return send(res, 200, changesFor(getHome().org));
     // 법령 개정 감시: 새벽에 계산해 둔 것. 없으면 뒤에서 계산을 시작하고 ‘준비 중’ (정비안·개정안은 만들지 않음)
     if (req.method === 'GET' && p === '/api/law-watch') return send(res, 200, lawWatchFor(getHome().org));

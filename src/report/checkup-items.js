@@ -375,6 +375,8 @@ function gapItem(g, fresh, local) {
     group: k === 'rule' ? { key: 'o' + (g.ruleOnly.mst || g.ruleOnly.rule), name: g.ruleOnly.rule ?? '', kind: '규칙', link: g.ruleOnly.ruleLink ?? '', dept: g.ruleOnly.department ?? '' }
       : { key: `g${g.law}|${g.label}`, name: `「${g.law}」 ${g.label}`, kind: '조례 없음', link: g.link ?? '', dept: '', gist },
     where: k === 'rule' ? g.ruleOnly.where ?? '' : g.label ?? '', sub: k === 'rule' ? g.ruleOnly.title ?? '' : g.title ?? '', prob, basis, todo, more, links: k === 'rule' && g.link ? [{ label: '법령 보기', url: g.link }] : [],
+    // 조례 만들기 도우미로 가는 열쇠 — 단추는 법제비서 서버에서 연 검진 보고서만 그린다(checkup-html.js). 누를 때만 계산
+    ...(k !== 'rule' && g.law ? { kit: { law: g.law, at: g.label ?? '' } } : {}),
     isNew: k === 'rule' ? false : isNew, newN: k !== 'rule' && isNew ? 1 : 0, newIds: [], depts: k === 'rule' ? [g.ruleOnly.department ?? ''] : depts.length ? depts : [''], gapDepts: true, lv: LV_WORD[gapBucketNo(g)], check: k === 'alias' || k === 'ask' || k === 'other' || k === 'rule',
   };
 }

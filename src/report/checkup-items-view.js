@@ -34,6 +34,7 @@ export function itemHtml(x, { tags = {} } = {}) {
     `data-depts="${esc((x.depts ?? ['']).join('|'))}"`, `data-lv="${esc(x.lv ?? '')}"`,
     ...(x.isNew ? [`data-new="${x.newN || 1}"`] : []), ...(x.newIds?.length ? [`data-ids="${esc(x.newIds.join(' '))}"`] : []),
     ...(x.check ? ['data-check="1"'] : []), ...(x.tier ? [`data-tier="${x.tier}"`] : []), ...(x.fold ? ['data-fold="1"'] : []),
+    ...(x.kit ? [`data-kit-law="${esc(x.kit.law)}"`, `data-kit-at="${esc(x.kit.at)}"`] : []),
   ].join(' ');
   const extra = x.src === 'rights' && x.cite ? `<span class="kt">${esc(x.cite)}</span>` : '';
   const gb = x.fold ? 4 : x.bucket;

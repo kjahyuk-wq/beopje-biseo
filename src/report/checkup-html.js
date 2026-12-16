@@ -180,6 +180,14 @@ footer{margin:22px 0 0;font-size:12.5px;color:var(--k-sub)}
 /* 보고서 안에서 도는 스크립트 — 거르기(찾기·새로 생긴 것만·부서), 숫자 다시 세기, 펼치기·접기, 인쇄. 글자로 바꿔 넣으므로 바깥 변수를 쓰지 않는다 */
 function reportScript() {
   var $ = function (id) { return document.getElementById(id); };
+  // 위임 공백 항목에 ‘조례 만들기 도우미’ — 법제비서 서버에서 열었을 때만(파일로 연 보고서는 갈 곳이 없다). 앱 화면에서 상위법과 조를 넣고 그때 계산
+  if (/^https?:$/.test(location.protocol)) [].forEach.call(document.querySelectorAll('article[data-kit-law]'), function (a) {
+    var foot = a.querySelector('.it-foot'); if (!foot) return;
+    var l = document.createElement('a');
+    l.className = 'kit-go'; l.target = '_top'; l.textContent = '조례 만들기 도우미';
+    l.href = '/?delegate=' + encodeURIComponent(a.getAttribute('data-kit-law')) + '&at=' + encodeURIComponent(a.getAttribute('data-kit-at') || '');
+    foot.appendChild(l);
+  });
   var sel = $('dept'), box = $('q'), newOnly = $('newOnly');
   var norm = function (t) { return String(t).toLowerCase().replace(/\s+/g, ' ').trim(); };
   var textOf = function (n) { return n._t || (n._t = norm(n.textContent)); };

@@ -267,6 +267,6 @@ node scripts/build-site.js  # 결과 사이트(site/) 만들기
 | [docs/상세설명.md](docs/상세설명.md) | 설치 세부, 명령줄, 기능마다 판정 방법, 코드 구조, 한계 |
 | [docs/설계메모.md](docs/설계메모.md) | 왜 이렇게 만들었는지 |
 | [docs/이관안내.md](docs/이관안내.md) | 기관 정식 시스템으로 옮길 때 볼 구조와 외부 의존, 모델 교체와 로그인을 붙일 자리 |
-| [docs/MCP_연결하기.md](docs/MCP_연결하기.md) | AI 연결 방법, 도구 15개, 수정 목록 쓰는 법 |
+| [docs/MCP_연결하기.md](docs/MCP_연결하기.md) | AI 연결 방법, 도구 16개, 수정 목록 쓰는 법 |
 | [examples/README.md](examples/README.md) | 예시 파일과 해 보는 순서 |
 | [public/manual/](public/manual/index.html) | 사용자 매뉴얼. 글은 `scripts/manual/content.js`, 다시 만들기는 `node scripts/build-manual.js` |

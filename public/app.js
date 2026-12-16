@@ -966,14 +966,16 @@ const chgLine = (c) => { const n = c.counts; return `새로 생김 <span class="
 /** 무엇과 견줬는지·모자란 것 — 기록이 7일치가 안 되면 있는 만큼(○일치) */
 const chgNote = (c) => [`${upDot(c.baseDay)} 검진과 견줌`, c.short && `기록 ${c.span}일치`, c.counts.unknown && `원인 미상 ${c.counts.unknown}곳 포함`, c.counts.flicker && `생겼다가 없어진 곳 ${c.counts.flicker}`, c.caution.includes('lookup') && '법제처에서 조회하지 못한 법령이 있어 일부는 실제로 바뀐 것이 아닐 수 있음'].filter(Boolean).join(' · ');
 const GAP_KIND = { must: '의무', ask: '확인할 것', other: '확인할 것', rest: '참고' };
+/** ‘조례 만들기 도우미’ 단추 — 누르면 상위법과 조를 넣고 그때 계산한다(새벽 작업에 넣지 않음). 받는 곳은 openKit */
+const kitBtn = (law, at) => ` <button type="button" class="link dk-go" data-kit-law="${esc(String(law ?? '').replace(/^「|」$/g, ''))}" data-kit-at="${esc(String(at ?? '').match(/제\d+조(?:의\d+)?/)?.[0] ?? '')}">조례 만들기 도우미</button>`;
 /** 펼친 목록 — 날짜(처음 나타난 날·없어진 날)와 함께 한 줄씩. 규칙 개선·생겼다가 없어진 것은 접은 묶음으로 */
 function chgDetail(c, fresh) {
-  const row = (tag, tone, day, a, b, c2, id) => `<tr${id ? ` data-id="${esc(id)}"` : ' class="gone"'}><td class="c"><span class="chg-tag ${tone}">${tag}</span></td><td class="c">${esc(chgMd(day))}</td><td title="${esc(a)}">${id ? `<button type="button" class="chg-open" data-chg="#new=${esc(id)}">${esc(a)}</button>` : esc(a)}</td><td class="c">${esc(b)}</td><td title="${esc(c2)}">${esc(c2)}</td></tr>`;
+  const row = (tag, tone, day, a, b, c2, id, tail = '') => `<tr${id ? ` data-id="${esc(id)}"` : ' class="gone"'}><td class="c"><span class="chg-tag ${tone}">${tag}</span></td><td class="c">${esc(chgMd(day))}</td><td title="${esc(a)}">${id ? `<button type="button" class="chg-open" data-chg="#new=${esc(id)}">${esc(a)}</button>` : esc(a)}</td><td class="c">${esc(b)}</td><td title="${esc(c2)}">${esc(c2)}${tail}</td></tr>`;
   const unk = (x) => (x.cause === 'unknown' ? ' · 원인 미상' : '');
   const gapT = (g) => g.title || '조례로 정하라고 맡긴 사항';
   const rowsOf = (items, gapsNew, resolved, gapsClosed, tagNew, tagGone) => [
     ...items.map((x) => row(tagNew, x.level === 'high' ? 'r' : 'a', x.first, x.ordinance, x.article, `「${x.law}」 ${x.reason}${unk(x)}`, x.id)),
-    ...gapsNew.map((g) => row('새 위임 공백', 'b', g.first, `「${g.law}」 ${g.label}`, GAP_KIND[g.kind] ?? '', gapT(g) + unk(g))),
+    ...gapsNew.map((g) => row('새 위임 공백', 'b', g.first, `「${g.law}」 ${g.label}`, GAP_KIND[g.kind] ?? '', gapT(g) + unk(g), null, kitBtn(g.law, g.label))),
     ...resolved.map((x) => row(tagGone, 'g', x.gone, x.ordinance, x.article, `「${x.law}」 ${x.title} — 지금은 나오지 않음${unk(x)}`)),
     ...gapsClosed.map((g) => row('공백 없어짐', 'g', g.gone, `「${g.law}」 ${g.label}`, GAP_KIND[g.kind] ?? '', gapT(g) + unk(g))),
   ];
@@ -1061,7 +1063,7 @@ function watchRow(L, i) {
     ? `<button type="button" class="wl-btn" data-watch-fix title="AI 없이 한글 개정안을 만듭니다">정비안</button>`
     : fixItem ? `<button type="button" class="wl-btn" data-watch-amend="${i}" title="조례 고치기에 지시를 채워 엽니다">초안 쓰기</button>` : '';
   const cmpRows = [
-    ...L.items.map((x, k) => `<tr><th scope="row">${esc(shortOrd(x.ord))}${x.at ? ` ${esc(x.at)}` : ''}</th><td><span class="chg-tag ${x.box === '고쳐야 할 것' ? 'r' : x.box === '확인이 필요한 것' ? 'a' : ''}">${esc(x.box === '고쳐야 할 것' ? '고칠 것' : x.box === '확인이 필요한 것' ? '확인할 것' : '참고')}</span> ${esc(x.prob)} ${esc(x.todo)}${x.box !== '참고' && !L.renamedOnly ? ` <button type="button" class="link" data-watch-amend="${i}" data-item="${k}">이 조례 초안 쓰기</button>` : ''}</td></tr>`),
+    ...L.items.map((x, k) => `<tr><th scope="row">${esc(shortOrd(x.ord))}${x.at ? ` ${esc(x.at)}` : ''}</th><td><span class="chg-tag ${x.box === '고쳐야 할 것' ? 'r' : x.box === '확인이 필요한 것' ? 'a' : ''}">${esc(x.box === '고쳐야 할 것' ? '고칠 것' : x.box === '확인이 필요한 것' ? '확인할 것' : '참고')}</span> ${esc(x.prob)} ${esc(x.todo)}${x.box !== '참고' && !L.renamedOnly ? ` <button type="button" class="link" data-watch-amend="${i}" data-item="${k}">이 조례 초안 쓰기</button>` : ''}${String(x.prob ?? '').startsWith('새 법이 조례에 맡겼습니다') ? kitBtn(x.ord, x.at) : ''}</td></tr>`),
     ...L.changed.map((a) => `<tr><th scope="row">법 ${esc(a.label)}</th><td><b>${esc(a.kind)}</b> ${esc(a.title)}${a.after ? `<div class="wl-diff"><span>전</span>${esc(watchCut(a.before) || '(없음)')}</div><div class="wl-diff"><span>후</span>${esc(watchCut(a.after))}</div>` : ''}</td></tr>`),
     ...L.hits.map((h) => `<tr><th scope="row">${esc(shortOrd(h.ord))} ${esc(h.at)}</th><td>바뀐 법 ${esc(h.law)}를 인용합니다. 개정 내용과 조례 문장이 맞는지 대조하세요(우리 판단).</td></tr>`),
   ];
@@ -1329,14 +1331,94 @@ $('#enLaws').addEventListener('paste', (e) => {
   lines.slice(1).forEach((v) => { (empty.shift() ?? addLawRow()).value = v; });
 });
 // 초안 검사 — 같은 ② 화면에서 새로 만들기와 바꿔 보인다(새 작업 칸을 늘리지 않게)
-function enactMode(check) {
-  $('#enMake').hidden = check; $('#enCheck').hidden = !check; $('#enMode').hidden = !check;
+// 상위법이 맡긴 조례(조례 만들기 도우미)도 같은 화면의 세 번째 갈래 — enactMode('kit')
+function enactMode(m) {
+  const mode = m === true ? 'check' : m || 'make', check = mode === 'check';
+  $('#enMake').hidden = mode !== 'make'; $('#enCheck').hidden = !check; $('#enMode').hidden = !check;
+  $('#enKit').hidden = mode !== 'kit'; $('#dkMode').hidden = mode !== 'kit';
   // 제정과 초안 검사는 결과 칸이 따로다 — 바꾸면 그쪽 마지막 결과를 보인다(돌고 있는 작업 화면은 그대로, 전반검토3 안티그래비티 19)
   if (current === 'enact' && !$('#job').classList.contains('running')) { $('#job').hidden = true; viewing = null; showPanelJob('enact'); }
-  (check ? $('#ckFile') : $('#enName')).focus();
+  (check ? $('#ckFile') : mode === 'kit' ? $('#dkLaw') : $('#enName')).focus();
 }
 $('#enToCheck').addEventListener('click', () => enactMode(true));
 $('#enToMake').addEventListener('click', () => enactMode(false));
+$('#enToKit').addEventListener('click', () => enactMode('kit'));
+$('#dkToMake').addEventListener('click', () => enactMode(false));
+
+/* ── 조례 만들기 도우미(상위법이 맡긴 조례) — 서버가 네 칸 HTML을 만들고(src/report/delegate-html.js) 여기서는 단추만 잇는다. AI 쓰지 않음 ── */
+let kitNow = null; // { law, at, on, kit } — 마지막으로 그린 결과
+const aiUsable = () => aiMine() || !!(status?.llm && status.llm.provider !== 'replay' && !status.aiOff);
+async function runKit(on = null) {
+  const law = $('#dkLaw').value.trim(), at = $('#dkAt').value.trim();
+  if (!law) { fieldError($('#dkLaw'), '상위법 이름을 적어 주세요'); $('#dkLaw').focus(); return; }
+  fieldError($('#dkLaw'), '');
+  const out = $('#dkOut'), btn = $('#runKit');
+  btn.disabled = true;
+  if (!on) out.innerHTML = '<p class="dk-busy">법이 맡긴 일과 다른 지자체 조례를 찾는 중입니다…</p>';
+  const r = await fetch('/api/delegate-kit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ law, at: at || null, on }) })
+    .then((x) => x.json()).catch((e) => ({ error: `서버 응답 없음 (${e.message})` }));
+  btn.disabled = false;
+  if (r.error) { out.innerHTML = `<p class="dk-err">${esc(r.error)}</p>`; return; }
+  kitNow = { law, at: at || null, on: r.kit.on.map((x) => x.id), kit: r.kit };
+  const open = on ? [...out.querySelectorAll('details')].map((d) => d.open) : null; // 켜고 끌 때 펼친 칸은 그대로
+  out.innerHTML = r.html;
+  if (open) out.querySelectorAll('details').forEach((d, i) => { if (open[i] != null) d.open = open[i]; });
+  const ai = out.querySelector('[data-dk=ai]');
+  if (ai) ai.hidden = !aiUsable();
+}
+$('#runKit').addEventListener('click', () => runKit());
+for (const id of ['#dkLaw', '#dkAt']) $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') runKit(); });
+$('#dkExample').addEventListener('click', () => { $('#dkLaw').value = '고향사랑 기부금에 관한 법률'; $('#dkAt').value = ''; });
+// 맡긴 일 켜고 끄기 — 꼭 담을 것은 잠겨 있다. 바꾸면 초안과 점검을 다시 받는다(다른 지자체 조회는 서버가 저장해 둔 것을 쓴다)
+$('#dkOut').addEventListener('change', (e) => {
+  const box = e.target.closest('input[type=checkbox][data-id]');
+  if (!box || !kitNow) return;
+  const on = new Set(kitNow.on);
+  if (box.checked) on.add(box.dataset.id); else on.delete(box.dataset.id);
+  kitNow.on = [...on]; // 다시 받는 사이에 ‘한글 파일 받기’를 눌러도 고른 대로
+  runKit([...on]);
+});
+// 우리가 정하는 조례 칸으로 옮긴다 — 제명, 목적(제정이유), 상위법(조까지)
+function kitToEnact() {
+  const k = kitNow?.kit;
+  enactMode(false);
+  if (!k) return;
+  $('#enName').value = k.title ?? '';
+  $('#enPurpose').value = k.reason ?? '';
+  setLaws([...new Set(k.on.length ? k.on.map((x) => `${x.law} ${x.at.replace(/(제\d+조(?:의\d+)?).*/, '$1')}`) : [k.law])]);
+}
+$('#dkOut').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dk]');
+  if (!b) return;
+  const what = b.dataset.dk;
+  if (what === 'hwpx' && kitNow) startJob(`${kitNow.kit.title ?? kitNow.law} 제정안(도우미)`, { type: 'enact', params: { delegate: { law: kitNow.law, at: kitNow.at, on: kitNow.on }, noticeDate: $('#enNotice').value || null } });
+  else if (what === 'refine') { kitToEnact(); window.scrollTo({ top: 0, behavior: smooth() }); }
+  else if (what === 'ai') { kitToEnact(); $('#runEnact').click(); }
+  else if (what === 'toEnact') { enactMode(false); }
+  else if (what === 'toAmend') { $('.tab[data-tab=amend]').click(); const q = $('#ordQ'); q.value = b.dataset.name ?? ''; q.dispatchEvent(new Event('input', { bubbles: true })); q.focus(); }
+});
+/** 다른 화면(알림판, 법이 바뀌었습니다)에서 ‘조례 만들기 도우미’ 단추 — 상위법과 조를 넣고 바로 돌린다. 누를 때만 계산 */
+function openKit(law, at = '') {
+  $('.tab[data-tab=enact]').click();
+  enactMode('kit');
+  $('#dkLaw').value = law; $('#dkAt').value = at;
+  window.scrollTo({ top: 0, behavior: smooth() });
+  runKit();
+}
+/** 건강검진 보고서의 ‘조례 만들기 도우미’(/?delegate=법&at=조) — 주소에서 지우고 도우미를 연다 */
+function kitFromQuery() {
+  const q = new URLSearchParams(location.search), law = q.get('delegate');
+  if (!law) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  openKit(law.slice(0, 120), (q.get('at') ?? '').slice(0, 20));
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-kit-law]'); // 단추만 — 보고서 항목(article)에도 같은 속성이 있다
+  if (!b) return;
+  e.preventDefault();
+  openKit(b.dataset.kitLaw, b.dataset.kitAt ?? '');
+});
+
 $('#ckFile').addEventListener('change', () => setBusy(pollers.size > 0));
 $('#runInspect').addEventListener('click', () => {
   const f = $('#ckFile').files[0];
@@ -2376,4 +2458,4 @@ function resetPanel(name) {
 $$('[data-reset]').forEach((b) => b.addEventListener('click', () => resetPanel(b.dataset.reset)));
 
 const restorePollers = () => fetch('/api/jobs').then((r) => r.json()).then((list) => { for (const j of list ?? []) if (j.status === 'running') poll(j.id, j.title, 0, j.type); }).catch(() => {});
-loadStatus().catch(() => {}).then(restorePollers).then(restoreWork).then(loadHistory).then(loadStats).catch(() => {});
+loadStatus().catch(() => {}).then(restorePollers).then(restoreWork).then(kitFromQuery).then(loadHistory).then(loadStats).catch(() => {});

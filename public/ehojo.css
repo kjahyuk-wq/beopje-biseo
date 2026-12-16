@@ -618,3 +618,44 @@ button[aria-busy=true]{cursor:progress}
 .more-drop ul{list-style:none;margin:6px 0 0;padding:0;font-size:13px}
 .more-drop li{padding:2px 0}
 .more-err{margin:0;color:#b42318;font-size:13px}
+
+/* ── 조례 만들기 도우미(상위법이 맡긴 조례) — src/report/delegate-html.js KIT_CSS와 같은 모양 ── */
+.dk{display:grid;gap:12px;margin:12px 0 0}
+.dk-caution{margin:0;color:var(--sub);font-size:13px}
+.dk-card{padding:12px 14px;border:1px solid var(--line);border-radius:4px;background:#fff}
+.dk-card h3{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:17px;color:var(--fg-head)}
+.dk-card h3 i{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--blue,#2a5bd7);color:#fff;font-style:normal;font-size:13px}
+.dk-sum{margin:0 0 6px;font-weight:700}
+.dk-sub{margin:4px 0;color:var(--sub);font-size:13px}
+.dk-first{margin:0 0 6px;padding:6px 10px;border-left:3px solid var(--blue,#2a5bd7);background:var(--blue-bg,#eef3fc);font-weight:700}
+.dk-alert{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 8px;padding:8px 12px;border:1px solid var(--orange-line,#f0c890);border-radius:4px;background:var(--orange-bg,#fff6e8)}
+.dk-alert p{margin:0;font-weight:700}
+.dk-tbl{margin:6px 0}
+.dk-tbl .w-chk{width:52px}.dk-tbl .w-at{width:150px}.dk-tbl .w-kind{width:150px}
+.dk-tbl td{height:auto;padding:5px 8px;vertical-align:top}
+.dk-cell summary{cursor:pointer}
+.dk-cell p{margin:4px 0;font-size:13px;line-height:1.6;max-height:280px;overflow:auto}
+.dk-why{color:var(--sub)}
+.dk-scroll{overflow-x:auto}
+.dk-cmp th[scope=row]{text-align:left;white-space:normal;min-width:140px}
+.dk-cmp td{height:auto;padding:5px 8px;vertical-align:top;min-width:150px;font-size:13px}
+.dk-cmp tr.dk-part th,.dk-cmp tr.dk-part td{font-size:12.5px;color:var(--sub)}
+.dk-empty{color:var(--sub);font-size:12.5px}
+.dk-extra{display:flex;flex-wrap:wrap;gap:4px 12px;margin:6px 0;font-size:13px}
+.dk-fold{margin:6px 0}.dk-fold>summary,.dk-more>summary{cursor:pointer;color:var(--blue,#2a5bd7);font-size:13.5px}
+.dk-more{margin:8px 0 0}
+.dk-list{margin:4px 0;padding-left:20px;font-size:13px;line-height:1.6}
+.dk-draft{padding:10px 14px;border:1px solid var(--line-weak);background:#fcfcfd}
+.dk-draft-t{margin:0 0 8px;text-align:center;font-weight:700;font-size:16px}
+.dk-jo{margin:0 0 8px}
+.dk-jo-h{margin:0;font-weight:700}
+.dk-jo-t{margin:2px 0 0;line-height:1.8}
+.dk-src{margin:0;color:var(--sub);font-size:12px}
+.dk-note{margin:2px 0 0;font-size:12.5px}
+mark.dk-mk{background:#fff1a8;padding:0 1px}
+.dk-act{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.dk-in{display:flex;flex-wrap:wrap;gap:0 12px}.dk-in .field:first-child{flex:1 1 320px}.dk-in>.field{min-width:0}.dk-in>.field:last-child{flex:0 0 auto}.dk-in .dk-at{width:140px}
+#dkOut .dk-tbl td.c,#dkOut .dk-cmp td.c{text-align:center}
+.dk-tbl input[type=checkbox]{width:18px;height:18px}
+.dk-busy{color:var(--sub)}
+.dk-err{color:var(--err);font-weight:700}

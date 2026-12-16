@@ -13,6 +13,7 @@
  *   write_amendment_hwpx     개정안·입법예고문 한글 파일을 out/mcp/에 만든다 (src/mcp/amend.js)
  *   write_enactment_hwpx     제정안·전부개정안과 입법예고문 한글 파일을 out/mcp/에 만든다 (src/mcp/enact.js)
  *   write_cost_docs_hwpx     비용추계서·미첨부 사유서 한글 파일을 out/mcp/에 만든다 (src/mcp/cost.js)
+ *   delegated_ordinance_kit  조례 만들기 도우미 — 상위법이 맡긴 일, 다른 지자체 조례, 뼈대 초안 글, 대조 (src/mcp/delegate.js, 읽기 전용)
  *   (영향·시점 — 읽기 전용)
  *   ordinance_impact         법령(조)이 바뀔 때 영향받는 우리 자치법규·위임 공백 (src/mcp/impact.js)
  *   applicable_version       기준일에 시행 중이던 판과 조문·경과규정 (src/mcp/version.js)
@@ -42,6 +43,7 @@ import { VERSION_TOOL } from './version.js';
 import { VERIFY_TOOLS } from './verify.js';
 import { CHANGES_TOOL } from './changes.js';
 import { COST_TOOL } from './cost.js';
+import { DELEGATE_TOOL } from './delegate.js';
 
 export { CAUTION, NO_KEY, ToolError };
 
@@ -364,6 +366,8 @@ export const TOOLS = [
   ...DRAFT_TOOLS,
   ...AMEND_TOOLS,
   ...ENACT_TOOLS,
+  // 조례 만들기 도우미(읽기 전용) — 한글 파일은 write_enactment_hwpx, 점검은 start_draft_check로 잇는다 (src/mcp/delegate.js)
+  DELEGATE_TOOL,
   COST_TOOL,
   // 영향 지도·시점별 적용 법령 (읽기 전용, src/mcp/impact.js·version.js)
   IMPACT_TOOL,

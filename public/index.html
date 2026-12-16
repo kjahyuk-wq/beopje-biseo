@@ -208,11 +208,11 @@
   <!-- 조례 만들기 -->
   <section class="panel" data-panel="enact" hidden>
     <a class="help" href="/manual/enact.html" target="_blank" rel="noopener" data-help="enact" aria-label="조례 만들기 도움말(새 창)" title="조례 만들기 도움말(새 창)">?</a>
-    <h2>조례 만들기<small class="en-mode muted" id="enMode" hidden> · 초안 검사</small></h2>
+    <h2>조례 만들기<small class="en-mode muted" id="enMode" hidden> · 초안 검사</small><small class="en-mode muted" id="dkMode" hidden> · 상위법이 맡긴 조례</small></h2>
     <!-- 새로 만들기(평소) — 이미 쓴 초안이 있으면 아래 한 줄로 “초안 검사”로 바꾼다 -->
     <div id="enMake">
     <p class="lead">제명과 목적만 적으면 초안을 씁니다. <small>근거: 상위법과 다른 지자체 조례</small> <button type="button" class="link" id="enExample">예시 넣기</button></p>
-    <p class="en-switch muted">이미 쓴 조례안이 있나요? <button type="button" class="link" id="enToCheck">초안 올려 검사만 하기 ›</button></p>
+    <p class="en-switch muted">상위법이 조례로 정하라고 맡겼나요? <button type="button" class="link" id="enToKit">상위법이 맡긴 조례 만들기 ›</button> · 이미 쓴 조례안이 있나요? <button type="button" class="link" id="enToCheck">초안 올려 검사만 하기 ›</button></p>
     <div class="field"><input id="enName" type="text" aria-label="조례 제명" placeholder="조례 제명 (예: ○○ 경계선지능인 평생교육 지원 조례)"></div>
     <div class="field"><textarea id="enPurpose" rows="3" aria-label="제정 목적" aria-describedby="enPurposeAi" placeholder="제정 목적 — 누구를 위해 무엇을 할 근거를 만들려는지"></textarea>
       <p class="ai-hint" id="enPurposeAi" data-ai-hint>AI가 초안을 씁니다. 틀릴 수 있으니 결과를 꼭 확인하세요.</p></div>
@@ -231,6 +231,16 @@
       <div class="field"><label for="enNotice">입법예고 예정일</label><input id="enNotice" type="date" class="date"></div>
     </details>
     <div class="actions"><button class="primary" id="runEnact">제정안 만들기</button><span class="author-note muted" hidden></span><button type="button" class="link reset-btn" data-reset="enact" title="제명, 목적, 상위법, 결과를 지우고 처음 상태로">초기화</button></div>
+    </div>
+    <!-- 상위법이 맡긴 조례 — 조례 만들기 도우미(src/delegate, AI 쓰지 않음). 누를 때만 계산 -->
+    <div id="enKit" hidden>
+      <p class="lead">상위법 이름을 적으면 법이 맡긴 일, 다른 지자체 조례, 우리 기관 초안을 한 번에 보여 드립니다. <small>AI 쓰지 않음</small> <button type="button" class="link" id="dkExample">예시 넣기</button> · <button type="button" class="link" id="dkToMake">우리가 정하는 조례로 돌아가기</button></p>
+      <div class="dk-in">
+        <div class="field"><label for="dkLaw">상위법</label><input id="dkLaw" type="text" placeholder="예: 고향사랑 기부금에 관한 법률" autocomplete="off"></div>
+        <div class="field"><label for="dkAt">조 <small>(선택)</small></label><input id="dkAt" type="text" class="dk-at" placeholder="예: 제11조" title="비우면 그 법과 시행령이 맡긴 일을 모두 봅니다" autocomplete="off"></div>
+      </div>
+      <div class="actions"><button class="primary" id="runKit">조례 만들기 도우미</button><span class="muted" id="dkTime">처음은 1분 안팎 · 다시 하면 몇 초</span></div>
+      <div id="dkOut" aria-live="polite"></div>
     </div>
     <!-- 초안 검사 — 부서 초안이나 의원 발의안을 만들지 않고 제정안 점검과 같은 규칙으로 검사만 (AI 쓰지 않음) -->
     <div id="enCheck" hidden>

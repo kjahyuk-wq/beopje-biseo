@@ -63,7 +63,7 @@ async function session(port) {
 const rpc = (port, sid, msg, extra = {}) => req(port, 'POST', '/mcp', { headers: { ...ACCEPT, 'mcp-session-id': sid, 'mcp-protocol-version': '2025-06-18', ...extra }, body: msg });
 const toolText = (r) => JSON.parse(r.text).result.content[0].text;
 
-test('왕복: initialize → notifications/initialized → tools/list(15개) → tools/call(checkup_summary 대전)', async () => {
+test('왕복: initialize → notifications/initialized → tools/list(16개) → tools/call(checkup_summary 대전)', async () => {
   const s = await start();
   const { r, sid } = await session(s.port);
   assert.equal(r.status, 200);
@@ -78,7 +78,7 @@ test('왕복: initialize → notifications/initialized → tools/list(15개) →
   assert.equal(note.text, '');
 
   const list = JSON.parse((await rpc(s.port, sid, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).text);
-  assert.equal(list.result.tools.length, 15);
+  assert.equal(list.result.tools.length, 16);
   assert.equal(list.result.tools.length, TOOLS.length);
   const hw = list.result.tools.find((t) => t.name === 'write_amendment_hwpx');
   assert.match(hw.description, /한 번만 받을 수 있는 다운로드 주소/, '원격에서는 파일 설명이 다운로드 주소');
