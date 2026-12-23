@@ -19,7 +19,7 @@ const eunNeun = (w) => (finalConsonant(w) ? '은' : '는');
 export const isAnnexEdit = (e) => /^annex_/.test(e?.type ?? '');
 const loose = (s) => norm(s).replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[·‧∙・]/g, 'ㆍ');
 const cellText = (c) => (Array.isArray(c) ? c.join(' ') : String(c ?? '')).replace(/\s+/g, ' ').trim();
-const MARK = /^\[?\s*별표\s*(\d+)(?:\s*의\s*(\d+))?\s*\]?/;
+const MARK = /^[[〔【<〈]?\s*별표\s*(\d+)(?:\s*의\s*(\d+))?\s*[\]〕】>〉]?/; // “〔별표 2〕”도(대전 공유재산 관리 조례 — 별표 1에 붙여 읽던 것, 2026. 12. 22.)
 
 /**
  * 조례의 별표(별지 서식은 빼고)를 받아 별표 단위로 나눈다.
@@ -101,7 +101,7 @@ export async function loadAnnexTables(ord, { blocksOf = null, attachments = null
     if (!blocks.some((b) => b.type === 'table') && (/삭\s*제/.test(a.title ?? '') || (texts.length && texts.length <= 2 && texts.every((t) => /^\[?\s*별\s*표[^\]]*\]?\s*[<(]?\s*삭\s*제/.test(t) || /^[<(]?\s*삭\s*제/.test(t))))) continue;
     // 표가 없고 글자도 머리·제목 정도뿐인 파일 — 표를 점으로만 된 그림으로 붙여 되살리지 못한 것
     if (a.download && !blocks.some((b) => b.type === 'table') && blocks.filter((b) => b.text?.trim()).length <= 2) {
-      unread.push(`${blocks.find((b) => MARK.test(b.text ?? ''))?.text.match(MARK)[0].replace(/[[\]\s]/g, '').replace(/^별표/, '별표 ') ?? fallbackLabel(a)}(표를 그림으로만 붙인 파일)`);
+      unread.push(`${blocks.find((b) => MARK.test(b.text ?? ''))?.text.match(MARK)[0].replace(/[[\]〔〕【】<>〈〉\s]/g, '').replace(/^별표/, '별표 ') ?? fallbackLabel(a)}(표를 그림으로만 붙인 파일)`);
       continue;
     }
     let cur = null;
@@ -111,7 +111,7 @@ export async function loadAnnexTables(ord, { blocksOf = null, attachments = null
         const m = b.text.match(MARK);
         if (m) { start(`별표 ${m[1]}${m[2] ? '의' + m[2] : ''}`, b.text.trim()); continue; }
         // 별표가 하나뿐이라 번호 없이 “[별표]”만 적은 머리 — 머리로 읽고 다음 문단을 제목으로(대전광역시의회 인사청문회 조례, Antigravity 6)
-        if (/^\[\s*별표\s*\]$/.test(b.text.trim()) && (!cur || (!cur.title && !cur.tables.length))) { if (!cur) start(fallbackLabel(a), b.text.trim()); else cur.header = b.text.trim(); continue; }
+        if (/^[[〔【<〈]\s*별표\s*[\]〕】>〉]$/.test(b.text.trim()) && (!cur || (!cur.title && !cur.tables.length))) { if (!cur) start(fallbackLabel(a), b.text.trim()); else cur.header = b.text.trim(); continue; }
         if (!cur) start(fallbackLabel(a), a.title);
         if (!cur.title && !cur.tables.length) cur.title = b.text.trim();
         else cur.paras.push(b.text.trim());
@@ -244,6 +244,14 @@ function spansOf(cells, cont = [], cols = cells.length) {
 }
 const count = (hay, needle) => { const h = loose(hay), n = loose(needle); if (!n) return 0; let c = 0, i = 0; while ((i = h.indexOf(n, i)) >= 0) { c++; i += n.length; } return c; };
 
+/** 글들에 나온 꼴마다 [현행 글자, 횟수] — “기 간”과 “기간”이 섞인 별표. 개정문은 현행 글자를 그대로 인용하므로 꼴마다 따로 적는다(2026. 12. 22.) */
+const spellings = (texts, find) => {
+  const m = new Map();
+  for (const t of texts) for (const h of findAll(t, find)) { const s = t.slice(h.index, h.index + h.len); m.set(s, (m.get(s) ?? 0) + 1); }
+  return [...m];
+};
+const withSpellings = (e, texts) => Object.defineProperty(e, 'spellings', { value: spellings(texts, e.find), enumerable: false });
+
 /** “별표”·“[별표 3]”·“별표2의2” → { label, n, sub } (번호 없는 별표는 n 0). 별표 이름이 아니면 null */
 export function parseAnnexLabel(s) {
   const t = String(s ?? '').replace(/\s+/g, '').replace(/^\[|\]$/g, '').replace(/\(\d+\)$/, '');
@@ -277,6 +285,7 @@ function validateAnnexInserts(existing, inserts, others) {
     if (have.has(p.label)) { fail(`${p.label}${eunNeun(p.label)} 이미 있습니다 — 현행 별표를 고치려면 annex_rewrite, 새 별표는 다음 번호로`); continue; }
     const added = ok.map((x) => x.label);
     let renumber = false;
+    if (added.includes('별표')) { fail('새 별표가 둘 이상이면 번호 없는 “별표”가 아니라 “별표 1”, “별표 2”로 두세요'); continue; }
     if (!have.size) {
       // 아무 별표도 없음
       if (p.n > 1 || p.sub) { fail(`현행 별표가 없어 ${p.label}부터 둘 수 없습니다 — 새 별표가 하나면 “별표”, 여럿이면 “별표 1”부터`); continue; }
@@ -340,7 +349,7 @@ export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
     const fail = (message) => errors.push({ edit: e, message });
     const label = String(e.target ?? '').replace(/\s+/g, '').replace(/^\[|\]$/g, '').replace(/^별표/, '별표 ');
     const a = annexes.find((x) => norm(x.label) === norm(label));
-    if (!a) { fail(`${e.target}이(가) 없습니다 (있는 별표: ${annexes.map((x) => x.label).join(', ') || '없음'})`); continue; }
+    if (!a) { fail(annexes.length ? `${e.target}이(가) 없습니다 (있는 별표: ${annexes.map((x) => x.label).join(', ')})` : `${e.target}을(를) 고칠 수 없습니다 — 현행에 별표가 없거나, 별표 파일을 받지 못했거나 읽지 못했습니다. 법제처 원문에서 별표가 있는지 확인하세요`); continue; }
     if (e.type === 'annex_replace') {
       if (!e.find) { fail(`${a.label}: 바꿀 문구(find)가 비어 있습니다`); continue; }
       const rows = allRows(a).map((r, i) => ({ ...r, i }));
@@ -384,8 +393,15 @@ export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
         const times = idxs.reduce((t, i) => t + count(a.paras[i], e.find), 0);
         const p0 = a.paras[idxs[0]], h0 = findAll(p0, e.find)[0];
         const actual = p0.slice(h0.index, h0.index + h0.len);
-        const noteAt = nos.length === idxs.length ? `비고 ${nos.map((x, i) => (i ? `제${x}호` : `제${x}호`)).join(' 및 ')}` : '비고';
+        // “비고” 머리보다 앞에 있는 글(제목 줄ㆍ본문 호)은 비고가 아니다 — “별표 1 중 …”으로. 머리가 없으면 표 뒤에 번호를 붙여 적은 글만 비고로 본다.
+        //   같은 번호가 둘 이상이면 “비고 제2호”가 어느 글인지 갈려 호를 적지 않는다(2026. 12. 22.)
+        const noOf = (p) => p.trim().match(/^(\d+)\s*\./)?.[1];
+        const headAt = a.paras.findIndex((p) => /^[\s<〈([【※*]*비\s*고/.test(p));
+        const inNote = headAt >= 0 ? idxs.every((i) => i >= headAt) : nos.length === idxs.length && idxs.every((i) => /(?:[다함음임됨]\.?|\.)(?:\s*[<(〈][^<>()〈〉]*[>)〉])*\s*$/.test(a.paras[i])) && !a.paras.some((p) => /^\s*(?:[가-하]\.|\(?\d+\))/.test(p));
+        const clear = nos.length === idxs.length && nos.every((x) => a.paras.filter((p) => noOf(p) === x).length === 1);
+        const noteAt = !inNote ? '' : clear ? `비고 ${nos.map((x) => `제${x}호`).join(' 및 ')}` : '비고';
         const accepted = { ...e, find: actual, findGiven: actual !== e.find ? e.find : undefined, label: a.label, row: '', times, noteAt, key: `${a.label} 비고` };
+        withSpellings(accepted, idxs.map((i) => a.paras[i]));
         Object.defineProperty(accepted, 'notes', { value: new Set(idxs), enumerable: false });
         ok.push(accepted);
         continue;
@@ -432,15 +448,28 @@ export function validateAnnexEdits(annexes, edits, { labels = null } = {}) {
         // 숫자 표의 숫자 칸은 “서기관란 중 “39”를”로는 어느 기관 칸인지 드러나지 않는다 — 정원표 개정 관행대로 별표 전체를 별지로
         else if (a.tables.some(isCountTable)) byCell = true;
       }
+      // 란 없이 “별표 1 중 A를 B로”면 비고의 같은 글자도 바뀐다 — 표 칸만 고치면 개정문과 대비표가 어긋난다
+      const noteIdx = e.row || byCell ? [] : (a.paras ?? []).map((p, i) => (count(p, e.find) ? i : -1)).filter((i) => i >= 0);
+      const noteNum = noteIdx.map((i) => a.paras[i]).find((p) => findAll(p, e.find).some((x) => insideNumber(p, x, e.find)));
+      if (noteNum) { fail(`${a.label}: “${e.find}”이(가) 비고(“${noteNum.slice(0, 40)}”)의 다른 숫자 일부로도 나옵니다 — 란 이름(row)을 주거나 앞뒤 글자를 넣어 find를 길게 잡으세요`); continue; }
+      times += noteIdx.reduce((s, i) => s + count(a.paras[i], e.find), 0);
       const accepted = { ...e, find: actual, findGiven: actual !== e.find ? e.find : undefined, label: a.label, row: e.row ? scope[0].name : '', shown: e.row ? `${shownRow(scope[0])}${col ? `의 ${col.name}` : ''}` : '', times, key:`${a.label}${e.row ? ` ${scope[0].name}란` : ''}` };
       // 고칠 칸(“행:칸”) — 적용할 때 이 칸만 고친다 (화면·보고서에 나가지 않게 열거하지 않는 속성으로)
       Object.defineProperty(accepted, 'cells', { value: new Set(cellsHit), enumerable: false });
+      if (noteIdx.length) Object.defineProperty(accepted, 'alsoNotes', { value: new Set(noteIdx), enumerable: false });
+      withSpellings(accepted, [...cellsHit.map((k) => { const [ri, j] = k.split(':').map(Number); return allRows(a)[ri].cells[j]; }), ...noteIdx.map((i) => a.paras[i])]);
       Object.defineProperty(accepted, 'byCell', { value: byCell, enumerable: false });
       ok.push(accepted);
       scope.forEach((r, k) => { cur[k].cells = cur[k].cells.map((c, j) => (cellsHit.includes(`${r.i}:${j}`) ? replaceInCell(c, actual, e.replace ?? '') : c)); });
     } else if (e.type === 'annex_rewrite') {
       const rows = String(e.text ?? '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.split('|').map((c) => c.trim()));
       if (!rows.length) { fail(`${a.label}: 새 별표 내용(text)이 비어 있습니다 — “칸 | 칸” 줄로`); continue; }
+      // 표가 여럿인 별표를 표 하나로 다시 쓰면 나머지 표가 말없이 사라진다 — 새 글에 절반도 남지 않은 표가 있으면 받지 않는다(2026. 12. 22.)
+      if (a.tables.length > 1) {
+        const all = new Set(rows.flat().map(norm));
+        const lost = a.tables.map((t, i) => { const cells = [...new Set(t.flat().map(norm).filter((c) => c.length > 1))]; return cells.length && cells.filter((c) => all.has(c)).length * 2 < cells.length ? i + 1 : 0; }).filter(Boolean);
+        if (lost.length) { fail(`${a.label}에는 표가 ${a.tables.length}개 있는데 새로 쓴 글에 ${lost.map((n) => `${n}번째`).join('·')} 표의 내용이 없습니다 — 표 하나만 고치려면 annex_replace로 바꿀 글자를 집어 주세요`); continue; }
+      }
       ok.push({ ...e, label: a.label, rows, key: a.label });
     } else fail(`알 수 없는 별표 수정 종류: ${e.type}`);
   }
@@ -456,6 +485,9 @@ function replaceInCell(cell, find, repl) {
 }
 
 const numOf = (c) => { const t = norm(c); return t === '' ? 0 : /^[\d,]+$/.test(t) ? +t.replace(/,/g, '') : NaN; };
+
+/** 합계 행 이름 — “소계”ㆍ“일반직 계”ㆍ“총계”. 직렬 이름 “기계”ㆍ“통계”ㆍ“회계”는 아니다(2026. 12. 22.) */
+const isSumName = (n) => /계$/.test(n) && !/[기통회설]계$/.test(n);
 
 /**
  * 숫자 표(정원표)의 합계 관계 — 현행 표에서 실제로 맞는 것만 찾아 둔다(표마다 짜임이 달라 규칙을 미리 정하지 않는다)
@@ -481,7 +513,7 @@ export function sumRules(t) {
   // 열: 합계 행 = 아래 행들의 합 (안쪽부터 — 바깥 합계가 안쪽 합계 행을 만나면 그 값만 더하고 그 묶음을 건너뛴다)
   const block = new Map(); // 합계 행 → 묶음 끝(다음 행 번호)
   for (let i = t.length - 1; i > 0; i--) {
-    if (!ok(i) || !/계$/.test(names[i])) continue;
+    if (!ok(i) || !isSumName(names[i])) continue;
     const acc = cols.map(() => 0), members = [];
     for (let j = i + 1; j < t.length;) {
       if (!ok(j)) { j++; continue; }
@@ -494,7 +526,7 @@ export function sumRules(t) {
   }
   // 짝: “일반직” = “일반직계”
   names.forEach((n, i) => {
-    const j = ok(i) && !/계$/.test(n) ? names.findIndex((m, k) => k !== i && m === n + '계' && ok(k)) : -1;
+    const j = ok(i) && !isSumName(n) ? names.findIndex((m, k) => k !== i && m === n + '계' && ok(k)) : -1;
     if (j > 0 && vals[i].every((v, k) => v === vals[j][k])) rules.push({ kind: 'pair', i, j });
   });
   return { cols, rules };
@@ -546,11 +578,27 @@ export function sumFixes(t, rows) {
   return { derived, leafChanged, fixes: fixes.sort((x, y) => x.i - y.i || x.j - y.j) };
 }
 
+/** 합계 행이 새 표에서도 아래 행 합과 맞는지 — 행을 더하거나 뺀 다시 쓰기는 자리로 견줄 수 없어 새 표만으로 본다(현행 합계가 모두 맞던 표만) */
+function rewriteSums(t, rows) {
+  const old = sumRules(t), sumRows = (x, r) => rowNames(x).map((n, i) => (i > 0 && isSumName(n) && r.cols.some((j) => isCount(x[i][j] ?? '')) ? i : 0)).filter(Boolean);
+  const cols = (r) => new Set(r.rules.filter((x) => x.kind === 'col').map((x) => x.i));
+  if (!old.cols.length || rows.length < 3) return [];
+  if (rows.length === t.length && rows.every((r, i) => r.length === t[i].length)) return checkSums(t, rows);
+  const had = cols(old), was = sumRows(t, old);
+  if (!was.length || was.some((i) => !had.has(i))) return [];
+  const now = sumRules(rows), has = cols(now);
+  // 새로 넣은 행이 어느 합계에도 들지 않으면(소계를 그대로 두고 아래에 행만 더함) 그 합계가 모자란 것이다
+  const loose = (x, r) => { const inSum = new Set(r.rules.flatMap((y) => (y.kind === 'col' ? [y.i, ...y.members] : y.kind === 'pair' ? [y.i] : []))); return rowNames(x).map((n, i) => (i > 0 && !inSum.has(i) && !isSumName(n) && r.cols.every((j) => isCount(x[i][j] ?? '')) ? i : 0)).filter(Boolean); };
+  const out = loose(t, old).length ? [] : loose(rows, now).map((i) => `${rowNames(rows)[i]}란이 소계나 합계에 들어 있지 않습니다 — 합계를 확인하세요`);
+  if (out.length) return out;
+  return sumRows(rows, now).filter((i) => !has.has(i)).map((i) => `${rowNames(rows)[i]}란 합계가 아래 행 합과 맞지 않습니다`);
+}
+
 /** 맞지 않는 합계 칸마다 한 줄 */
 export const checkSums = (t, rows) => sumFixes(t, rows).fixes.map((f) => f.text);
 
 /** 숫자를 그 칸의 현행 꼴로(쉼표를 썼으면 쉼표, 빈 칸이던 0은 그대로 비움) */
-const numLike = (cell, n) => (n === 0 && !norm(cell) ? cell : /,/.test(cell) || (n >= 1000 && /\d,\d/.test(cell)) ? n.toLocaleString('ko-KR') : String(n));
+const numLike = (cell, n, commas = false) => (n === 0 && !norm(cell) ? cell : /,/.test(cell) || commas ? n.toLocaleString('ko-KR') : String(n));
 
 /**
  * AI가 새로 쓴 표(annex_rewrite)를 원래 별표 꼴로 — 끝에 표 행으로 붙인 비고(“비고”, “1. …” 한 칸만 든 행)는 표 밖 글로 빼고,
@@ -595,7 +643,28 @@ export function cellDiffs(t, rows) {
   }
   return out;
 }
-function rowChanges(t, rows) {
+/**
+ * 세로로 합친 머리행(두세 행)의 둘째 행부터 — [{ cells, spans, rs }], rs 0은 위 칸에 덮인 자리. 첫 행의 세로 폭은 [0].up
+ * 짜임을 모르거나 칸 자리가 어긋나면 빈 목록(첫 행만 머리로 — 전과 같음) (2026. 12. 22.)
+ */
+function headRows(t) {
+  const L = t.layout?.cells, cols = t.layout?.cols;
+  const n = Math.max(1, ...(L?.[0] ?? []).map((x) => x.rs));
+  if (n < 2 || n > 3 || n >= t.length || L[0].reduce((m, x) => m + x.cs, 0) !== cols) return [];
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const at = [];
+    for (let c = 0; c < cols;) {
+      const own1 = L[i].find((x) => x.c === c), cover = own1 ?? L.slice(0, i).flatMap((l, k) => l.filter((x) => x.c === c && k + x.rs > i))[0];
+      if (!cover) return [];
+      at.push({ text: own1 ? String(t[i][c] ?? '').trim() : '', cs: cover.cs, rs: own1 ? own1.rs : 0 });
+      c += cover.cs;
+    }
+    out.push({ cells: at.map((x) => x.text), spans: at.map((x) => x.cs), rs: at.map((x) => x.rs) });
+  }
+  return out;
+}
+function rowChanges(t, rows, table = 0) {
   if (!t || rows.length !== t.length) return [];
   const names = rowNames(t), cols = Math.max(...t.map((x) => x.length)), out = [];
   t.forEach((r, i) => {
@@ -604,7 +673,7 @@ function rowChanges(t, rows) {
     const oF = own(fillCovered(t, i, r, t), t.cont?.[i]), nF = own(fillCovered(t, i, cells, rows), t.cont?.[i]);
     const ch = { name: names[i], old: oF.join('  '), new: nF.join('  ') };
     Object.defineProperty(ch, 'cells', { value: { old: oF, new: nF }, enumerable: false });
-    Object.defineProperty(ch, 'pos', { value: { table: 0, row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols), filled: filledFlags(t, i, r, fillCovered(t, i, r, t)) }, enumerable: false });
+    Object.defineProperty(ch, 'pos', { value: { table, row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), heads: headRows(t), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols), filled: filledFlags(t, i, r, fillCovered(t, i, r, t)) }, enumerable: false });
     out.push(ch);
   });
   return out;
@@ -670,6 +739,8 @@ function fitLayoutRows(t, rows0) {
       while (blank(from, x) && fresh.has(from - 1) && !blank(from - 1, x) && !taken.has(`${from - 1}:${x.c}`)) from--;
     }
     const rs = to - from + 1;
+    // 세로 묶음의 첫 행을 빼면 묶음 이름이 함께 사라진다(보여 준 표에서 아래 행의 그 칸은 빈칸이다) — 남은 행에 현행 이름을 둔다(2026. 12. 22.)
+    if (x.rs > 1 && !toNew.has(o) && !txt(from, x.c) && Array.from({ length: rs }, (_, y) => blank(from + y, x)).every(Boolean)) rows[from][x.c] = t[o][x.c];
     if (x.cs === 1 && rs === 1) { put(from, { ...x, rs }); return; }
     const parts = [];
     for (let y = 0; y < rs; y++) for (let z = 0; z < x.cs; z++) { const v = txt(from + y, x.c + z); if (v && !parts.some((p) => norm(p) === norm(v))) parts.push(v); }
@@ -690,20 +761,49 @@ function fitLayoutRows(t, rows0) {
   if (cells.reduce((n, l) => n + l.reduce((m, x) => m + x.cs * x.rs, 0), 0) !== rows.length * cols || taken.size !== rows.length * cols) return null;
   return { rows, layout: { ...L, cells }, loose };
 }
+/** 행 수는 같은데 한 행을 빼고 다른 곳에 새 행을 넣어 자리가 밀렸는지 — 차례를 지켜 짝지은 닮음이 제자리끼리의 닮음보다 뚜렷이 클 때(2026. 12. 22.) */
+function rowsShifted(t, rows) {
+  const cols = t.layout.cols, n = t.length;
+  const sim = (o, k) => { let same = 0; for (let j = 0; j < cols; j++) { const x = norm(t[o]?.[j] ?? ''); if (x && x === norm(rows[k]?.[j] ?? '')) same++; } return same / cols; };
+  const dp = Array.from({ length: n + 1 }, () => new Float64Array(n + 1));
+  let here = 0;
+  for (let i = n - 1; i >= 0; i--) { here += sim(i, i); for (let j = n - 1; j >= 0; j--) dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1], dp[i + 1][j + 1] + sim(i, j)); }
+  return dp[0][0] - here >= 0.5;
+}
 /** 원래 표에 합친 칸이나 대각선이 있는지 — 짜임을 잃으면 알릴 표 */
 const hasMerged = (t) => !!t?.layout?.cells.some((line) => line.some((x) => x.cs > 1 || x.rs > 1 || x.diag));
-function rewriteLike(a, rw) {
+/** 표 여럿을 이어 쓴 행을 현행 표의 행 수대로 다시 나눈다 — 전체 행 수가 같을 때만, 아니면 null */
+function splitTables(tables, rows) {
+  if (tables.length < 2) return null;
+  let at = 0;
+  // 모든 칸이 빈 행은 다시 쓴 글에서 빠지기 쉽다 — 그 행만 빠졌으면 제자리에 되살린다
+  const blank = (r) => !r.some((c) => norm(c));
+  const full = tables.reduce((n, t) => n + t.length, 0), gaps = tables.flat().filter(blank).length;
+  if (gaps && rows.length === full - gaps && !rows.some(blank)) return tables.map((t) => t.map((r) => (blank(r) ? r.map(() => '') : rows[at++])));
+  if (rows.length !== full) return null;
+  return tables.map((t) => rows.slice(at, (at += t.length)));
+}
+const BETWEEN = '표가 여럿인 별표입니다. 표 사이의 제목ㆍ설명 글을 표 아래에 모아 두었으니 제자리로 옮기세요';
+/** 표가 여럿인 별표를 통째로 다시 쓴 것 — 표마다 나눠 원래 짜임을 맞춘다. 나누지 못하면 한 표로 두고 알린다(2026. 12. 22.) */
+function rewriteMany(a, rw) {
+  const parts = splitTables(a.tables, rw.rows ?? []);
+  if (!parts) return { ...rewriteLike(a, rw), layoutWarn: `현행 별표는 표가 ${a.tables.length}개인데 새로 쓴 글과 행 수가 달라 표 하나로 합쳤습니다. 한글 파일에서 표를 나누고 표 사이 글을 제자리에 두세요` };
+  const made = parts.map((rows, i) => rewriteLike({ tables: [a.tables[i]], title: '', paras: [] }, { rows }, false));
+  const warn = [...made.map((m, i) => (m.layoutWarn ? `(표 ${i + 1}) ${m.layoutWarn}` : '')), a.paras?.some((p) => norm(p)) ? BETWEEN : ''].filter(Boolean).join(' / ');
+  return { title: rw.title || a.title, rows: made.flatMap((m) => m.rows), tables: made.map((m) => ({ rows: m.rows, ...(m.layout ? { layout: m.layout } : {}) })), notes: a.paras ?? [], ...(warn ? { layoutWarn: warn } : {}) };
+}
+function rewriteLike(a, rw, takeNotes = true) {
   let rows = rw.rows ?? [];
   const cols = Math.max(0, ...rows.map((r) => r.length));
   const noteRow = (r) => r.filter((c) => String(c ?? '').trim()).length === 1 && /^\s*(?:비\s*고|\d+\.|※|주\s*[)：:])/.test(String(r.find((c) => String(c ?? '').trim()) ?? ''));
   let k = rows.length;
-  while (cols > 1 && k > 1 && noteRow(rows[k - 1])) k--;
+  while (takeNotes && cols > 1 && k > 1 && noteRow(rows[k - 1])) k--;
   const notes = rows.slice(k).map((r) => String(r.find((c) => String(c ?? '').trim())).trim());
   rows = rows.slice(0, k);
   const t = a.tables.length === 1 ? a.tables[0] : null;
   let layout = null;
   let layoutWarn = null; // 합친 칸·대각선을 원래대로 두지 못함 — 결재 전 경고로(놓침 금지)
-  if (t?.layout && rows.length === t.length && rows.every((r) => r.length <= t.layout.cols)) ({ rows, layout } = fitLayout(t, rows));
+  if (t?.layout && rows.length === t.length && rows.every((r) => r.length <= t.layout.cols) && !(hasMerged(t) && rowsShifted(t, rows))) ({ rows, layout } = fitLayout(t, rows));
   else if (t?.layout && rows.length) {
     const fit = fitLayoutRows(t, rows);
     if (fit) { ({ rows, layout } = fit); if (fit.loose.length) layoutWarn = `합친 칸 ${fit.loose.length}곳에 서로 다른 글이 들어 낱칸으로 풀었습니다(${fit.loose[0]})`; }
@@ -721,7 +821,12 @@ export function applyAnnexEdits(annexes, edits) {
     const mine = edits.filter((e) => e.label === a.label);
     if (!mine.length) continue;
     const rw = mine.find((e) => e.type === 'annex_rewrite');
-    if (rw) { out.push({ label: a.label, title: a.title, header: a.header, rewrite: { ...rewriteLike(a, rw), cellChanges: a.tables.length === 1 ? cellDiffs(a.tables[0], rewriteLike(a, rw).rows) : [] }, changes: a.tables.length === 1 ? rowChanges(a.tables[0], rewriteLike(a, rw).rows) : [], edits: mine }); continue; }
+    if (rw) {
+      const like = a.tables.length > 1 ? rewriteMany(a, rw) : rewriteLike(a, rw), one = a.tables.length === 1 ? a.tables[0] : null;
+      const sums = one ? rewriteSums(one, like.rows) : [];
+      out.push({ label: a.label, title: a.title, header: a.header, rewrite: { ...like, cellChanges: one ? cellDiffs(one, like.rows) : (like.tables ?? []).flatMap((x, i) => cellDiffs(a.tables[i], x.rows)) }, changes: one ? rowChanges(one, like.rows) : (like.tables ?? []).flatMap((x, i) => rowChanges(a.tables[i], x.rows, i)), edits: mine, ...(sums.length ? { sums } : {}) });
+      continue;
+    }
     const changes = [];
     const newRows = []; // 고친 뒤의 표 전체 — 칸을 골라 고친 지시(byCell)가 있으면 별지로 붙인다
     let gi = 0; // allRows 순서의 행 번호 (검증이 정한 고칠 칸과 맞춤)
@@ -729,6 +834,7 @@ export function applyAnnexEdits(annexes, edits) {
     // 비고 글 고치기 — 표 밖 글이라 칸 없는 줄로 대비표에 낸다
     const paras = [...(a.paras ?? [])];
     for (const e of mine.filter((x) => x.notes)) for (const i of e.notes) paras[i] = replaceInCell(paras[i], e.find, e.replace ?? '');
+    for (const e of mine.filter((x) => x.alsoNotes)) for (const i of e.alsoNotes) paras[i] = replaceInCell(paras[i], e.find, e.replace ?? '');
     for (const t of a.tables) {
       const names = rowNames(t);
       const before = newRows.length;
@@ -749,7 +855,7 @@ export function applyAnnexEdits(annexes, edits) {
           // 표 안 자리 — 대비표 칸 안에 별표를 표 그대로 넣을 때 머리행·앞뒤 생략을 정하려고(열거하지 않음)
           // spans: 가로로 합친 칸이 몇 열을 차지하는지(원래 표의 이어진 칸 표시 cont로) — 합친 머리행·메모 행을 그대로 그리게(새 눈 2회 1·3)
           const cols = Math.max(...t.map((x) => x.length));
-          Object.defineProperty(ch, 'pos', { value: { table: a.tables.indexOf(t), row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols), filled: filledFlags(t, i, r, fillCovered(t, i, r, t)) }, enumerable: false });
+          Object.defineProperty(ch, 'pos', { value: { table: a.tables.indexOf(t), row: i, rows: t.length, cols, header: own(t[0], t.cont?.[0]), heads: headRows(t), headerSpans: spansOf(t[0], t.cont?.[0], cols), spans: spansOf(r, t.cont?.[i], cols), filled: filledFlags(t, i, r, fillCovered(t, i, r, t)) }, enumerable: false });
           changes.push(ch);
         }
       });
@@ -761,17 +867,22 @@ export function applyAnnexEdits(annexes, edits) {
       if (mine2.some((r, i) => r.join('|') !== t[i].join('|'))) {
         const f = sumFixes(t, mine2);
         if (f.fixes.length && f.leafChanged) {
-          for (const x of f.fixes) newRows[before + x.i] = newRows[before + x.i].map((c, j) => (j === x.j ? numLike(t[x.i][j], x.to) : c));
+          for (const x of f.fixes) newRows[before + x.i] = newRows[before + x.i].map((c, j) => (j === x.j ? numLike(t[x.i][j], x.to, t.flat().some((y) => /\d,\d{3}/.test(y))) : c));
           filled.push(...f.fixes.map((x) => tag + x.text));
           // AI가 같이 고친 합계 칸이 맞는 값과 달랐으면(덮어씀) 따로 — 보고서에서 확인하게
           sums.push(...checkSums(t, newRows.slice(before)).map((m) => tag + m));
         } else sums.push(...f.fixes.map((x) => tag + x.text));
+        // 현행 합계가 원래 틀린 행은 규칙에서 빠져 자동으로 맞추지 못한다 — 말없이 두지 않는다(2026. 12. 22.)
+        const R = sumRules(t), names2 = rowNames(t);
+        const off = f.leafChanged ? names2.map((n, i) => (i > 0 && isSumName(n) && R.cols.some((j) => isCount(t[i][j] ?? '')) && !R.rules.some((r) => r.i === i && r.kind !== 'row') ? n : '')).filter(Boolean) : [];
+        if (off.length) sums.push(`${tag}${[...new Set(off)].join('·')}란은 현행 합계가 아래 행 합과 달라 자동으로 맞추지 못했습니다`);
       }
     }
     // 칸을 골라 고친 지시가 있으면 “란 중 A를 B로”로는 정확히 쓸 수 없다 — 별표 전체를 별지로(“별표 N을 별지와 같이 한다.”)
     // 합계를 채웠으면 고친 칸이 지시보다 많다 — 별표 전체를 별지로
     (a.paras ?? []).forEach((p, i) => { if (paras[i] !== p) changes.push({ name: '비고', old: p, new: paras[i] }); });
-    const rewrite = mine.some((e) => e.byCell) || filled.length ? { title: a.title, rows: a.tables.length === 1 ? keepLines(newRows, a.tables[0]) : newRows, cellChanges: a.tables.length === 1 ? cellDiffs(a.tables[0], newRows) : [], notes: paras, ...(a.tables.length === 1 && a.tables[0].layout ? { layout: a.tables[0].layout } : {}) } : null;
+    const rewrite = mine.some((e) => e.byCell) || filled.length ? { title: a.title, rows: a.tables.length === 1 ? keepLines(newRows, a.tables[0]) : newRows, cellChanges: a.tables.length === 1 ? cellDiffs(a.tables[0], newRows) : [], notes: paras, ...(a.tables.length === 1 && a.tables[0].layout ? { layout: a.tables[0].layout } : {}),
+      ...(a.tables.length > 1 ? { tables: splitTables(a.tables, newRows).map((rows, i) => ({ rows: keepLines(rows, a.tables[i]), ...(a.tables[i].layout ? { layout: a.tables[i].layout } : {}) })), ...(paras.some((p) => norm(p)) ? { layoutWarn: BETWEEN } : {}) } : {}) } : null;
     out.push({ label: a.label, title: a.title, header: a.header, rewrite, changes, edits: mine, ...(sums.length ? { sums } : {}), ...(filled.length ? { filled } : {}) });
   }
   // 새로 두는 별표(annex_insert) — 현행 표가 없으니 새 표를 그대로 별지로 붙인다. 번호순으로 현행 별표 뒤·사이에
@@ -790,7 +901,7 @@ export function buildAnnexAmendment(applied) {
     if (x.rewrite) { lines.push(`${L}${eulReul(L)} 별지와 같이 한다.`); continue; }
     // 같은 글자를 같은 글자로 바꾸는 여러 란은 한 절로: “대강당란 및 소강당란 중 “A”를 각각 “B”로”
     const groups = [];
-    for (const e of x.edits) {
+    for (const e of x.edits.flatMap((y) => (y.spellings?.length > 1 ? y.spellings.map(([find, times]) => ({ ...y, find, times })) : [y]))) {
       const g = groups.find((y) => y.find === e.find && (y.replace ?? '') === (e.replace ?? '') && y.rows.length && e.row);
       if (g) { g.rows.push(e.shown || e.row); g.times += e.times; } else groups.push({ ...e, rows: e.row ? [e.shown || e.row] : [] });
     }
@@ -865,7 +976,10 @@ export function annexGrid(changes, short = 12) {
     const fill = (s) => Object.assign([s], { spans: [cols] });
     const hasHead = cs[0].pos.row > 0; // 첫 행(머리행) 자체가 바뀌었으면 머리행을 따로 넣지 않는다
     if (hasHead) { old.push(Object.assign([...header], { spans: headerSpans })); neu.push(Object.assign([...header], { spans: headerSpans })); }
-    let next = hasHead ? 1 : 0, last = null;
+    // 머리행이 여러 행이면 모두 싣는다(바뀐 행이 머리 안이면 전처럼 첫 행만)
+    const heads = cs[0].pos.heads?.length && cs[0].pos.row >= cs[0].pos.heads.length ? cs[0].pos.heads : null;
+    if (heads) for (const side of [old, neu]) side.splice(-1, 1, ...heads.map((x) => Object.assign([...x.cells], { spans: [...x.spans], rs: [...x.rs] })));
+    let next = heads ? heads.length : hasHead ? 1 : 0, last = null;
     for (const c of cs) {
       if (c.pos.row > next) { old.push(fill('(생  략)')); neu.push(fill('(현행과 같음)')); }
       const n = Math.max(c.cells.old.length, c.cells.new.length);

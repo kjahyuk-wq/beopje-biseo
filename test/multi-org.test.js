@@ -61,6 +61,23 @@ test('여러 기관: 기관 암호는 그 기관만, 운영자 암호는 모두 
   assert.deepEqual(admin.keyedOrgs(), ['경기도 수원시']);
 });
 
+test('여러 기관: 기관 암호를 바꾸거나 지우면 옛 암호로 열어 둔 그 기관 관리자만 끊긴다', () => {
+  const who = (r) => admin.adminOf({ headers: { 'x-admin-token': r.token }, socket: { remoteAddress: '127.0.0.1' } })?.role ?? null;
+  const [org, other] = ['경기도 수원시', '대전광역시 중구'];
+  admin.setOrgKey(org, 'suwon-pass-1', { who: '운영자' });
+  admin.setOrgKey(other, 'junggu-pass-1', { who: '운영자' });
+  const op = admin.login('operator-test-key', '운영', 'ip-c', org);
+  const a = admin.login('suwon-pass-1', '수원 담당', 'ip-c', org), b = admin.login('junggu-pass-1', '중구 담당', 'ip-c', other);
+  assert.deepEqual([who(op), who(a), who(b)], ['operator', 'org', 'org']);
+  admin.setOrgKey(org, 'suwon-pass-2', { who: '운영자' });
+  assert.deepEqual([who(op), who(a), who(b)], ['operator', null, 'org']);
+  const a2 = admin.login('suwon-pass-2', '수원 담당', 'ip-c', org);
+  assert.equal(who(a2), 'org');
+  admin.setOrgKey(org, null, { who: '운영자' });
+  assert.equal(who(a2), null);
+  admin.setOrgKey(other, null, { who: '운영자' });
+});
+
 test('여러 기관: 예전(기관 하나) 설정 파일은 단독 설치로 옮겨 읽는다', () => {
   fs.writeFileSync(tmp, JSON.stringify({ org: '대전광역시', noticeHead: '대전광역시 입법예고', procedure: { org: '대전광역시', source: '옛 절차', stages: [] } }));
   const s = admin.orgSettings();

@@ -186,6 +186,15 @@ export const KIT_CSS = `
 .dk-note{margin:2px 0 0;font-size:12.5px}
 mark.dk-mk{background:#fff1a8;padding:0 1px}
 .dk-act{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+/* 휴대폰 폭 — 맡긴 일 표는 한 줄을 [조문·갈래] 위, 내용 아래로 쌓고, 다른 지자체 비교표는 표 안에서만 옆으로 민다(내용 칸이 0px이 되거나 화면 전체가 밀리던 것) */
+.dk{grid-template-columns:minmax(0,1fr)}
+@media screen and (max-width:640px){
+.dk-cmp{table-layout:auto}
+.dk-tbl,.dk-tbl tbody{display:block}.dk-tbl thead{display:none}
+.dk-tbl tr{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;padding:6px 0;border-top:1px solid var(--line-weak)}
+.dk-tbl td{border:0;background:none;padding:3px 6px}
+.dk-tbl td:not(.c){order:1;flex:1 1 100%;min-width:0}
+}
 `;
 
 /** 보고서 한 장 — 작업 결과와 명령줄 */

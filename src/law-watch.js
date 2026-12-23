@@ -41,6 +41,13 @@ function whatOf(L) {
   return parts.join(' ');
 }
 
+/** 다 보지 못한 것 — [{ what, count, names }] (없으면 null) */
+const UNCHECKED = [['바뀐_조를_대조하지_못한_법령', '바뀐 조문을 대조하지 못한 법령'], ['인용한_곳을_다_찾지_못한_법령', '인용한 곳을 다 찾지 못한 법령'], ['조례_위임을_보지_못한_새_법', '조례에 맡긴 것이 있는지 보지 못한 새 법'], ['읽지_못한_자치법규', '읽지 못한 자치법규']];
+const uncheckedOf = (u) => {
+  const list = u ? UNCHECKED.filter(([k]) => u[k]).map(([k, what]) => ({ what, count: u[k].건수 ?? null, names: u[k].이름 ?? [] })) : [];
+  return list.length ? list : null;
+};
+
 /** recent_law_changes 응답 → 화면 꼴 */
 export function shapeWatch(r, { org, day, checkupDay }) {
   const laws = (r.법령 ?? []).map((L) => {
@@ -77,7 +84,8 @@ export function shapeWatch(r, { org, day, checkupDay }) {
     cited: r.우리가_인용한_법령_수 ?? 0,
     toFix: r.고칠_필요_있음 ?? 0,
     laws,
-    rest: (r.나머지 ?? []).map((x) => ({ name: x.법령, eff: iso(x.시행일), ...(x.시행_예정 ? { future: true } : {}), ords: x.영향받는_자치법규_수, items: x.검진_항목_수 })),
+    rest: (r.나머지 ?? []).map((x) => ({ name: x.법령, eff: iso(x.시행일), ...(x.시행_예정 ? { future: true } : {}), ...(x.바뀐_조_대조 ? { undone: !/^바뀐 조를/.test(x.바뀐_조_대조) } : {}), ords: x.영향받는_자치법규_수, items: x.검진_항목_수 })),
+    unchecked: uncheckedOf(r.확인하지_못한_것), // “영향이 없다”와 “보지 못했다”는 다르다 — 화면에도 그대로 보인다(2026. 12. 22.)
     note: r.결과 ?? null,
     stale: r.알림 ?? null,
     listNote: (r.목록_알림 ?? []).join(' ') || null,

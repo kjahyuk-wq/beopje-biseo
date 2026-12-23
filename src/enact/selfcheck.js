@@ -21,6 +21,7 @@
  */
 import { compact, escRe as esc } from '../bill/text.js';
 import { eulReul } from '../ordinance/josa.js';
+import { resolveHome } from '../home.js';
 import { limitsIn } from '../checkup/rights.js';
 import { lawAbbrs, citedArticles, citedChainSpans, otherUnit, REGION_NAMES } from './check.js';
 
@@ -111,13 +112,19 @@ function citedIn(text, lawName, abbrs) {
   return citedArticles(text, lawName, abbrs);
 }
 
+// 같은 일을 가리키는 낱말인가 — 같거나, 세 글자 이상이 통째로 들었거나, 한 글자만 더 붙은 꼴(“감면”↔“감면율”). “사무”↔“분장사무”, “관광”↔“관광안내소”는 아니다(2026. 12. 22.)
+const alike = (a, b) => { const [s, l] = a.length <= b.length ? [a, b] : [b, a]; return s === l || (s.length >= 3 && l.includes(s)) || (s.length === 2 && l.length === 3 && l.startsWith(s)); };
 /** 위임 문장의 맡긴 사항 낱말 — “제1항부터 제3항까지에 따른 지정, 조정 및 적정성 검토 등에 필요한 사항은” → [지정, 조정, 적정성, 검토] */
 const STOP = new Set(['필요한', '관한', '사항', '사항은', '그', '밖에', '밖의', '등', '및', '또는', '따른', '규정된', '외에', '이', '법', '조례', '규칙', '세부', '세부적인', '구체적인', '구성', '운영', '방법', '절차', '기준', '관리', '지원', '시행', '업무', '내용']);
-function matterWords(s) {
+// 풀이말ㆍ주어 — 맡긴 사항의 이름이 아니다(2026. 12. 22.)
+const FILLER = new Set(['정하', '정하여', '정한다', '따로', '별도', '통하', '대하여', '경우', '필요하', '관하여', '따라', '하여야', '한다', '된다', '고려하여', '해당', '시장', '군수', '구청장', '도지사', '교육감', '시ㆍ도지사', '시도지사']);
+// 어느 위임 문장에나 나오는 말 — 이것만 겹쳐서는 같은 일이 아니다(“위원의 임명방법” ↔ “위원의 수당ㆍ여비”, 2026. 12. 22.)
+const COMMON = new Set(['위원', '위원회', '위원장']);
+function matterWords(s, raw = false) {
   const lead = s.split(/사항은|사항을/)[0] ?? '';
   return lead.replace(/제\d+(?:조|항|호)(?:의\d+)?|부터|까지|[①-⑳]/g, ' ').split(/[^가-힣]+/)
     .map((w) => w.replace(/(?:에|의|을|를|은|는|과|와|에서|으로|로)$/, ''))
-    .filter((w) => w.length >= 2 && !STOP.has(w));
+    .filter((w, i, all) => w.length >= 2 && !STOP.has(w) && (raw || (!FILLER.has(w) && !/^(?:시장|군수|구청장|도지사|교육감)[이가은는]?$/.test(w) && all.indexOf(w) === i))); // 같은 낱말을 두 번 세지 않는다
 }
 
 /**
@@ -152,10 +159,10 @@ function softRedelegation(s, a, hit = null, articles = []) {
   const lead = s.split(/사항은|사항을/)[0] ?? '';
   const others = sentencesOf(a.text).filter((x) => x !== s && !/^제\s*\d+\s*조/.test(x.replace(/\s+/g, '')) && x.replace(/\s+/g, '').length >= 15);
   const PUBLIC = /요금|사용료|수수료|부담금|과태료|이용료|감면|자격|허가|신고|제한|의무|대상자|지급\s*기준|선정\s*기준/;
-  const INNER = /관리관|담당관|공무원의?\s*지정|사무\s*분장|사무의?\s*분담|직제|기구|정원|서식|대장|내부|과ㆍ부|담당관ㆍ과/;
+  const INNER = /관리관|담당관|공무원의?\s*지정|사무\s*분장|분장\s*사무|사무의?\s*분담|직제|기구|정원|서식|대장|내부|과ㆍ부|담당관ㆍ과/;
   // “위원회 운영에 필요한 사항은 위원회의 의결을 거쳐 위원장이 정한다” — 회의 진행 같은 위원회 안의 일(대전 자료 점검, 2026. 12. 14.)
-  if (/(?:위원회|협의회|심의회)[^.]{0,25}?운영[^.]{0,12}?필요한/.test(lead) && /위원장이\s*(?:따로\s*)?정/.test(s)) return { why: '위원회 안의 운영 세칙', how: '회의 진행 같은 위원회 안의 일이면 대체로 괜찮습니다. 위원 자격이나 수당처럼 조례에 둘 사항을 넘긴 것이 아닌지만 보세요.' };
   if (INNER.test(lead) && !PUBLIC.test(lead)) return { why: '시청 내부 사무', how: '시청 내부 사무라 대체로 괜찮습니다. 주민에게 미치는 요금이나 의무, 자격 기준을 규칙에 넘긴 것이 아닌지만 보세요.' };
+  if (/(?:위원회|협의회|심의회|연합회|협의체|방재단)[^.]{0,25}?운영[^.]{0,12}?필요한/.test(lead) && /(?:위원장|의장|회장|단장)이\s*(?:따로\s*)?정/.test(s)) return { why: '위원회 안의 운영 세칙', how: '회의 진행 같은 위원회 안의 일이면 대체로 괜찮습니다. 위원 자격이나 수당처럼 조례에 둘 사항을 넘긴 것이 아닌지만 보세요.' };
   const titleWords = String(a.title ?? '').split(/[^가-힣]+/).filter((w) => w.length >= 3);
   const core = titleWords.some((w) => compact(lead).includes(w));
   const HOW = '앞 항에서 골자를 정했으면 대체로 괜찮습니다. 규칙이 주민에게 새 의무를 지우는지만 보세요.';
@@ -339,14 +346,21 @@ export function selfCheck(draft, refs) {
       if (!(REDELEG.test(s) || REDELEG_MORE.test(s)) || /이\s*조례(?:의)?\s*시행/.test(s)) continue;
       const mine = matterWords(s);
       const toWhom = /(?:규칙|훈령|고시|규정)으로\s*정/.test(s) ? '규칙' : '시장 등에게';
-      const overlap = (d) => d.delegation.some((x) => { const w = matterWords(x); return w.length && mine.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length); });
+      const overlap = (d) => d.delegation.some((x) => { const w = matterWords(x), same = mine.filter((m) => w.includes(m)); return w.length && same.length * 2 >= Math.max(2, w.length) && (same.some((m) => !COMMON.has(m)) || w.every((y) => COMMON.has(y))); });
       // 이 조가 그 위임 조항을 인용했거나, 넘긴 사항 낱말이 위임 문장과 절반 이상 겹치면 위임받은 사항을 다시 넘긴 것.
       // 이미 있는 자치법규는 그 문장이 든 항(또는 그 문장이 “제1항에 따른”으로 가리킨 항)이 인용했을 때만 짝짓는다 — 같은 조 다른 항의 인용으로 짝짓던 것(재점검 원인 F: 서울 금연 조례 제7조③ ↔ ④의 「주택법」)
       const scope = existing ? hangScope(a.text, s) : a.text;
       // 새 꼴(“감면율은 군수가 정한다”)은 넘긴 것의 이름이 위임 문장 낱말과 닮았으면(“주차요금”↔“주차요금 감면”) 짝짓는다 — 법제처 의견제시 24-0311ㆍ13-0413(2026. 12. 14.)
       const more = !REDELEG.test(s);
-      const near = (d) => more && d.delegation.some((x) => { const w = matterWords(x); const m = mine.filter((v) => v.length >= 2 && w.some((y) => y.includes(v) || v.includes(y))); return m.length >= 2 || (m.length >= 1 && w.length <= 3); });
-      const hit = deleg.find((d) => citedIn(scope, d.law, abbrs).has(d.label) || overlap(d) || near(d));
+      const near = (d) => more && d.delegation.some((x) => { const w = matterWords(x); const m = mine.filter((v) => v.length >= 2 && w.some((y) => alike(y, v))); return m.length >= 2 || (m.length >= 1 && w.length <= 3); });
+      // 인용한 위임 조항이 먼저다 — 낱말만 닮은 앞 조항의 이름을 대던 것(대전 도시정비 조례 제23조, 2026. 12. 22.)
+      const cited = deleg.find((d) => citedIn(scope, d.law, abbrs).has(d.label));
+      // 글자만 닮은 짝(“관광안내소”↔“관광”)은 다른 일일 때가 많다 — 이미 있는 조례면 지우지 않고 참고로만 남긴다(2026. 12. 22.)
+      const rawMine = matterWords(s, true);
+      const loose = (d) => d.delegation.some((x) => { const w = matterWords(x, true); if (w.length && rawMine.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length)) return true; const m = more ? rawMine.filter((v) => w.some((y) => y.includes(v) || v.includes(y))) : []; return m.length >= 2 || (m.length >= 1 && w.length <= 3); });
+      const firm = cited ?? deleg.find((d) => overlap(d) || near(d));
+      const hit = firm ?? deleg.find(loose);
+      const guess = hit && !firm ? { why: '짝지은 위임 조항과 같은 일인지 분명하지 않음', how: '이 조가 그 조항을 인용하지 않고 낱말만 닮아 다른 일일 수 있습니다. 같은 일이면 기준ㆍ절차의 골자가 조례에 있는지 보세요.' } : null;
       const wideAll = !hit && existing ? deleg.filter((d) => citedIn(a.text, d.law, abbrs).has(d.label)) : [];
       // 다른 항이 인용했어도 그 항과 같은 일(넘긴 사항 낱말이 그 항에 나옴 — “포상금”)이면 짝짓는다(대전 도시 및 주거환경정비 조례 제60조④)
       const sameThing = (d) => hangChunks(a.text).some((c) => citedIn(c, d.law, abbrs).has(d.label) && mine.some((w) => w.length >= 2 && compact(c).includes(w)));
@@ -360,14 +374,14 @@ export function selfCheck(draft, refs) {
         // 항을 끊지 않고 조 전체를 한 문장으로 읽으면 짝지어지던 것 — 다른 항의 낱말 때문에 짝지은 것일 수 있다(전수 점검 12번). 지우지 않고 참고로 남긴다
         if (!existing) continue;
         const blob = legacySentencesOf(a.text).find((x) => x.includes(s.slice(0, 30))) ?? '';
-        const w0 = matterWords(blob);
-        const old = blob && blob !== s ? deleg.find((d) => d.delegation.some((x) => { const w = matterWords(x); return w.length && w0.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length); })) : null;
+        const w0 = matterWords(blob, true);
+        const old = blob && blob !== s ? deleg.find((d) => d.delegation.some((x) => { const w = matterWords(x, true); return w.length && w0.filter((m) => w.includes(m)).length * 2 >= Math.max(2, w.length); })) : null;
         if (!old) continue;
         const soft0 = softRedelegation(s, a, null, articles);
         res['3'].found.push({ article: joName(a), lv: 3, why: soft0?.why ?? '짝지은 위임 조항과 같은 일인지 분명하지 않음', detail: `“${clip(s)}” — 상위법(「${old.law}」 ${old.label})이 조례에 맡긴 일과 같은 일인지 분명하지 않습니다. ${soft0?.how ?? '같은 일이 아니면 그대로 두어도 됩니다. 같은 일이면 기준·절차의 골자가 조례에 있는지 보세요.'}`, law: old.law });
         continue;
       }
-      const soft = existing ? (more && kind === '규칙' ? { why: '규칙 안에서 세부를 시장에게 맡김', how: '이미 규칙으로 정한 일의 세부를 시장에게 맡긴 것이면 대체로 괜찮습니다. 조례가 정할 기준을 넘긴 것이 아닌지만 보세요.' } : softRedelegation(s, a, hit2, articles)) : null;
+      const soft = existing ? (more && kind === '규칙' ? { why: '규칙 안에서 세부를 시장에게 맡김', how: '이미 규칙으로 정한 일의 세부를 시장에게 맡긴 것이면 대체로 괜찮습니다. 조례가 정할 기준을 넘긴 것이 아닌지만 보세요.' } : softRedelegation(s, a, hit2, articles) ?? (hit2 === hit ? guess : null)) : null;
       if (soft) res['3'].found.push({ article: joName(a), lv: 3, why: soft.why, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례에 맡긴 일과 이어진 조에서 ${toWhom === '규칙' ? '규칙으로' : toWhom} 넘긴 문장입니다. ${soft.how}`, law: hit2.law });
       else res['3'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례로 정하라고 한 사항을 기준 없이 ${toWhom === '규칙' ? '규칙으로' : toWhom} 넘긴 것으로 보입니다. 기준·절차의 골자는 조례에 쓰고 세부만 규칙에 맡기세요.`, law: hit2.law });
     }
@@ -420,6 +434,12 @@ export function selfCheck(draft, refs) {
     for (const s of sentencesOf(a.text)) {
       const r = RESIDE.test(s), c = !r && CONSENT.test(s);
       if (r || c) {
+        // 인용한 상위법 조가 스스로 동의 비율이나 거주기간을 정했거나 조례에 맡겼으면 조례가 붙인 요건이 아니다(도시정비법 시행령 제12조, 공동주택관리법 제93조 — 2026. 12. 22.)
+        const base = lawTexts.find((x) => citedIn(a.text, x.law, abbrs).has(x.label) && (r ? /거주|주민등록/ : /동의/).test(x.text));
+        if (base) {
+          res['5'].found.push({ article: joName(a), lv: 3, why: '인용한 상위법 조에 있는 요건', detail: `“${clip(s)}” — 상위법(「${base.law}」 ${base.label})에도 ${r ? '거주기간' : '동의'} 요건이 있습니다. 그 조가 정하거나 맡긴 범위 안인지 보세요.`, law: base.law });
+          continue;
+        }
         res['5'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — ${r ? '거주기간' : '주민 동의'} 요건을 붙였습니다. 법령이 조례에 맡긴 것이 시설ㆍ지역의 기준이면 ${r ? '거주기간 같은 사람의 요건' : '주민 동의 같은 절차 요건'}까지 맡긴 것으로 보기 어렵다는 것이 법제처 의견입니다(의견제시 ${r ? '15-0139, 19-0208' : '17-0057'}). 위임 조항이 이 요건을 맡겼는지 확인하세요.` });
         continue;
       }
@@ -433,14 +453,23 @@ export function selfCheck(draft, refs) {
 
   // 6. 강행규정 → 임의규정: 법령 “…를 둔다·설치하여야 한다·수립하여야 한다” ↔ 조례 “…를 둘 수 있다·설치할 수 있다·수립할 수 있다”
   const MUST = [
-    { re: NAMED(`(?:위원회|협의회|심의회|협의체|센터|지원단|기금)`), duty: /^(?:둔다|두며|두어야|설치하여야|설치한다|설치ㆍ운영하여야|설치ㆍ운영한다|구성ㆍ운영하여야|구성ㆍ운영한다)/, may: '(?:둘|두거나|설치할|설치ㆍ운영할|구성ㆍ운영할|구성할|운영할)\\s*수\\s*있' },
-    { re: NAMED('계획'), duty: /^(?:수립하여야|수립한다|수립ㆍ시행하여야|수립ㆍ시행한다)/, may: '(?:수립할|수립ㆍ시행할)\\s*수\\s*있' },
+    { re: NAMED(`(?:위원회|협의회|심의회|협의체|센터|지원단|기금)`), duty: /^(?:[^.,을를]{0,20}?\s)?(?:둔다|두며|두어야|(?:설치|조성|적립|(?:설치|구성)ㆍ운영|(?:설치|조성)ㆍ운용)(?:하여야|한다))/, may: '(?:둘|두거나|설치할|설치ㆍ운영할|설치ㆍ운용할|조성할|조성ㆍ운용할|적립할|구성ㆍ운영할|구성할|운영할)\\s*수\\s*있' },
+    { re: NAMED('계획'), duty: /^(?:[^.,을를]{0,20}?\s)?(?:수립하여야|수립한다|수립ㆍ시행하여야|수립ㆍ시행한다)/, may: '(?:수립할|수립ㆍ시행할)\\s*수\\s*있' },
   ];
+  // 의무를 진 절이 다른 단위 몫이면 우리에게 못 박은 것이 아니다 — “시ㆍ도위원회에 … 재난방송협의회를 두어야 하고, 필요한 경우 시ㆍ군ㆍ구위원회에 … 둘 수 있다”(재난안전법 제12조②)를 구가 볼 때(2026. 12. 22.)
+  const tier = resolveHome(refs.home ?? '대전광역시');
+  const otherTier = (before) => {
+    if (tier.level === 'sido' && !tier.local) return false; // 세종ㆍ제주
+    const c = before.replace(/·/g, 'ㆍ').split(/(?:하고|하며|두고|두며|이며)[.,]?\s+/).at(-1);
+    const up = /시ㆍ도|특별시|광역시|도지사/.test(c), low = /시ㆍ군|시장ㆍ군수|(?<![가-힣])(?:시장|군수|구청장)|자치구/.test(c);
+    return up !== low && (tier.level === 'sido') !== up;
+  };
   const mandated = new Map(); // 핵심 이름 → { name, law, label, may, keys }
   for (const x of lawTexts) for (const s of sentencesOf(x.text)) {
     if (!LOCAL.test(s)) continue;
     for (const m of MUST) for (const hit of s.matchAll(m.re)) {
       if (!m.duty.test(s.slice(hit.index + hit[0].length))) continue;
+      if (otherTier(s.slice(0, hit.index + hit[0].length))) continue;
       const core = coreName(hit[1]);
       if (core.length >= 4 && !mandated.has(core)) mandated.set(core, { name: hit[1].trim(), law: x.law, label: x.label, may: m.may, keys: /위원회|협의회|심의회|협의체/.test(core) ? purposeKeys(s) : [] });
     }
@@ -452,10 +481,12 @@ export function selfCheck(draft, refs) {
     for (const [core, m] of mandated) {
       // 그 위원회 이름으로 “둘 수 있다”, 또는 못 박은 그 조를 인용한 문장이 다른 이름으로 “둘 수 있다”
       const viaCite = citedIn(s, m.law, abbrs).has(m.label) && new RegExp(m.may).test(c) && !SUB_BODY.test(s);
+      // “정비 지침을 수립ㆍ시행할 수 있다” — 못 박은 계획이 아니라 다른 것을 세우는 문장이다(2026. 12. 22.)
+      if (viaCite && /계획$/.test(core) && /(?:지침|기준|대책|방안|시책)(?:을|를)(?:수립ㆍ시행|수립)할수있/.test(c) && !c.includes(core)) continue;
       const viaPurpose = !viaCite && m.keys.some((k) => c.includes(k)) && MAY_COMMITTEE.test(c) && !SUB_BODY.test(s);
       if (!viaCite && !viaPurpose && !new RegExp(`${esc(core)}(?:\\(이하[^)]*\\))?(?:를|을)[^.]{0,40}?${m.may.replace(/\\s\*/g, '')}`).test(c)) continue;
       // 법정 기구(계획)가 아닌 것을 그것과 “통합하여 운영할 수”, 그것에 “포함하여 수립할 수”, “공동으로 둘 수” 있게 한 문장(재점검 원인 H — 서울 건축물관리 조례 제11조②, 공영장례 조례 제4조①)
-      if (existing && /(?:통합하여|통합|포함하여|공동으로|연계하여)(?:설치ㆍ|설치및)?(?:운영|수립|설치|구성|운용|둘)(?:할)?수있/.test(c) && !new RegExp(`${esc(core)}(?:\\(이하[^)]*\\))?(?:를|을)`).test(c)) {
+      if (existing && /(?:통합하여|통합|포함하여|공동으로|연계하여)(?:설치ㆍ|설치및)?(?:운영|수립ㆍ시행|수립|설치|구성|운용|둘)(?:할)?수있/.test(c) && !new RegExp(`${esc(core)}(?:\\(이하[^)]*\\))?(?:를|을)`).test(c)) {
         res['6'].found.push({ article: joName(a), lv: 3, why: '법정 기구가 아닌 것에 쓴 “할 수 있다”', detail: `“${clip(s)}” — 상위법(「${m.law}」 ${m.label})은 “${m.name}”${eulReul(m.name)} 두라고 했지만, 이 문장의 “할 수 있다”는 다른 기구나 계획을 그것과 통합하거나 그것에 포함하는 일입니다. “${m.name}”${eulReul(m.name)} 두는 문장이 따로 의무형이면 그대로 두어도 됩니다.`, law: m.law });
         continue;
       }
@@ -481,13 +512,13 @@ export function selfCheck(draft, refs) {
   for (const x of lawTexts) for (const s of sentencesOf(x.text)) {
     if (!LOCAL.test(s)) continue;
     for (const hit of s.matchAll(NAMED(COMMITTEE))) {
-      if (!/^(?:둔다|두며|두어야|둘\s*수|설치|구성)/.test(s.slice(hit.index + hit[0].length))) continue;
+      if (!/^(?:각각\s*)?(?:둔다|두며|두어야|둘\s*수|설치|구성)/.test(s.slice(hit.index + hit[0].length))) continue;
       const core = coreName(hit[1]);
       if (core.length >= 4 && !lawCommittees.has(core)) lawCommittees.set(core, { name: hit[1].trim(), law: x.law, label: x.label, keys: purposeKeys(s) });
     }
   }
   // 법이 대신하게 허용한 문장 — “…위원회가 그 기능을 대신할 수 있다”, “…와 통합하여 운영할 수 있다”, “…로 갈음할 수 있다”
-  const ALLOW = /(?:기능|역할|업무)[^.]{0,40}?(?:대신|대행|수행)할\s*수\s*있|통합하여\s*(?:설치ㆍ|설치·|설치\s*및\s*)?운영할\s*수\s*있|갈음할\s*수\s*있/;
+  const ALLOW = /(?:기능|역할|업무)[^.]{0,40}?(?:(?:대신|대행|수행)할|(?:대신|대행|수행)하(?:도록|게)\s*할)\s*수\s*있|통합하여\s*(?:설치ㆍ|설치·|설치\s*및\s*)?운영할\s*수\s*있|갈음할\s*수\s*있/;
   // 같은 종류끼리 통합해 둘 수 있게 한 법 — 「지방자치단체 기금관리기본법」 제13조① “심의위원회를 통합하여 설치ㆍ운영할 수 있다”
   //   (기금마다 둘 기금운용심의위원회를 다른 기금운용심의위원회가 대행하는 것은 적법)
   const mergeSameKind = allowSentencesOf(lawTexts, ALLOW).some((s) => /(?:위원회|협의회|협의체)를\s*통합하여/.test(s));
@@ -525,7 +556,7 @@ export function selfCheck(draft, refs) {
   // 7-2. 다른 이름 — 상위법 조를 인용한 조(또는 그 위원회 낱말이 든 조)가 다른 이름의 위원회를 둠
   for (const a of articles) {
     for (const hit of a.text.matchAll(NAMED(COMMITTEE))) {
-      if (!/^(?:둔다|두며|두어야|둘\s*수|설치|구성)/.test(a.text.slice(hit.index + hit[0].length))) continue;
+      if (!/^(?:각각\s*)?(?:둔다|두며|두어야|둘\s*수|설치|구성)/.test(a.text.slice(hit.index + hit[0].length))) continue;
       const mine = coreName(hit[1]);
       // 하부 위원회, 띄어 쓴 이름의 뒷부분(“○○기금 운용심의위원회”의 “운용심의위원회”)은 다른 이름이 아니다
       if (mine.length < 4 || SUB_BODY.test(mine) || [...lawCommittees.keys()].some((k) => mine.endsWith(k) || mine === k || k.endsWith(mine))) continue;

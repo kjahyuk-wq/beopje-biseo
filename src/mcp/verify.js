@@ -22,7 +22,9 @@ import { findLaw, findAdminRule, listOrgOrdinances, getOrdinance, pastVersions, 
 import { locIssue, contentDrift, splitFor, successorFor, lawNameKind } from '../checkup/index.js';
 import { localOrgOf, closestName } from '../ordinance/cite-check.js';
 import { compact } from '../bill/text.js';
+import { iGa, eunNeun } from '../ordinance/josa.js';
 import { kstToday } from '../config.js';
+import { validDay, withOldNames } from './version.js';
 import { CAUTION, ToolError, str, clampInt, dot, homeOf, withLaw, noteOf } from './common.js';
 
 export const MAX_TEXT = 100_000; // 검증할 글 상한(글자)
@@ -46,10 +48,28 @@ const isLocal = (nm) => /조례(?:\s*시행규칙)?$/.test(nm) || (/규칙$/.tes
 const STATUTE = /(?:법|법률|령|시행규칙)$/;
 const nameKey = (n) => compact(n).replace(/[ㆍ·•․]/g, '');
 const hoKey = (l) => `${l.ho}${l.hoSub ? '의' + l.hoSub : ''}`;
+// 가지번호는 “호” 뒤에 — 제2호의2 (제2의2호가 아니다)
+const hoOf = (key) => { const [n, sub] = String(key).split('의'); return `제${n}호${sub ? '의' + sub : ''}`; };
+const hoLabel = (l) => hoOf(hoKey(l));
 const joLabel = (l) => `제${l.jo}조${l.joSub ? '의' + l.joSub : ''}`;
 const MOK = '가나다라마바사아자차카타파하';
-const locText = (l) => `${joLabel(l)}${l.hang ? `제${l.hang}항` : ''}${l.ho ? `제${hoKey(l)}호` : ''}${l.ho && l.mok ? `${MOK[l.mok - 1] ?? ''}목` : ''}`;
-const cut = (s, n = 120) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+const locText = (l) => `${joLabel(l)}${l.hang ? `제${l.hang}항` : ''}${l.ho ? hoLabel(l) : ''}${l.ho && l.mok ? `${MOK[l.mok - 1] ?? ''}목` : ''}`;
+const flat = (s) => s.replace(/\s+/g, ' ').trim();
+const cut = (s, n = 120) => {
+  const all = String(s ?? '');
+  // 아주 긴 줄은 앞부분만 다듬어도 n자를 넘으면 결과가 같다 (인용마다 줄 전체를 다시 다듬지 않게)
+  const head = all.length > 4000 ? flat(all.slice(0, 4000)) : '';
+  const t = head.length > n ? head : flat(all);
+  return t.length > n ? t.slice(0, n) + '…' : t;
+};
+/** 인용 둘레의 글 — 한 줄에 인용이 여럿이면 늘 줄 앞머리만 보여 어느 인용인지 알 수 없던 것. 인용 앞 40자부터 */
+const aroundCite = (context, name, loc) => {
+  const t = flat(String(context ?? '')), q = `「${name}」`;
+  let at = loc ? t.indexOf(`${q} ${loc}`) : -1;
+  if (at < 0 && loc) at = t.indexOf(q + loc);
+  if (at < 0) at = t.indexOf(q);
+  return at <= 60 ? cut(t, 160) : '…' + cut(t.slice(at - 40), 160);
+};
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 
 // ── 낫표 없이 적은 법령 이름 ──────────────────────────────────────────────────────────────
@@ -101,7 +121,7 @@ export function numbersIn(text) {
   }
   for (const m of t.matchAll(/(\d+(?:\.\d+)?)\s*(?:퍼센트|%|프로)/g)) add(`비율:${Number(m[1])}`, m[0]);
   for (const m of t.matchAll(/100\s*분의\s*(\d+(?:\.\d+)?)/g)) add(`비율:${Number(m[1])}`, m[0]);
-  for (const m of t.matchAll(/(\d+)\s*(명|회|배)(?![가-힣])/g)) add(`${m[2]}:${Number(m[1])}`, m[0]);
+  for (const m of t.matchAll(/(?<![\d.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s*(명|회|배)(?![가-힣])/g)) add(`${m[2]}:${Number(m[1].replace(/,/g, ''))}`, m[0]);
   return out;
 }
 
@@ -110,16 +130,25 @@ export function numbersIn(text) {
  * (그 자리 앞의 가장 가까운 「이름」이 이 법령이거나 “같은 법·영·규칙”, 약칭일 때만 — 다른 법령의 같은 번호는 빼고)
  * @returns [{ title: 적은 조 제목|null, tail }]
  */
+// 한 줄에 인용이 아주 많으면 자리마다 줄 전체를 다시 훑어 몇 분씩 서버가 멈춘다 — 이름 자리는 줄마다 한 번만 찾아 둔다(마지막 줄 하나만 기억)
+const NAME_MARK = /「([^「」]+)」|(?:같은|(?<![가-힣])동)\s*(?:법|영|규칙)/g;
+let marksOf = { ctx: null, marks: [] };
+function nameMarks(ctx) {
+  if (marksOf.ctx !== ctx) marksOf = { ctx, marks: [...ctx.matchAll(NAME_MARK)].map((m) => ({ end: m.index + m[0].length, name: m[1] ? compact(m[1]) : null })) };
+  return marksOf.marks;
+}
 export function nearLoc(context, loc, display = '') {
   const pat = `제\\s*${loc.jo}\\s*조${loc.joSub ? `\\s*의\\s*${loc.joSub}` : ''}${loc.hang ? `\\s*제\\s*${loc.hang}\\s*항` : ''}${loc.ho ? `\\s*제\\s*${loc.ho}\\s*호${loc.hoSub ? `\\s*의\\s*${loc.hoSub}` : ''}` : ''}${loc.ho && loc.mok ? `\\s*${MOK[loc.mok - 1]}\\s*목` : ''}(?![\\d조항호의])`;
   const ctx = String(context ?? '');
   const want = compact(display);
   const out = [];
+  const marks = nameMarks(ctx);
+  let at = 0;
   for (const m of ctx.matchAll(new RegExp(pat, 'g'))) {
-    const before = ctx.slice(0, m.index);
-    const q = [...before.matchAll(/「([^「」]+)」|(?:같은|(?<![가-힣])동)\s*(?:법|영|규칙)/g)].pop();
-    if (q?.[1] && want && compact(q[1]) !== want && !want.startsWith(compact(q[1]))) continue;
-    const rest = ctx.slice(m.index + m[0].length);
+    while (at < marks.length && marks[at].end <= m.index) at++;
+    const q = at ? marks[at - 1] : null; // 이 자리 앞의 가장 가까운 이름
+    if (q?.name && want && q.name !== want && !want.startsWith(q.name)) continue;
+    const rest = ctx.slice(m.index + m[0].length, m.index + m[0].length + 400); // 볼 것은 80자 안
     const title = rest.match(/^\s*\(([^()]{2,40})\)/)?.[1] ?? null; // “제34조(과태료)”처럼 적은 조 제목
     const stop = rest.search(/제\s*\d+\s*조|「|(?<=다)\.|[①-⑳]/);
     out.push({ title, tail: rest.slice(0, stop < 0 ? 80 : Math.min(stop, 80)) });
@@ -186,10 +215,10 @@ function rangeOf(law, loc, type) {
     const hang = loc.hang || 0;
     const pool = loc.hang ? u.hangs[loc.hang] ?? [] : Object.values(u.hangs ?? {}).flat();
     const where = loc.hang ? `${joLabel(loc)}제${loc.hang}항` : joLabel(loc);
-    if (!pool.includes(hoKey(loc))) return pool.length ? `${where}은(는) 제${pool.at(-1)}호까지 있습니다.` : `${where}에는 호가 없습니다.`;
+    if (!pool.includes(hoKey(loc))) return pool.length ? `${where}${eunNeun(where)} ${hoOf(pool.at(-1))}까지 있습니다.` : `${where}에는 호가 없습니다.`;
     if (loc.mok && u.moks) {
       const moks = (loc.hang ? [hang] : Object.keys(u.hangs)).flatMap((n) => u.moks[`${n}-${hoKey(loc)}`] ?? []);
-      return moks.length ? `${where}제${hoKey(loc)}호는 ${MOK[Math.max(...moks) - 1]}목까지 있습니다.` : `${where}제${hoKey(loc)}호에는 목이 없습니다.`;
+      return moks.length ? `${where}${hoLabel(loc)}${eunNeun(hoLabel(loc))} ${MOK[Math.max(...moks) - 1]}목까지 있습니다.` : `${where}${hoLabel(loc)}에는 목이 없습니다.`;
     }
   }
   return '';
@@ -202,7 +231,7 @@ export function readDay(v) {
   const m = s.match(/^(\d{4})\s*[-.\/년]\s*(\d{1,2})\s*[-.\/월]\s*(\d{1,2})\s*(?:일|\.)?$/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
   if (!m) return null;
   const d = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  return Number.isNaN(Date.parse(d)) ? null : d;
+  return validDay(+m[1], +m[2], +m[3]) ? d : null;
 }
 
 // ── 자치법규 조문 ─────────────────────────────────────────────────────────────────────────
@@ -223,7 +252,11 @@ function ordinanceLoc(ord, loc) {
     let seg = body;
     if (loc.hang) { const from = body.indexOf(CIRCLED[loc.hang - 1]); const to = body.indexOf(CIRCLED[loc.hang]); seg = body.slice(from, to > from ? to : undefined); }
     const hos = [...seg.matchAll(/(?:^|\s)(\d+)(?:의(\d+))?\.\s/g)].map((m) => `${+m[1]}${m[2] ? '의' + +m[2] : ''}`);
-    if (!hos.includes(hoKey(loc))) return { type: 'noLoc', why: hos.length ? `그 자리에는 제${hos.at(-1)}호까지 있습니다.` : '그 자리에는 호가 없습니다.' };
+    // 자치법규 본문은 호가 앞 글에 붙어 온다(“…긴급자동차2. 「장애인복지법」…”) — 번호가 1부터 차례로 이어지는 것만 호로 읽는다
+    let last = 0;
+    const glued = [...seg.matchAll(/(?<!\d)(?<!\d\.)(?<!\d{4}\.\s*)(?<!\d{4}\.\s*\d{1,2}\.\s*)(\d{1,3})(?:의(\d+))?\.(?!\d)/g)].filter((m) => (m[2] ? +m[1] === last : +m[1] === last + 1) && (last = +m[1])).map((m) => `${+m[1]}${m[2] ? '의' + +m[2] : ''}`);
+    if (glued.length) hos.splice(0, hos.length, ...glued);
+    if (!hos.includes(hoKey(loc))) return { type: 'noLoc', why: hos.length ? `그 자리에는 ${hoOf(hos.at(-1))}까지 있습니다.` : '그 자리에는 호가 없습니다.' };
   }
   return null;
 }
@@ -261,14 +294,26 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
     if (day >= (found.v.law.effective ?? '')) return found;
     // 기준일이 현행 시행일 앞이면 그날 시행 중이던 판으로
     const past = await once(`past|${found.v.law.mst}|${day}`, async () => {
-      const v = (await L.pastVersions(found.v.law)).find((x) => x.effective && x.effective <= day);
+      const list = await withOldNames(await L.pastVersions(found.v.law), found.v.law, [found.v.renamedFrom, found.v.law.previousName], (l) => L.pastVersions(l));
+      const v = list.find((x) => x.effective && x.effective <= day);
       return v ? { law: await L.loadVersion(v), version: v } : null;
     });
     if (past.e) return past;
     if (!past.v) return { v: { ...found.v, noVersion: true } };
     // 그날 이름이 인용한 이름과 같으면 그때는 바뀌기 전이다
     const nameThen = compact(past.v.law.name);
-    return { v: { law: { ...past.v.law, link: found.v.law.link }, current: found.v.law, renamedFrom: found.v.renamedFrom && nameThen !== compact(display) ? found.v.renamedFrom : null, abbrev: found.v.abbrev, wholeRevision: found.v.wholeRevision, then: past.v.version } };
+    return { v: { law: { ...past.v.law, link: found.v.law.link }, current: found.v.law, renamedFrom: nameThen === compact(display) ? null : found.v.renamedFrom ?? (compact(found.v.law.name) === compact(display) ? display : null), // 지금 이름으로 적었어도 그날 이름이 달랐으면 알린다
+      abbrev: found.v.abbrev, wholeRevision: found.v.wholeRevision, then: past.v.version } };
+  };
+
+  // 같은 줄에서 같은 인용이 되풀이되면 뒤 글 대조는 한 번만 — 결과가 같다
+  const nearSeen = new Map(); // 줄 글 → (이름|자리 → 결과)
+  const near = (c, loc, shown, title, body) => {
+    const m = nearSeen.get(c.context) ?? new Map();
+    nearSeen.set(c.context, m);
+    const k = `${shown}|${JSON.stringify(loc)}`;
+    if (!m.has(k)) m.set(k, checkNear(nearLoc(c.context, loc, shown), title, body));
+    return m.get(k);
   };
 
   const items = [];
@@ -287,9 +332,9 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
     if (lawNameKind(compact(shown)) === 'no' && !isLocal(shown)) continue;
     if (c.pastVersion) continue; // 공포번호로 옛 판을 밝힌 인용은 현행과 맞대지 않는다
     const where = c.article?.label ?? null;
-    const sentence = cut(c.context, 160);
+    const quote = (loc) => aroundCite(c.context, shown, loc ? locText(loc) : '');
     const locs = (c.locs ?? []).filter((l) => l.jo && !l.annex && !l.inRange);
-    const base = (loc) => ({ cited: `「${shown}」${loc ? ' ' + locText(loc) : ''}`, where, sentence, ...(c.sameRef ? { note: `“${c.sameRef.word}”을(를) 앞 인용 「${shown.replace(/\s*시행(?:령|규칙)$/, '')}」${c.sameRef.word.includes('시행') || /영|규칙/.test(c.sameRef.word) ? '의 하위법령' : ''}으로 읽었습니다${c.sameRef.guessed ? '(짐작 — 원문에서 가리키는 법령을 확인하세요)' : ''}.` } : {}), ...(/^약칭/.test(c.via ?? '') ? { note: `글에서 정한 ${c.via}을(를) 「${shown}」로 읽었습니다.` } : {}) });
+    const base = (loc) => ({ cited: `「${shown}」${loc ? ' ' + locText(loc) : ''}`, where, sentence: quote(loc), ...(c.sameRef ? { note: `“${c.sameRef.word}”을(를) 앞 인용 「${shown.replace(/\s*시행(?:령|규칙)$/, '')}」${c.sameRef.word.includes('시행') || /영|규칙/.test(c.sameRef.word) ? '의 하위법령' : ''}으로 읽었습니다${c.sameRef.guessed ? '(짐작 — 원문에서 가리키는 법령을 확인하세요)' : ''}.` } : {}), ...(/^약칭/.test(c.via ?? '') ? { note: `글에서 정한 ${c.via}을(를) 「${shown}」로 읽었습니다.` } : {}) });
     const keyOf = (loc) => `${compact(shown)}|${loc ? locText(loc) : ''}`;
     const forEachLoc = (fn) => (locs.length ? locs.forEach(fn) : fn(null));
 
@@ -323,7 +368,7 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
         const a = ord.v.articles.find((x) => x.jo === loc.jo && (x.joSub || 0) === (loc.joSub || 0));
         const ev = a ? cut(`${a.label}${a.title ? `(${a.title})` : ''} ${String(a.text).replace(/^\s*제\d+조(?:의\d+)?\s*(?:\([^)]*\))?\s*/, '')}`, 140) : null;
         if (bad) { push(keyOf(loc), { ...base(loc), status: bad.type, why: bad.type === 'deleted' ? '삭제된 조입니다.' : bad.why, evidence: bad.type === 'deleted' ? bad.why : ev, link }); continue; }
-        const { title: tm, miss } = checkNear(nearLoc(c.context, loc, shown), a?.title, a?.text ?? '');
+        const { title: tm, miss } = near(c, loc, shown, a?.title, a?.text ?? '');
         if (miss.length || tm) push(keyOf(loc), { ...base(loc), status: 'drift', why: [tm ? `적은 조 제목 “${tm}”과(와) 지금 조 제목 “${a.title}”이(가) 다릅니다.` : '', miss.length ? `인용 뒤에 적은 ${miss.map((x) => `“${x.shown}”`).join(', ')}이(가) 그 조문에 없습니다.` : ''].filter(Boolean).join(' '), evidence: ev, link });
         else push(keyOf(loc), { ...base(loc), status: 'ok', evidence: ev, link });
       }
@@ -364,7 +409,7 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
       forEachLoc((loc) => {
         const ev = loc ? evidenceOf(law, loc) : null;
         const t = loc && !r.wholeRevision ? locIssue(law, loc) : null;
-        const why = `${r.then ? '기준일에 시행 중이던 판의' : '지금'} 이름은 「${law.name}」입니다(${dot(law.effective)} 시행).${r.wholeRevision ? ' 그 사이 전부개정이 있어 조 번호가 바뀌었을 수 있습니다. 지금 법에서 같은 내용의 조를 찾아 인용하세요.' : ''}${t && t !== 'soleHang' ? ` 지금 법에서는 ${locText(loc)}${t.startsWith('deleted') ? '가 삭제되었습니다' : '가 없습니다'}.` : ''}`;
+        const why = `${r.then ? '기준일에 시행 중이던 판의' : '지금'} 이름은 「${law.name}」입니다(${dot(law.effective)} 시행).${r.wholeRevision ? ' 그 사이 전부개정이 있어 조 번호가 바뀌었을 수 있습니다. 지금 법에서 같은 내용의 조를 찾아 인용하세요.' : ''}${t && t !== 'soleHang' ? ` 지금 법에서는 ${locText(loc)}${iGa(locText(loc))} ${t.startsWith('deleted') ? '삭제되었습니다' : '없습니다'}.` : ''}`;
         push(keyOf(loc), { ...base(loc), status: 'renamed', why, nowName: law.name, ...(ev ? { evidence: ev } : {}), link: lawLink });
       });
       continue;
@@ -375,12 +420,12 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
       const ev = evidenceOf(law, loc);
       const link = lawLink ? `${lawLink}/${encodeURIComponent(joLabel(loc))}` : null;
       // 이름은 그대로인데 내용 일부가 다른 법으로 옮겨 간 법(분법) — 없는 조·항은 옮겨 갔을 수 있다
-      if (split && t && t !== 'soleHang') { push(keyOf(loc), { ...base(loc), status: 'split', why: `현행 법령에 ${locText(loc)}${t.startsWith('deleted') ? '가 삭제되었습니다' : '가 없습니다'}. ${split.date ? `${split.date} ` : ''}법이 나뉘어 내용 일부가 ${split.also.map((n) => `「${n}」`).join(', ')}(으)로 옮겨 갔습니다. 인용한 내용이 어느 법에 있는지 확인하세요.`, candidates: [law.name, ...split.also], evidence: cut(split.basis, 140) || null, link: lawLink, ...extra }); continue; }
+      if (split && t && t !== 'soleHang') { push(keyOf(loc), { ...base(loc), status: 'split', why: `현행 법령에 ${locText(loc)}${iGa(locText(loc))} ${t.startsWith('deleted') ? '삭제되었습니다' : '없습니다'}. ${split.date ? `${split.date} ` : ''}법이 나뉘어 내용 일부가 ${split.also.map((n) => `「${n}」`).join(', ')}(으)로 옮겨 갔습니다. 인용한 내용이 어느 법에 있는지 확인하세요.`, candidates: [law.name, ...split.also], evidence: cut(split.basis, 140) || null, link: lawLink, ...extra }); continue; }
       if (t === 'missingArticle' || t === 'missingPart') { push(keyOf(loc), { ...base(loc), status: 'noLoc', why: rangeOf(law, loc, t) || '현행 법령에 그 조·항·호가 없습니다.', ...(t === 'missingPart' && ev ? { evidence: ev } : {}), link: lawLink, ...extra }); continue; }
       if (t === 'deletedArticle' || t === 'deletedPart') { push(keyOf(loc), { ...base(loc), status: 'deleted', why: t === 'deletedArticle' ? '삭제된 조입니다.' : '삭제된 항·호입니다.', evidence: ev, link, ...extra }); continue; }
       // 번호는 있다 — 인용 뒤 숫자·조 제목·이름이 그 조문과 맞는지
       const a = artOf(law, loc);
-      const { title: tm, miss } = checkNear(nearLoc(c.context, loc, shown), unitOf(law, loc)?.title ?? a?.title, a?.text ?? '');
+      const { title: tm, miss } = near(c, loc, shown, unitOf(law, loc)?.title ?? a?.title, a?.text ?? '');
       const d = contentDrift(law, loc, c.context);
       const whys = [
         tm ? `적은 조 제목 “${tm}”과(와) 지금 조 제목 “${unitOf(law, loc)?.title ?? a?.title}”이(가) 다릅니다.` : '',

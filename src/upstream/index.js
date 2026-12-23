@@ -11,7 +11,7 @@
  */
 import { getOrdinance, findLaw, getOldAndNew, revisionsSince } from '../law/api.js';
 import { citedLaws } from '../impact/citations.js';
-import { isLocalName, locText, checkLoc } from '../checkup/index.js';
+import { isLocalName, locText, locIssue } from '../checkup/index.js';
 import { kstToday } from '../config.js';
 import { clip } from '../bill/text.js';
 
@@ -37,8 +37,9 @@ export async function upstreamCheck(mst, { log = () => {} } = {}) {
   const groups = new Map();
   for (const c of citedLaws(ord)) {
     if (!STATUTE.test(c.name) || isLocalName(c.display)) continue;
-    const g = groups.get(c.name) ?? { display: c.display, locs: new Map(), places: [] };
-    for (const l of c.locs) if (l.jo && !l.annex) g.locs.set(joKey(l), l);
+    const g = groups.get(c.name) ?? { display: c.display, locs: new Map(), all: new Map(), places: [] };
+    // 조마다 하나(locs)와 항ㆍ호까지 모두(all) — 같은 조를 “제5조제9항”, “제5조제1항”으로 두 번 인용하면 앞 것의 깨진 인용이 가려졌다(2026. 12. 22.)
+    for (const l of c.locs) if (l.jo && !l.annex) { g.locs.set(joKey(l), l); if (!l.inRange) g.all.set(locText(l), l); }
     g.places.push({ article: `${c.article.label}${c.article.title ? `(${c.article.title})` : ''}`, where: c.locs.filter((l) => l.jo).map(locText).join(', '), context: c.context });
     groups.set(c.name, g);
   }
@@ -76,7 +77,7 @@ async function checkLaw(g, ord, today, log) {
       // 날짜와 상관없이: 인용한 조·항·호가 지금 법에 있는지 (조례가 그 뒤 다른 이유로 개정돼 시행일이 늦어진 경우도 잡는다)
       //   “항이 하나뿐인 조를 제1항으로 인용”(soleHang)은 깨진 인용이 아니라 문구만 고칠 것 — minor로 따로 둔다(전반검토3 안티그래비티 18: 전에는 broken에 why 없이 들어갔다)
       const BROKEN = { missingArticle: '없는 조', deletedArticle: '삭제된 조', missingPart: '없는 항·호', deletedPart: '삭제된 항·호' };
-      const checked = [...g.locs.values()].map((l) => ({ where: locText(l), why: checkLoc(law, l) })).filter((x) => x.why);
+      const checked = [...g.all.values()].map((l) => ({ where: locText(l), why: locIssue(law, l) })).filter((x) => x.why);
       const broken = checked.filter((x) => BROKEN[x.why]).map((x) => ({ where: x.where, why: BROKEN[x.why] }));
       const minor = checked.filter((x) => !BROKEN[x.why]).map((x) => ({ where: x.where, why: x.why === 'soleHang' ? '항이 하나뿐인 조를 “제1항”으로 인용' : x.why }));
       const oan = await getOldAndNew(law.name, law.lawId).catch(() => null);
@@ -92,7 +93,7 @@ async function checkLaw(g, ord, today, log) {
         broken, ...(minor.length ? { minor } : {}),
         revision: oan ? { effective: oan.after.effective, kind: oan.after.kind, before: oan.before.effective, future: oan.after.effective > today, overlap: oan.overlap } : null,
         since: changedAfter ? await revisionsSince(law.name, law.lawId, ord.effective).catch(() => null) : 0,
-        changes: changedAfter ? changes : [], places: g.places, citedLocs: [...g.locs.values()].map(locText),
+        changes: changedAfter ? changes : [], places: g.places, citedLocs: [...g.all.keys()],
       };
   } catch (e) { return { name: g.display, cited: g.display, status: 'error', error: e.message, changes: [], places: g.places }; }
 }

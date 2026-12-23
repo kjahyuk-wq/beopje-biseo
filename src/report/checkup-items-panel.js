@@ -73,6 +73,7 @@ body.p-fold .ord .it>.it-where{padding-left:12px}
 body.p-fold .sum3{grid-template-columns:1fr}
 body.p-fold .s-kinds{display:none}
 }
+@media screen and (max-width:899.98px){.it-head{display:none}}
 @media print{.dp,.dp-handle,.it-head{display:none!important}}
 `;
 

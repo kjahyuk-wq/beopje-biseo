@@ -146,6 +146,7 @@ export async function costAttachments({ home, bill, reason, which = '둘 다', a
       붙임_서류_근거: rule ? `${LAW78}, 「${rule.name}」${[rule.itemsAt, rule.exemptAt].filter(Boolean).length ? ' ' + [rule.itemsAt, rule.exemptAt].filter(Boolean).join('·') : ''}` : `${LAW78} (${home.org} 비용추계 조례를 찾지 못함)`,
       ...(rule?.link ? { 붙임_서류_조례_주소: rule.link } : {}),
       서식_확인: docs.map((d) => `${d.title}: ${d.checked === 'items' ? '조례가 정한 항목만 옮김, 서식 칸 배치는 확인 필요' : '서식 확인 필요(서식 이름만)'}`),
+      ...(/규칙안$/.test(String(bill)) ? { 붙임_서류_알림: '규칙안은 의회에 내는 의안이 아니어서 보통 비용추계서를 붙이지 않습니다(우리 판단). 기관 조례를 확인하세요.' } : {}),
       빈칸: '비용 숫자, 연도별 표, 재원조달 방안, 미첨부 사유 표시는 비워 두었습니다. 담당자가 채웁니다.',
     },
   };
@@ -167,7 +168,6 @@ async function costDocsHwpx(args) {
     결과: `한글 파일 ${made.length}개를 만들었습니다.`,
     만든_파일: made,
     ...out,
-    ...(/규칙안$/.test(bill) ? { 알림: '규칙안은 의회에 내는 의안이 아니어서 보통 비용추계서를 붙이지 않습니다(우리 판단). 기관 조례를 확인하세요.' } : {}),
     ...noteOf(notes),
     주의: '만든 파일은 초안입니다. 서식은 기관 조례 원문 서식에 맞춰 확인하세요. 법률 자문이 아닙니다.',
   }, made);

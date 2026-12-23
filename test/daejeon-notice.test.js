@@ -335,3 +335,14 @@ test('법령이 아닌 기관 내부 규정은 참고(지침 목록) — 중구 
   const { unregisteredGuide } = await import('../src/checkup/index.js');
   for (const n of ['대한적십자사봉사회시행규칙', '민방위교육 추진지침', '여신관리규정']) assert.equal(unregisteredGuide(n, '')?.why, 'known', n);
 });
+
+test('주요내용 머리 번호 떼기 — “1.5배”, “2027. 1. 1.부터”의 숫자는 번호로 보고 떼지 않는다(예고문의 수치ㆍ날짜가 바뀜)', () => {
+  const mainPoints = ['1.5배 이내로 이용료를 올림', '2027. 1. 1.부터 새 요금을 적용함', '10. 1.부터 접수를 받음', '0.5퍼센트를 감면함', '1. 위원 수를 늘림', '가. 목적을 정함', '2) 정의를 둠', '3. 2명으로 줄임'];
+  const want = ['가. 1.5배 이내로 이용료를 올림', '나. 2027. 1. 1.부터 새 요금을 적용함', '다. 10. 1.부터 접수를 받음', '라. 0.5퍼센트를 감면함', '마. 위원 수를 늘림', '바. 목적을 정함', '사. 정의를 둠', '아. 2명으로 줄임'];
+  for (const org of ['대전광역시', '충청북도', '대전광역시 중구']) {
+    const lines = buildNotice({ lawName: `${org} 시설 조례`, billTitle: `${org} 시설 조례 일부개정조례안`, org, reason: 'x', mainPoints }).lines.map((l) => l.trim());
+    for (const w of want) assert.ok(lines.includes(w), `${org}: ${w}`);
+  }
+  const sheet = daejeonSheet({ mainPoints }).lines;
+  for (const w of want) assert.ok(sheet.includes(w), `의안 쪽: ${w}`);
+});

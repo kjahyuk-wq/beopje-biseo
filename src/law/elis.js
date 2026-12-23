@@ -13,7 +13,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { lawOc } from './api.js';
+import { lawOc, charOf } from './api.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CACHE_DIR = path.join(process.env.LAW_CACHE_DIR ? path.resolve(process.env.LAW_CACHE_DIR) : path.join(ROOT, 'out', '.cache'), 'elis');
@@ -47,7 +47,7 @@ function htmlText(html) {
   return String(html ?? '')
     .replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<\/(p|div|tr|li)>|<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, ' ')
-    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(+d)).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => charOf(+d)).replace(/&#x([0-9a-f]+);/gi, (_, h) => charOf(parseInt(h, 16)))
     .replace(/&([a-z]+);/gi, (m, n) => ent[n] ?? m)
     .split('\n').map((l) => l.replace(/[ \t ]+/g, ' ').trim()).filter(Boolean).join('\n');
 }

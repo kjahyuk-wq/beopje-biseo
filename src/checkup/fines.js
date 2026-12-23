@@ -41,11 +41,16 @@ const OTHER_HEAD = /건수(?!\s*별)|[율률]\s*(?:\(|$)|%|％|퍼센트|가산|
 // 감경·체납·가산·사용료·수수료 기준만 적은 별표 — 제목에 “부과”가 함께 있으면(과태료 부과 및 감경 기준) 과태료 별표다
 const OTHER_CAPTION = /감경|경감|체납|가산|사용료|수수료/;
 const UNIT_MAN = /단위\s*[:：]?\s*만\s*원|\(\s*만\s*원\s*\)/;
+const UNIT_BAENGMAN = /단위\s*[:：]?\s*백\s*만\s*원|\(\s*백\s*만\s*원\s*\)/;
 const UNIT_CHEON = /단위\s*[:：]?\s*천\s*원|\(\s*천\s*원\s*\)/;
 const UNIT_WON = /단위\s*[:：]?\s*원|\(\s*원\s*\)/;
 // 글에 적힌 단위 — 만원 1만, 천원 1천, 원 1, 적지 않았으면 null
-const unitIn = (t) => (UNIT_MAN.test(t) ? 1e4 : UNIT_CHEON.test(t) ? 1e3 : UNIT_WON.test(t) ? 1 : null);
+const unitIn = (t) => (UNIT_BAENGMAN.test(t) ? 1e6 : UNIT_MAN.test(t) ? 1e4 : UNIT_CHEON.test(t) ? 1e3 : UNIT_WON.test(t) ? 1 : null);
 export const cellText = (c) => String(c ?? '').trim();
+// 금액 칸 글 — “금 500,000원정”의 앞뒤 말을 뗀다
+const wonText = (cell) => hanWon(String(cell ?? '').trim()).replace(/^(?:일)?금\s*(?=\d)/, '').replace(/원\s*정$/, '원');
+// 합계 줄 — 위반 행위 하나의 금액이 아니다
+const SUM_ROW = /^(?:합\s*계|총\s*계|소\s*계|계)$/;
 /**
  * 표의 금액 칸과 단위 (3차 검토 2·3)
  *   금액 칸 — 칸 머리(금액도 조문도 없는 위 세 줄까지)에 금액·과태료·1차·1회·부과가 있고, 위반 행위·근거 칸도 건수·가산율·감경·체납·사용료 칸도 아닌 것
@@ -89,8 +94,9 @@ export function annexFineWon(annex, fineOnly = false) {
     const { cols, other, unitOf, notFine } = amountCols(table, around);
     if (notFine) continue;
     for (const row of table) {
+      if (SUM_ROW.test(cellText(row.find((c) => cellText(c))))) continue;
       row.forEach((cell, j) => {
-        const c = hanWon(String(cell ?? '').trim());
+        const c = wonText(cell);
         if (WON_CELL.test(c)) { if (fineOnly ? cols.includes(j) : !other.includes(j)) max = Math.max(max, parseWon(c)); }
         else if (cols.includes(j) && unitOf(j) && /^\d[\d,]*(?:\.\d+)?$/.test(c)) max = Math.max(max, Math.round(parseFloat(c.replace(/,/g, '')) * unitOf(j)));
       });
@@ -101,7 +107,7 @@ export function annexFineWon(annex, fineOnly = false) {
 
 export const NUM_CELL = /^\d[\d,]*(?:\.\d+)?$/;
 // 머리 줄 — 금액(○○원·맨 숫자)도, 조문(제○조)도 없는 줄
-export const isHeadRow = (row) => !row.some((cell) => { const c = hanWon(String(cell ?? '').trim()); return WON_CELL.test(c) || NUM_CELL.test(c) || LOC_IN.test(c); });
+export const isHeadRow = (row) => !row.some((cell) => { const c = wonText(cell); return WON_CELL.test(c) || NUM_CELL.test(c) || LOC_IN.test(c); });
 export const BASIS_HEAD = /근거|법\s*조문|해당\s*조문|관련\s*조문/;
 const LOC_IN = /제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*제\s*(\d+)\s*항)?/;
 /**
@@ -163,6 +169,8 @@ export function annexRowsOver(annex, law, jo, fallback = null) {
 //   금액을 스스로 적은 조는 fineLawItems에서 건너뛰지 않는다 — 그 금액은 맞대야 한다
 const IMPOSE_VERB = '부과\\s*(?:한다|할\\s*수\\s*있다|하여야|하되|하며|하고(?!자)|[ㆍ·\\u318D\\u00B7\\u30FB]\\s*징수)';
 const IMPOSE = new RegExp(`과태료(?:를|는|의)?[^.。\\n]{0,40}?${IMPOSE_VERB}|과태료(?:의|를)?\\s*부과\\s*기준|과태료\\s*금액|별표[^.。\\n]{0,15}(?:와|과)\\s*같다|별표[^.。\\n]{0,30}?(?:${IMPOSE_VERB}|부과\\s*(?:기준|금액))`);
+// 저장본 조문은 호가 한 줄로 붙어 온다(“… 부과ㆍ징수한다.1. … 자: 100만원2. … 자: 500만원”) — 호마다 줄을 나눠 금액표로 읽는다(2026. 12. 22.)
+const hoLines = (t) => String(t).replace(/(?<=[다.:원함자]|호)\s*(?=\d{1,2}(?:의\d+)?\.\s*[가-힣「“])/g, '\n');
 export const EXEMPT_ONLY = (t) => /과태료(?:를|의)?[^.。\n]{0,30}?(?:부과하지\s*(?:아니|않)|면제|감경|경감)/.test(t) && !IMPOSE.test(t);
 // “법 제49조제5항을 제외한 이 조례 위반 행위에 대하여” — 그 조문은 이 과태료의 근거가 아니다(동두천시)
 export const EXCLUDED = (t, l) => new RegExp(`제\\s*${l.jo}\\s*조${l.joSub ? `\\s*의\\s*${l.joSub}` : ''}${l.hang ? `\\s*제\\s*${l.hang}\\s*항` : ''}\\s*(?:을|를)?\\s*제외`).test(t);
@@ -190,7 +198,7 @@ export async function fineLawItems(cites, fineTexts, loadAnnexes = async () => [
     const caps = (c.locs ?? []).filter((l) => !EXCLUDED(text, l)).map((l) => ({ l, cap: lawFineCap(law, l) })).filter((x) => x.cap);
     if (!caps.length) continue;
     const best = caps.reduce((m, x) => (x.cap.won > m.cap.won ? x : m));
-    let mine = fineWon(text), from = '', capOver = null;
+    let mine = fineWon(hoLines(text)), from = '', capOver = null;
     // 면제·감경만 적은 조 — 스스로 적은 금액이 없을 때만 건너뛴다(금액이 있으면 그 금액은 맞대야 한다)
     if (!mine && EXEMPT_ONLY(text)) continue;
     // 조례 별표를 가리켰으면 그 금액도 — 본문 금액과 큰 쪽으로. “영 제51조제1항 별표 4”처럼 법령 별표를 가리킨 것은 조례 별표가 아니다

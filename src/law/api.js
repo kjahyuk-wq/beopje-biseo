@@ -325,7 +325,9 @@ async function fetchApi(url, oc, cacheFile) {
 
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const ymd = (s) => (s && /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}` : s || '');
-const stripTags = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&');
+/** 문자 번호 → 글자 (𠮷처럼 번호가 큰 한자도). 없는 번호는 뺀다 */
+export const charOf = (n) => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '');
+const stripTags = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n) => charOf(Number(n))).replace(/&amp;/g, '&');
 
 /**
  * 본문에 lawName이 들어 있는 자치법규 후보. 법제처 본문검색은 낱말 단위라 엉뚱한 것도 섞이므로
@@ -348,7 +350,7 @@ export async function searchOrdinanceCandidates(lawName, { region = '대전', sc
       if (!orgMatch(org, R, scope, only)) continue;
       const mst = r.자치법규일련번호;
       if (!mst || seen.has(mst) || !r.자치법규ID) continue; // ID 없는 행은 같은 법규의 중복 표시
-      seen.set(mst, { mst, id: r.자치법규ID, name: r.자치법규명, kind: r.자치법규종류, org, effective: ymd(r.시행일자), revision: r.제개정구분명 });
+      seen.set(mst, { mst, id: r.자치법규ID, name: ordTitle(r.자치법규명), kind: r.자치법규종류, org, effective: ymd(r.시행일자), revision: r.제개정구분명 });
     }
     if (page * 100 >= total) break;
   }
@@ -375,7 +377,7 @@ export async function searchOrdinanceByTitle(query, { region = '대전', scope =
       const org = String(r.지자체기관명 || '').trim();
       if (!orgMatch(org, R, scope, only)) continue;
       if (!r.자치법규ID || out.has(r.자치법규일련번호)) continue;
-      out.set(r.자치법규일련번호, { mst: r.자치법규일련번호, name: r.자치법규명, kind: r.자치법규종류, org, effective: ymd(r.시행일자) });
+      out.set(r.자치법규일련번호, { mst: r.자치법규일련번호, name: ordTitle(r.자치법규명), kind: r.자치법규종류, org, effective: ymd(r.시행일자) });
     }
     if (out.size >= limit || page * 100 >= Number(body.totalCnt ?? 0)) break;
   }
@@ -400,7 +402,7 @@ export async function ordinanceVersions(name, org, { max = 80 } = {}) {
     if (page * 100 >= Number(body.totalCnt ?? 0)) break;
   }
   const own = (r) => !org || lawKey(r.지자체기관명) === lawKey(org);
-  const ids = new Set(rows.filter((r) => own(r) && lawKey(r.자치법규명) === key).map((r) => String(r.자치법규ID)));
+  const ids = new Set(rows.filter((r) => own(r) && lawKey(ordTitle(r.자치법규명)) === key).map((r) => String(r.자치법규ID)));
   const seen = new Map();
   for (const r of rows) if (own(r) && ids.has(String(r.자치법규ID)) && r.자치법규일련번호 && !seen.has(r.자치법규일련번호)) seen.set(r.자치법규일련번호, { mst: r.자치법규일련번호, effective: ymd(r.시행일자), revision: r.제개정구분명 ?? '', promulgated: ymd(r.공포일자), no: r.공포번호 ? String(r.공포번호) : '' });
   return [...seen.values()].sort((a, b) => b.effective.localeCompare(a.effective)).slice(0, max);
@@ -466,6 +468,13 @@ export async function getLaw(name) {
   return pick ? loadLaw(pick) : null;
 }
 
+/**
+ * 법제처는 열여섯째 항부터 ⑯ 대신 “<16>”으로 적어 보낸다(항번호 칸과 항 글 머리 둘 다) — 다른 항처럼 동그라미 번호로 바꾼다.
+ * 그대로 두면 꺾쇠 꼬리표로 지워져 항 번호를 잃고, 있는 항을 “없는 항”으로 띄운다
+ * (「화물자동차 운수사업법」 제11조제20항 — 충청북도 화물자동차 운수사업법 위반행위 신고포상금 지급에 관한 조례 제2조)
+ */
+const circledHang = (v) => String(v ?? '').replace(/^\s*<(\d{1,2})>/, (m, n) => CIRCLED[n - 1] ?? m);
+
 /** 검색 결과 한 줄(법령일련번호·법령명한글·시행일자·소관부처명) → 본문 */
 async function loadLaw(pick) {
   const j = await callApi('/DRF/lawService.do', { target: 'law', type: 'JSON', MST: pick.법령일련번호 });
@@ -473,7 +482,7 @@ async function loadLaw(pick) {
   const articles = arr(L.조문?.조문단위).filter((a) => a.조문여부 === '조문').map((a) => {
     const lines = [stripTags(a.조문내용).trim()];
     for (const hg of arr(a.항)) {
-      if (hg.항내용) lines.push(stripTags(arr(hg.항내용).join(' ')).trim());
+      if (hg.항내용) lines.push(stripTags(circledHang(arr(hg.항내용).join(' '))).trim());
       for (const ho of arr(hg.호)) {
         lines.push(stripTags(arr(ho.호내용).join(' ')).trim());
         for (const mk of arr(ho.목)) lines.push(stripTags(arr(mk.목내용).join(' ')).trim());
@@ -485,7 +494,7 @@ async function loadLaw(pick) {
   // 조문 구조(건강검진에서 인용한 항·호가 있는지 볼 때): 조 → { deleted, hangs: {항번호: [호 키]}, deletedParts: ['항-호'] }
   // 항이 없는 조의 호는 항 0에. “1. 삭제” “② 삭제”처럼 번호만 남은 항·호는 deletedParts에 (호 키가 비면 항 전체)
   const structure = {};
-  const isDeleted = (s) => /^\s*(?:[①-⑳㉑-㉟㊱-㊿]|\d+(?:의\d+)?\.)?\s*삭제\s*(?:<[^>]*>)?\s*$/.test(stripTags(arr(s).join(' ')));
+  const isDeleted = (s) => /^\s*(?:[①-⑳㉑-㉟㊱-㊿]|\d+(?:의\d+)?\.|[가-힣]\.)?\s*(?:삭제|\(삭제\))\s*(?:<[^>]*>)?\s*$/.test(stripTags(arr(s).join(' ')));
   for (const a of arr(L.조문?.조문단위).filter((x) => x.조문여부 === '조문')) {
     const jo = +a.조문번호, joSub = +(a.조문가지번호 || 0);
     const hangs = {}, deletedParts = [], moks = {};
@@ -493,9 +502,11 @@ async function loadLaw(pick) {
     const texts = {};
     const flat = (v) => stripTags(arr(v).join(' ')).trim();
     for (const hg of arr(a.항)) {
-      const n = CIRCLED.indexOf(String(hg.항번호 ?? '').trim()) + 1;
-      if (n && hg.항내용 && isDeleted(hg.항내용)) deletedParts.push(`${n}-`);
-      texts[`${n}-`] = [texts[`${n}-`], flat(hg.항내용), ...arr(hg.호).flatMap((h) => [flat(h.호내용), ...arr(h.목).map((mk) => flat(mk.목내용))])].filter(Boolean).join('\n');
+      // 번호 칸이 빈 항은 0 — ''.indexOf는 0이라 그대로 찾으면 항 없는 조의 호가 제1항 밑으로 들어간다
+      const no = circledHang(hg.항번호).trim(), n = no ? CIRCLED.indexOf(no) + 1 : 0;
+      const hangText = circledHang(arr(hg.항내용).join(' '));
+      if (n && hg.항내용 && isDeleted(hangText)) deletedParts.push(`${n}-`);
+      texts[`${n}-`] = [texts[`${n}-`], flat(hangText), ...arr(hg.호).flatMap((h) => [flat(h.호내용), ...arr(h.목).map((mk) => flat(mk.목내용))])].filter(Boolean).join('\n');
       const hos = arr(hg.호).map((h) => {
         const b = String(h.호번호 ?? '').replace(/\.$/, '').trim();
         const key = b && !b.includes('의') && +h.호가지번호 ? `${b}의${+h.호가지번호}` : b;
@@ -604,6 +615,8 @@ export async function pastVersions(law) {
   const rows = (await lawHistory(String(law.name).trim()))
     .filter((r) => (law.lawId && r.법령ID ? String(r.법령ID) === String(law.lawId) : lawKey(r.법령명한글) === key)
       && String(r.법령일련번호) !== String(law.mst) && (!now || String(r.시행일자) < now));
+  // 한 판에 시행일이 여럿이면(조별 시행일) 가장 이른 날이 그 판의 시행일 — 목록 차례에 기대지 않는다
+  rows.sort((a, b) => String(b.시행일자).localeCompare(String(a.시행일자)));
   return [...new Map(rows.map((r) => [String(r.법령일련번호), r])).values()]
     .map((r) => ({ mst: String(r.법령일련번호), name: r.법령명한글, lawId: r.법령ID ?? null, effective: ymd(r.시행일자), promulgated: ymd(r.공포일자), kind: r.제개정구분명 ?? '' }))
     .sort((a, b) => b.effective.localeCompare(a.effective) || b.promulgated.localeCompare(a.promulgated));
@@ -827,6 +840,12 @@ export function nameSimilarity(a, b) {
   return (2 * c) / (ga.size + gb.size || 1);
 }
 
+/**
+ * 자치법규 제명 — 기관이 제명 칸에 함께 올린 관리 표시를 뗀다: “○○ 조례 [제명개정 2020. 12. 30.]”, “○○ 조례 [집행정지결정, 대법원 2026쿠1003, 2026.8.13.]”
+ * 그대로 두면 현행 조례를 바르게 인용한 곳이 ‘없는 자치법규’가 되고, 개정문 제명에도 그 표시가 들어간다(청도군ㆍ부산광역시, 2026. 12. 22.)
+ */
+export const ordTitle = (s) => (s == null ? s : String(s).replace(/\s*[[〔［][^\]〕］]*(?:개정|제정|폐지|정지|결정|시행|\d{4}\s*\.)[^\]〕］]*[\]〕］]\s*$/, ''));
+
 /** 법령 이름 맞대기용: 띄어쓰기·가운뎃점 차이는 같은 이름 — 숫자 사이 마침표(“5.18”)도 가운뎃점(“5ㆍ18”)과 같게 */
 export const lawKey = (s) => String(s ?? '').replace(/&#8231;/g, '').replace(/(\d)\s*\.\s*(?=\d)/g, '$1').replace(/[\s·‧∙•ㆍ]/g, '');
 
@@ -891,7 +910,7 @@ export async function listOrgOrdinances(org, region, { onPage = () => {} } = {})
       total = Number(body.totalCnt ?? 0);
       for (const r of arr(body.law)) {
         if (String(r.지자체기관명 || '').trim() !== org || !r.자치법규ID || out.has(r.자치법규일련번호)) continue;
-        out.set(r.자치법규일련번호, { mst: r.자치법규일련번호, name: r.자치법규명, kind: r.자치법규종류, org, effective: ymd(r.시행일자) });
+        out.set(r.자치법규일련번호, { mst: r.자치법규일련번호, name: ordTitle(r.자치법규명), kind: r.자치법규종류, org, effective: ymd(r.시행일자) });
       }
       if (page * 100 >= total) break;
     }
@@ -928,6 +947,12 @@ function articleNo(raw) {
   return { jo: parseInt(s.slice(0, 4), 10), joSub: parseInt(s.slice(4), 10) };
 }
 
+const ordKind = (name, articles) => {
+  if (/규칙$/.test(name)) return '규칙';
+  if (/조례(?:안)?$/.test(name)) return '조례';
+  return /이\s*규칙[은에의]/.test(articles.slice(0, 5).map((a) => a.text).join('\n')) ? '규칙' : '조례';
+};
+
 export async function getOrdinance(mst) {
   // 훈령·예규(“elis:자치법규번호”)는 법제처가 아니라 자치법규정보시스템(ELIS)에서 — 화면의 ‘조례 고치기’에서 고른 훈령(2026. 12. 8.)
   if (/^elis:\d+$/.test(String(mst))) {
@@ -946,9 +971,9 @@ export async function getOrdinance(mst) {
   return {
     mst: info.자치법규일련번호 ?? mst,
     chapters,
-    name: info.자치법규명,
-    // 종류는 'C0002' 같은 코드로 오므로 제명 끝말로 가른다
-    kind: /규칙$/.test(info.자치법규명 ?? '') ? '규칙' : '조례',
+    name: ordTitle(info.자치법규명),
+    // 종류는 'C0002' 같은 코드로 오므로 제명 끝말로 가른다. “… 공무원 행동강령”처럼 끝말로 모르면 본문이 스스로를 부르는 말로(2026. 12. 22.)
+    kind: ordKind(ordTitle(info.자치법규명) ?? '', articles),
     org: info.지자체기관명,
     effective: ymd(info.시행일자),
     promulgated: ymd(info.공포일자), promulgationNo: info.공포번호 ? String(info.공포번호) : '', // 판의 공포일·번호 — 시점별 적용 법령(src/mcp/version.js)

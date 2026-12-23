@@ -28,6 +28,7 @@
   "files": [
     "src/",
     "config/",
+    "data/",
     "templates/",
     "snapshot/law-api.json.gz",
     "snapshot/law-api.meta.json",

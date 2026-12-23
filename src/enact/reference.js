@@ -36,8 +36,8 @@ function stripHome(name, home) {
 
 /** 조례 이름의 핵심어: “대전광역시 경계선지능인 평생교육 지원 조례” → [경계선지능인, 평생교육, 지원] */
 export function coreTerms(name, home = getHome()) {
-  return stripHome(name, home).replace(/\s*조례$/, '')
-    .split(/\s+|에\s*관한|ㆍ|·/).map((t) => t.replace(/(에|의)$/, '').trim()).filter((t) => t.length >= 2 && !GENERIC.has(t));
+  return stripHome(name, home).replace(/\s*조례(?:\s*시행규칙)?\s*(?:안|\(안\))?$/, '')
+    .split(/\s+|에\s*관한|ㆍ|·/).map((t) => (t.length > 2 ? t.replace(/(에|의)$/, '') : t).trim()).filter((t) => t.length >= 2 && !GENERIC.has(t));
 }
 
 // 조례 이름에 흔히 붙는 일반어 — 주제를 가르지 못한다(“디지털 포용 촉진”의 “촉진”이 「산업 디지털 전환 촉진 조례」를 같은 점수로 올리던 것, 24차 L4)
@@ -54,8 +54,14 @@ export function nameScore(target, candidate, home = getHome()) {
 
 /** "평생교육법 제12조", "평생교육법" → { law, articles } */
 function parseLawSpec(spec) {
-  const m = spec.trim().match(/^「?(.+?)」?\s*((?:제\d+조(?:의\d+)?(?:\s*[,ㆍ·및]\s*)?)*)$/);
-  const labels = [...(m?.[2] ?? '').matchAll(/제(\d+)조(?:의(\d+))?/g)].map((x) => `제${x[1]}조${x[2] ? '의' + x[2] : ''}`);
+  // 항ㆍ호와 “부터 … 까지”가 붙어도 조만 읽는다 — “「평생교육법」 제12조제2항”, “제12조부터 제14조까지”(2026. 12. 22.)
+  const m = spec.trim().match(/^「?(.+?)」?\s*(제\d+조(?:의\d+)?(?![가-힣]*법).*)?$/);
+  const labels = [];
+  for (const x of (m?.[2] ?? '').matchAll(/제(\d+)조(?:의(\d+))?(?:(?:\s*제\d+[항호](?:의\d+)?)*\s*(?:부터\s*제(\d+)조(?!의)(?=(?:제\d+[항호](?:의\d+)?)*\s*까지)|내지\s*제(\d+)조(?!의)))?/g)) {
+    labels.push(`제${x[1]}조${x[2] ? '의' + x[2] : ''}`);
+    const to = +(x[3] ?? x[4] ?? 0); // “제12조 내지 제14조”도 범위(2026. 12. 22.)
+    if (to > +x[1] && to - +x[1] <= 30) for (let k = +x[1] + 1; k <= to; k++) labels.push(`제${k}조`);
+  }
   return { name: (m?.[1] ?? spec).trim(), labels };
 }
 
@@ -73,7 +79,7 @@ async function getOwnOrdinance(name, home, L) {
   const found = await L.searchOrdinanceByTitle(name, homeOnly(home));
   const hit = found.find((f) => key(f.name) === key(name));
   if (!hit) return null;
-  const st = structureOrdinance(await L.getOrdinance(hit.mst));
+  const st = structureOrdinance(await L.getOrdinance(hit.mst), { glued: true });
   return {
     name: st.name, effective: st.effective, link: st.link, ordinance: true,
     articles: st.articles.filter((a) => !a.deleted).map((a) => ({
@@ -83,13 +89,22 @@ async function getOwnOrdinance(name, home, L) {
   };
 }
 
+/** “지방자치법 제28조 및 같은 법 시행령 제5조” → 두 법령으로 */
+//   “평생교육법 제12조, 초ㆍ중등교육법 제5조”처럼 다른 법을 이어 적은 것도 나눈다(뒤 법의 조를 앞 법에서 찾던 것, 2026. 12. 22.)
+const NEXT_LAW = /(?<=(?:[조항호]|[조호]의\d+|까지))\s*(?:및|,|ㆍ|와|과)\s*(?=「|(?!같은|동\s*법)[가-힣][가-힣ㆍ·\s]*?(?:법|법률|령|규칙|규정|조례)(?:\s*제\d+조|\s*$))/;
+const splitSpecs = (all) => String(all).split(NEXT_LAW).flatMap((spec) => {
+  const [head, ...rest] = String(spec).split(/\s*(?:및|,|ㆍ|와|과)?\s*같은\s*법\s*(?=시행(?:령|규칙))/);
+  const base = parseLawSpec(head).name.replace(/\s*시행(?:령|규칙)$/, '');
+  return [head, ...rest.map((r) => `${base} ${r}`)];
+});
+
 export async function collectReferences({ name, laws = [], regions, maxSimilar = 5, home = getHome(), lookups = {} }) {
   const L = { getLaw, searchOrdinanceByTitle, getOrdinance, ...lookups };
   regions ??= defaultRegions(home);
   const out = { laws: [], similar: [], existing: null, warnings: [], home: home.org };
   let n = 0;
 
-  for (const spec of laws) {
+  for (const spec of laws.flatMap(splitSpecs)) {
     const { name: lawName, labels } = parseLawSpec(spec);
     let law;
     // 이름이 “조례”로 끝나면 상위 조례 — 우리 기관 자치법규에서 찾는다(시행규칙 제정)
@@ -122,7 +137,7 @@ export async function collectReferences({ name, laws = [], regions, maxSimilar =
       const bare = (s) => String(s).replace(/[\s·ㆍ]/g, '').replace(/안$/, '');
       out.existingSame = mine.some((f) => bare(f.name) === bare(name));
       // 이미 있는 우리 기관 조례는 LLM 근거에 넣지 않고(블라인드), 보고서에서 초안과 조문 구성을 나란히 비교하는 데만 쓴다
-      const st = structureOrdinance(await L.getOrdinance(mine[0].mst));
+      const st = structureOrdinance(await L.getOrdinance(mine[0].mst), { glued: true });
       out.existingOrd = { name: st.name, effective: st.effective, link: st.link, toc: tocOf(st) };
     }
   } catch { /* 무시 */ }
@@ -153,7 +168,7 @@ export async function collectReferences({ name, laws = [], regions, maxSimilar =
   let s = 0;
   for (const c of [...best.values()].sort((a, b) => b.score - a.score).slice(0, maxSimilar)) {
     try {
-      const st = structureOrdinance(await L.getOrdinance(c.mst));
+      const st = structureOrdinance(await L.getOrdinance(c.mst)); // 붙은 호 번호는 나누지 않는다 — AI에 보내는 글이 달라지면 저장된 답(예시)을 못 찾는다. 줄만 안 나뉠 뿐 내용은 같다
       out.similar.push({
         id: `S${++s}`, region: c.region, name: st.name, effective: st.effective, link: st.link, score: c.score,
         toc: tocOf(st),
@@ -176,12 +191,18 @@ export const sameTitle = (a, b) => a === b || (Math.min(a.length, b.length) >= 3
 export function tocMatrix(similar) {
   const rows = [];
   for (const s of similar) {
+    const free = (r) => !(s.id in r.cells);
+    const loose = [];
+    // 제목이 똑같은 조를 모두 먼저 짝짓고, 닮은 제목은 남은 줄에 — 앞의 닮은 조가 똑같은 제목의 줄을 먼저 차지하던 것(2026. 12. 22.)
     for (const a of s.toc) {
-      const k = titleKey(a.title);
-      if (!k) continue;
-      let row = rows.find((r) => sameTitle(r.key, k));
+      const k = titleKey(a.title), row = k && rows.find((r) => r.key === k && free(r));
+      if (row) row.cells[s.id] = a.label; else if (k) loose.push([a, k]);
+    }
+    for (const [a, k] of loose) {
+      // 한 조례의 두 조가 한 줄에 겹치면 뒤의 조가 표에서 사라진다 — 제목이 똑같은 줄부터, 그 칸이 빈 줄에만 넣는다(2026. 12. 22.)
+      let row = rows.find((r) => sameTitle(r.key, k) && free(r));
       if (!row) { row = { key: k, title: a.title, cells: {} }; rows.push(row); }
-      row.cells[s.id] ??= a.label;
+      row.cells[s.id] = a.label;
     }
   }
   return rows.map((r) => ({ ...r, count: Object.keys(r.cells).length })).sort((a, b) => b.count - a.count || rows.indexOf(a) - rows.indexOf(b));

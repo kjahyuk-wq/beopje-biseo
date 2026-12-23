@@ -79,7 +79,7 @@ async function enactmentHwpx(args) {
   if (!result) throw new ToolError(`한글 파일을 만들 자료를 준비하지 못했습니다. ${failed ?? ''}`.trim());
   const { same, pkg } = result;
   const kind = pkg.kind;
-  const base = `${kstStamp()}_${safeFileName(draft.title).slice(0, 80)}`;
+  const base = `${kstStamp()}_${safeFileName(draft.title).slice(0, 60)}`;
   const files = [
     { 종류: `${mode}안 — 의안 앞장, 조문, 부칙`, name: `${base}_${full ? '전부개정' : '제정'}${kind}안${pkg.review}.hwpx` },
     { 종류: pkg.notice.format === 'daejeon' ? '입법예고문 — 대전광역시 본청 서식(공고문, 의안, 조문, 관계법령)' : '입법예고문', name: `${base}_입법예고.hwpx` },

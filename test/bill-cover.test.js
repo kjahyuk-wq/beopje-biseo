@@ -134,3 +134,11 @@ test('앞장 관계법령(17차 검토 1·3): 고친 뒤 글에서, 바꾸는 �
   assert.deepEqual(over.filter((b) => b.pageBreak).map((b) => b.text), ['3. 참고사항']);
   assert.ok(!billCover({ reason: '이유', mainPoints: P(12) }).blocks.some((b) => b.pageBreak)); // 원래 여러 쪽인 긴 앞장은 그대로
 });
+
+test('앞장 주요내용: 머리 번호만 떼고 “1.5배”ㆍ“2027. 1. 1.부터”의 숫자는 그대로 둔다', () => {
+  const mainPoints = ['1.5배까지 가산함', '2027. 1. 1.부터 적용함', '10. 1.부터 시행함', '1. 위원 수를 늘림', '나. 회의 주기를 정함'];
+  const want = ['가. 1.5배까지 가산함', '나. 2027. 1. 1.부터 적용함', '다. 10. 1.부터 시행함', '라. 위원 수를 늘림', '마. 회의 주기를 정함'];
+  for (const lines of [billCover({ mainPoints }).lines, billCover({ mainPoints, kind: '훈령' }).lines]) {
+    for (const w of want) assert.ok(lines.some((l) => l.startsWith(w)), `${w}\n${lines.join('\n')}`);
+  }
+});

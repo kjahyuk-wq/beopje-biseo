@@ -25,7 +25,7 @@ const isLocal = (nm) => /조례(?:\s*시행규칙)?$/.test(nm) || (/규칙$/.tes
 const nameKey = (n) => compact(n).replace(/[ㆍ·•․]/g, '');
 const kindOf = (n) => (/시행규칙$/.test(compact(n)) ? '시행규칙' : /규칙$/.test(compact(n)) ? '규칙' : '조례');
 const hoKey = (l) => `${l.ho}${l.hoSub ? '의' + l.hoSub : ''}`;
-const locText = (l) => `제${l.jo}조${l.joSub ? '의' + l.joSub : ''}${l.hang ? `제${l.hang}항` : ''}${l.ho ? `제${hoKey(l)}호` : ''}`;
+const locText = (l) => `제${l.jo}조${l.joSub ? '의' + l.joSub : ''}${l.hang ? `제${l.hang}항` : ''}${l.ho ? `제${l.ho}호${l.hoSub ? '의' + l.hoSub : ''}` : ''}`;
 
 /**
  * 자치법규 이름의 기관: “대전광역시 사무의 민간위탁 조례” → { sidoKey: '대전', org: '대전광역시' },

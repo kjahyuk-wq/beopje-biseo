@@ -83,6 +83,10 @@ function titleSegs(line, other) {
 export function compareMarks(oldLines, newLines, meta = null) {
   const O = oldLines ?? [], N = newLines ?? [];
   if (isNew(O)) return { old: O.map(whole), new: N.map(whole) };
+  // 첫 항만 지우면(“제3조(위원회) ① <삭  제>”) 밑줄은 ①부터 — 조 번호와 제목은 그대로다
+  const upTo1 = (l) => l?.match(/^\s*제\d+조(?:의\d+)?\((?:[^()]|\([^()]*\))*\)\s*(?=①)/)?.[0];
+  const h1 = isDel(N) && upTo1(N[0]) && upTo1(O[0]);
+  if (h1 && compact(h1) === compact(upTo1(N[0]))) return { old: O.map((l, i) => (i ? whole(l) : [{ s: h1, u: false }, { s: l.slice(h1.length), u: true }])), new: N.map((l) => { const [lead, body] = splitLead(l); return withLead(lead, whole(body)); }) };
   if (isDel(N)) return { old: O.map(whole), new: N.map((l) => { const [lead, body] = splitLead(l); return withLead(lead, whole(body)); }) };
   const anyDash = N.some((l) => DASH_RUN.test(l));
   // 조 제목 표시 (머리 줄)

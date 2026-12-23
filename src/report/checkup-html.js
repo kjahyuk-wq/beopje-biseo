@@ -184,7 +184,8 @@ function reportScript() {
   if (/^https?:$/.test(location.protocol)) [].forEach.call(document.querySelectorAll('article[data-kit-law]'), function (a) {
     var foot = a.querySelector('.it-foot'); if (!foot) return;
     var l = document.createElement('a');
-    l.className = 'kit-go'; l.target = '_top'; l.textContent = '조례 만들기 도우미';
+    l.className = 'kit-go'; l.target = window.self === window.top ? '_top' : '_blank'; l.rel = 'noopener'; // 결과 화면 안(sandbox)에서는 바깥 화면을 옮길 수 없어 새 창으로
+     l.textContent = '조례 만들기 도우미';
     l.href = '/?delegate=' + encodeURIComponent(a.getAttribute('data-kit-law')) + '&at=' + encodeURIComponent(a.getAttribute('data-kit-at') || '');
     foot.appendChild(l);
   });

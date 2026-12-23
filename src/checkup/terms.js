@@ -95,6 +95,8 @@ export function aliasRefsOf(ord, prefixes = []) {
           .filter((at) => at >= p.from)
           // 다시 정의하는 자리(“○○(이하 …)”)는 뺀다
           .filter((at) => !/^\s*\(\s*이하/.test(p.text.slice(at + needle.length)))
+          // 기구 이름의 앞머리(“충청북도지사 공약사업 평가ㆍ자문위원회(이하 …)”)는 기관장을 가리킨 말이 아니다(2026. 12. 22.)
+          .filter((at) => !/^\s+(?!소속|직속|산하)[가-힣·ㆍ]+(?:\s[가-힣·ㆍ]+){0,6}\s*(?<=위원회|협의회|자문단|추진단)\s*\(\s*이하/.test(p.text.slice(at + needle.length)))
           // 역할을 바꿔 읽는 문장은 뺀다 — 그 문장(앞뒤 마침표 사이)에 준용·본다가 있으면
           .filter((at) => !ROLE_SWAP.test(p.text.slice(p.text.lastIndexOf('.', at) + 1, (p.text.indexOf('.', at) + 1) || p.text.length)));
         if (!hits.length) continue;
@@ -136,7 +138,9 @@ export function termRefsOf(ord, dict = loadTerms()) {
       // 옛 제도를 일부러 가리킨 문장(“2019년 6월 30일 이전에 … 장애등급 4급으로 등록된”)도 확인으로 (24차 C13)
       const at = found.hits[0], sent = a.text.slice(a.text.lastIndexOf('.', at - 1) + 1, (a.text.indexOf('.', at) + 1) || a.text.length);
       const past = /\d{4}\s*년[^.]{0,40}?(?:이전|전에|당시|까지)|종전의?/.test(sent);
-      const sure = t.level === 'fix' && !past && !(t.new && body.includes(String(t.new).replace(/\(.*$/, '').trim()));
+      // 법 조문 바로 뒤 괄호 안의 말(“「○○법 시행규칙」 제2조제6호의2(보육시설은 제외한다)”)은 그 법의 글자일 수 있다 — 확인으로(2026. 12. 22.)
+      const quoted = /」\s*제\d+조[^()“”]{0,25}\([^()]*$/.test(a.text.slice(Math.max(0, at - 120), at));
+      const sure = t.level === 'fix' && !past && !quoted && !(t.new && body.includes(String(t.new).replace(/\(.*$/, '').trim()));
       out.push({
         kind: 'term', where: a.label, title: a.title || '', text: snippet(a.text, found.hits[0]), cite: found.word, target: t.new,
         verdict: sure ? 'sure' : 'check',
@@ -148,7 +152,7 @@ export function termRefsOf(ord, dict = loadTerms()) {
       const w = (v.words ?? []).filter((x) => !compact(ord.name ?? '').includes(x) && !defined.has(x)).find((x) => hitsOf(body, x, 'word').length);
       if (!w) continue;
       const at = hitsOf(body, w, 'word')[0];
-      out.push({ kind: 'term', where: a.label, title: a.title || '', text: snippet(a.text, at), cite: w, target: v.standard, verdict: 'check', reason: `“${w}”${eulReul(w)} 법령 용어 “${v.standard}”${iGa(v.standard)} 아닙니다 — ${v.basis ?? ''}` });
+      out.push({ kind: 'term', where: a.label, title: a.title || '', text: snippet(a.text, at), cite: w, target: v.standard, verdict: 'check', reason: `법령 용어는 “${w}”${iGa(w)} 아니라 “${v.standard}”입니다 — ${v.basis ?? ''}` });
     }
   }
   return out;

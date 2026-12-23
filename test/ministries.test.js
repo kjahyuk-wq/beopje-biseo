@@ -381,3 +381,10 @@ test('옛 유형 표본에서 나온 것: “○○부에서 마련한 ○○시
   // 지금 하는 일은 그대로 틀림
   assert.equal(one('구청장은 안전행정부에서 정하는 기준에 따른다.').verdict, 'sure');
 });
+
+test('″…″(분·초 기호)로 따온 다른 법령의 글귀도 따온 자리로 — 충북 지방공무원 여비조례 제5조', () => {
+  const old = loadMinistries().find((x) => x.old === '기획재정부');
+  const at = (t) => ministryHits(t, old).map((h) => h.quoted);
+  assert.deepEqual(at('7. 영 제29조제1항 중 ″인사혁신처장 및 기획재정부장관과 협의하여″, 같은 조 제2항 중 ″인사혁신처장 및 기획재정부장관의 의견을 들어″는 없는 것으로 본다.'), [true, true]);
+  assert.deepEqual(at('도지사(이하 ″도지사″라 한다)는 기획재정부장관과 협의한다.'), [false]);
+});

@@ -101,7 +101,19 @@ export const citedTextOf = (sentence) => {
 
 // ── 문장 가르기 ──
 const stripParen = (s) => { let t = String(s ?? ''), p; do { p = t; t = t.replace(/\([^()]*\)/g, ''); } while (t !== p); return t.replace(/“[^”]*”|"[^"]*"/g, '○'); };
-const sentencesOf = (text) => String(text ?? '').split(/(?<=[다함])\.(?:\s+|$)/).map((s) => s.trim()).filter(Boolean);
+// 괄호 안의 “다.”(“동일한 종(아종을 포함한다. 이하 이 조에서 같다)을 …”)에서는 나누지 않는다 — 주어 없는 토막이 된다. 괄호 짝이 맞지 않으면 예전처럼 나눈다(2026. 12. 22.)
+const sentencesOf = (text) => {
+  const t = String(text ?? ''), out = [];
+  let depth = 0, from = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') { if (--depth < 0) break; }
+    else if (!depth && c === '.' && /[다함]/.test(t[i - 1] ?? '') && /^(?:\s|$)/.test(t.slice(i + 1, i + 2))) { out.push(t.slice(from, i)); from = i + 1; }
+  }
+  const ss = depth ? t.split(/(?<=[다함])\.(?:\s+|$)/) : [...out, t.slice(from)];
+  return ss.map((s) => s.trim()).filter(Boolean);
+};
 
 // ── 누구에게 하는 말인가 ──
 // 행정기관·내부 사람 — 이들에게 지우는 의무는 주민의 의무가 아니다
@@ -112,7 +124,8 @@ const HEAVY_DUTY = /주민등록번호|외국인등록번호|여권번호|운전
 // 지자체 안의 집행기관(정보공개 조례의 ‘의회 및 집행기관’) — 민간ㆍ사업ㆍ위탁 쪽 집행기관은 아니다
 const innerExec = (p) => /집행기관$/.test(String(p ?? '').trim()) && !/민간|사업|위탁|수탁|보조|법인|단체|업체/.test(p);
 // 주어 글에 이런 말이 있으면 내부 사람(위원·임직원이었던 사람의 비밀 유지 등)
-const INSIDER = /직에\s*있었던|위원회의?\s*업무에\s*관여|위원이었던|임직원|공무원|회의에\s*참석한|위원ㆍ|연구단체/;
+// “관리사무를 위임받은 자”는 소속 기관의 장ㆍ읍면장이다(2026. 12. 22.)
+const INSIDER = /(?:사무|권한)(?:을|를)?\s*위임\s*받은|직에\s*있었던|위원회의?\s*업무에\s*관여|위원이었던|임직원|공무원|회의에\s*참석한|위원ㆍ|연구단체/;
 // 꾸밈말 없이 홀로 쓴 “관리자·운영자·대표자” — 그 조례가 정한 공공시설·기구를 맡은 쪽이다(“사유지의 소유자 또는 관리자”는 주민)
 const OPERATOR = /^(?:이\s*경우\s*)?(?:제\d+조[^ ]*\s*(?:에\s*따른\s*)?)?(?:공인의\s*)?(?:각\s*)?(?:관리자|운영자|관리인|대표자|시설장|관리운영자)$/;
 // 사람이 아닌 것 — 끝 글자가 ‘인·원·자’여도 사물이다
@@ -149,7 +162,7 @@ export function subjectBefore(sentence, at) {
   let embedded = 0;
   for (let i = toks.length - 1; i >= 0; i--) {
     const t = toks[i].replace(/[,ㆍ]+$/, '');
-    if (i >= toks.length - 1 && /^(?:있|없|하였|되었|했)음을$/.test(t)) { embedded++; continue; } // 동사 바로 앞의 “있음을/없음을”만 — “수거함을”, “주체임을 인식하여”는 아니다
+    if (i >= toks.length - 2 && /^(?:있|없|하였|되었|했)음을$/.test(t)) { embedded++; continue; } // 동사 바로 앞의 “있음을/없음을”만 — “수거함을”, “주체임을 인식하여”는 아니다
     // “… 미만인 자도 신고를 하여야 한다”의 ‘자도’도 주어다(의견제시 12-0065, 2026. 12. 14.)
     const m = t.match(/^(.*[가-힣)○])(은|는)$/) ?? t.match(/^(.*(?:자|사람|업자|소유자|사업자))(도)$/);
     if (!m) continue;
@@ -222,6 +235,9 @@ export function subjectClass(subj, { residents = null, publics = null, ordName =
   if (/인터넷|홈페이지|전자민원/.test(ordName) && /(?:민원인|발급받은\s*(?:사람|자)|게시자|이용자)$/.test(phrase.trim())) return 'user';
   // 주민참여 조례의 사업 주체 — 지원 사업을 신청하는 쪽. 버리지 않고 이용 관계(참고)로, 관계를 넘는 무거운 의무는 경고로(2026. 12. 14., 15.)
   if (/주민\s*참여/.test(ordName) && /사업\s*주체$/.test(phrase.trim())) return 'user';
+  // 공공 자연휴양림의 관리자, 홍보대사를 맡은 대변인, 개인정보 보호 조례의 개인정보처리자(그 기관) — 행정이거나 행정이 맡긴 쪽(2026. 12. 23.)
+  if ((/휴양림/.test(ordName) && /(?:^|\s)관리자$/.test(phrase.trim()) && !/소유자/.test(phrase)) || (/홍보대사/.test(ordName) && tail === '대변인')
+    || (/개인정보\s*보호/.test(ordName) && /개인정보처리자$/.test(tail))) return 'staff';
   if (/야외\s*운동\s*기구/.test(ordName) && /관리주체$/.test(tail)) return 'staff';
   // 종량제 봉투ㆍ납부필증 판매인 — 조례로 판매를 대행하게 한 사람이다(폐기물관리법 제14조제7항). 준수사항은 대행 관계의 조건이라 참고로 남긴다. 과태료 문장은 그대로 본다(2026. 12. 13.)
   if (/폐기물|종량제|쓰레기/.test(ordName) && /(?:판매인|판매자|판매소|판매업소|판매업자|판매소를운영하는자)$/.test(phrase.replace(/\s+/g, '')) && !/용기/.test(phrase)) return 'staff';
@@ -233,6 +249,8 @@ export function subjectClass(subj, { residents = null, publics = null, ordName =
   // 그 조례가 “관리자란 … 사용자협의회의 대표자를 말한다”처럼 주민 쪽으로 정의해 둔 말이면 주민이다
   if (residents?.has(tail) && OPERATOR.test(phrase.trim())) return 'resident';
   if (INSIDER.test(phrase) || OPERATOR.test(phrase.trim())) return 'admin';
+  // “요금계기를 사용하고자 하는 부서의 장과 동장은 … 사용인가를 받아야 한다” — ‘사용하고자 하는’이 붙었어도 행정 안의 부서다. 줄은 남기고 참고로(2026. 12. 22.)
+  if (/(?:^|\s)(?:[가-힣]{1,4})?부서(?:의\s*(?:장|관계자|담당자)|장)(?:\s*(?:과|및|또는)\s*[읍면동ㆍ·]*장)?$/.test(phrase.trim())) return 'staff';
   const last = tail.split(/\s+/).pop();
   if (PLACE_TAIL.test(last)) return 'resident';
   if (ADMIN.test(last) || ADMIN_UNIT.test(' ' + last) || ADMIN.test(tail)) return 'admin';
@@ -271,7 +289,7 @@ const ONLY_IF = /(?:자|경우|때|사람|업자|업체)(?:에)?만\s[^.]{0,60}?
 const ADMIN_LIMIT = /(?:을|를)\s*(?:제한|금지|중지|정지|폐쇄)(?:할|하게\s*할|시킬)\s*수\s*있(?:다|으며|고)|(?:을|를)\s*(?:제한|금지)하여야\s*한다/g;
 const ORDER = /(?:을|를|도록)\s*(?:명|명령)(?:할\s*수\s*있(?:다|으며|고)|하여야\s*한다|한다)|출입(?:하여|하게\s*하여)[^.]{0,60}?(?:조사|검사|점검|확인)(?:하게\s*)?(?:할|하게\s*할)\s*수\s*있/g;
 // 가산금ㆍ연체금 — 사용료를 늦게 낸 데 물리는 돈도 법률 근거가 필요하다(의견제시 15-0193ㆍ11-0290, 2026. 12. 14.)
-const MONEY = /(과태료|과징금|이행강제금|부담금|가산금|연체금)(?:[^.]{0,40}?(?:을|를))?\s*(?:부과(?:ㆍ징수)?(?:한다|할\s*수\s*있(?:다|으며)|하여야\s*한다|하며)|징수(?:한다|할\s*수\s*있다|하여야\s*한다)|물린다|내야\s*한다|납부하여야\s*한다)|(과태료|과징금|이행강제금)에\s*처한다/g;
+const MONEY = /(과태료|과징금|이행강제금|부담금|가산금|연체금)(?:[^.]{0,40}?(?:을|를))?\s*(?:부과\s*(?:[ㆍ·]\s*징수)?\s*(?:한다|할\s*수\s*있(?:다|으며)|하여야\s*한다|하며|하되)|징수(?:한다|할\s*수\s*있다|하여야\s*한다)|물린다|내야\s*한다|납부하여야\s*한다)|(과태료|과징금|이행강제금)에\s*처한다/g;
 // 시설 사용·지원·위탁 관계에서 행정청이 하는 제한·명령 — 관계의 조건
 const RELATION = /혜택|포상|상영|사용|이용|대관|대여|입장|관람|입주|입소|참가|참여|지원|보조|위탁|수탁|위촉|수강|열람|대부|임대|출연|협약|계약|회원|강의|교육생|인증|지정/;
 // 명령을 받는 쪽이 민간의 소유자·점유자·사업자(“○○의 소유자에게 … 명할”) — r-16
@@ -279,7 +297,9 @@ const ORDER_RESIDENT = /(?:소유자|점유자|관리인|건축주|사업자|사
 // 관계가 뚜렷한 말 — 이런 말이 있으면 소유자·사업자에게 한 명령이라도 그 관계의 조건으로 본다
 const STRONG_RELATION = /지원|보조|위탁|수탁|사용\s*허가|사용료|이용료|대관|대여|대부|임대|협약|계약|입주|입소|위촉|회원|수강|교육생|참가|참여|포상|인증|지정/;
 const NOT_RULE_TITLE = /^(?:정의|준용|다른\s*(?:법령|법률|조례)과의\s*관계|시행규칙|위임|규제의\s*재검토)$/;
-const RELATION_TITLE = /보조금|지원\s*(?:대상|기업|신청|절차|결정|제한|중단|금)|지원기업|위탁|수탁|대행|사용의?\s*(?:허가|제한|신청|승인|자)|시설\s*사용$|시설\s*사용\s*및|수강|이용\s*(?:제한|신청|자|수칙)|대관|대여|입주|입소|위촉|해촉|임명|자격|결격|구성|제척|회피/;
+const RELATION_TITLE = /보조금|지원\s*(?:대상|기업|신청|절차|결정|제한|중단|금)|지원기업|위탁|수탁|대행|사용(?:[ㆍ·]\s*수익)?의?\s*(?:허가|제한|신청|승인|자)|이용의?\s*(?:허가|승인)|시설\s*사용$|시설\s*사용\s*및|수강|이용\s*(?:제한|신청|자|수칙)|대관|대여|입주|입소|위촉|해촉|임명|자격|결격|구성|제척|회피/;
+// 공원ㆍ광장ㆍ하천처럼 열린 곳의 사용허가는 건물형 시설과 달리 위임이 필요하다(의견제시 13-0053) — 조 제목이 “사용허가”여도 남긴다(2026. 12. 22.)
+const OPEN_PERMIT = (title, s) => /(?:사용|이용|점용)/.test(title) && /도시공원|(?<!추모|묘지|테마|동물)공원|광장(?!\s*등)|하천/.test(`${title} ${s}`) && /(?:허가|승인)(?:를|을)\s*받아야/.test(s);
 const TYPE_WORD = { money: '금전 제재', ban: '금지·제한', order: '명령·조사', duty: '의무' };
 const TYPE_RANK = { money: 0, ban: 1, order: 2, duty: 3 };
 
@@ -331,7 +351,7 @@ export function limitsIn(sentence, opt = {}) {
     if (c !== 'admin' && c !== 'none') return false;
     // 시설 사용·지원·위탁을 제한하는 것은 그 관계의 조건
     if (RELATION.test(flat)) return false;
-    if (/(?:^|[^가-힣])(?:사건\s*)?조사$/.test(flat.slice(0, m.index).trim()) && /중지/.test(m[0])) return false;
+    if (/(?:^|[^가-힣])(?:사건\s*)?(?:조사|감사)(?:\s*[ㆍ·]\s*(?:조사|감사))*$/.test(flat.slice(0, m.index).trim()) && /중지/.test(m[0])) return false;
     if (/집합건물/.test(opt.ordName ?? '') && /감독$/.test(flat.slice(0, m.index).trim()) && /중지/.test(m[0])) return false; // 행정청이 제 감독을 멈추는 것(2026. 12. 13.)
     if (/지급\s*대상(?:을|를)\s*제한|무분별한\s*설치를?\s*(?:억제|방지)|공공관리제(?:\s*(?:운영|시행))?(?:을|를)\s*중지/.test(flat)) return false;
     return s ? `${s.phrase}(행정청의 제한)` : '(행정청의 제한)';
@@ -342,11 +362,12 @@ export function limitsIn(sentence, opt = {}) {
     // 시설 사용·지원·위탁 관계의 명령은 그 관계의 조건이다. 다만 명령을 받는 쪽이 민간 건축물·사업장의 소유자·점유자·사업자 같은 주민이고
     // 문장에 지원·위탁·사용허가 같은 뚜렷한 관계 말이 없으면 빼지 않는다 — “소유자에게 그 건축물의 사용 중지를 명할 수 있다”의 ‘사용’은
     // 시설 이용 관계가 아니다(법제처 의견제시 26-0052, 2026. 2. 11. — 근거 법률 없는 민간 건축물 사용 중지 명령)
-    if (RELATION.test(flat) && !(ORDER_RESIDENT.test(flat.slice(0, m.index)) && !STRONG_RELATION.test(flat))) return false;
+    // “도지정문화유산”의 ‘지정’은 지원ㆍ지정 관계가 아니다(2026. 12. 22.)
+    if (RELATION.test(flat.replace(/(?:시|도|군|구|국가)\s*지정\s*(?=[가-힣]*(?:유산|문화재|기념물))/g, '')) && !(ORDER_RESIDENT.test(flat.slice(0, m.index)) && !STRONG_RELATION.test(flat))) return false;
     // 명령을 받는 쪽이 내부 사람(공무원·보관책임자·위촉한 대원)이면 주민에게 하는 명령이 아니다
     if (/위원의?\s*(?:불참|회피|퇴장|제척|배제)$/.test(flat.slice(0, m.index).trim())) return false;
     const to = flat.slice(0, m.index).match(/([가-힣]+)\s*(?:에게|에\s*대하여)[^,]*$/);
-    if (to && (ADMIN.test(to[1]) || /(?:대원|단원|봉사자)$/.test(to[1]))) return false;
+    if (to && (ADMIN.test(to[1]) || /(?:대원|단원|봉사자|공무직|출납원)$/.test(to[1]))) return false;
     // 지자체 안의 집행기관에 하는 요구 — 앞말에 민간ㆍ사업ㆍ위탁이 붙은 집행기관은 남긴다(코덱스 검토 2026. 12. 15.)
     const toFull = flat.slice(0, m.index).match(/((?:[가-힣]+\s*){1,3})(?:에게|에\s*대하여)[^,]*$/)?.[1];
     if (to && to[1] === '집행기관' && innerExec(toFull)) return false;
@@ -359,6 +380,11 @@ export function limitsIn(sentence, opt = {}) {
   scan(DUTY, 'duty', (m) => {
     const s = subj(m) ?? conditionSubject(flat, m.index), c = subjectClass(s, opt);
     const b0 = flat.slice(0, m.index);
+    // 청문ㆍ허가는 행정청이 하는 일이다 — “허가를 받은 자가 … 위반한 때 그 허가를 취소하고자 하는 경우에는 청문을 실시하여야 한다”, “장애인 등에게 허가하여야 한다”.
+    // “의뢰인이 … 원하는 경우에는 직접 발급하여야 한다”처럼 바라는 쪽만 적은 문장의 발급ㆍ편의 제공도 받는 쪽이 할 일이 아니다. 줄은 남기고 참고로(2026. 12. 23.)
+    if (c === 'resident' && (/청문(?:을|를)?\s*(?:실시)?\s*하$|(?:허가|인가|면허)(?:를|을)?\s*하$/.test(b0.trim())
+      || (s.cond && /(?:원하는|희망하는|요청하는|신청하는|(?:제출|신청|요청)할)\s*$/.test(s.phrase) && /(?:발급|교부|환불|편의를?\s*제공)하$/.test(b0.trim())))) return { who: `${s.phrase}(행정청이 할 일)`, staff: true };
+    if (/위원회(?:를|을)\s*설치하려는\s*경우/.test(b0) && /갖추$/.test(b0.trim())) return false; // 위원회를 두는 것은 행정청이다
     if (s && /민원인$/.test(s.tail) && (/비밀번호[가를]?\s*노출되지\s*(?:않|아니\s*하?)\s*도록\s*하$/.test(b0) || /비밀번호를\s*(?:신청|입력|설정|등록)\s*하$/.test(b0))) return false;
     // 2026. 12. 12. 구체적 행위가 없는 ‘선량한 이용자ㆍ관리자로서의 의무’, 시가 준 행동요령을 따르라는 문장은 선언이다
     // “흡연자는 다른 사람에게 간접흡연의 피해를 입히지 않도록 하여야 한다” — 할 일이 정해지지 않은 당부다. 금연구역 흡연 금지 같은 구체적 금지는 따로 잡는다(2026. 12. 13., 전국 37건)
@@ -387,7 +413,7 @@ export function limitsIn(sentence, opt = {}) {
     // 주어 자리에 시설이 오고 하는 쪽이 행정청(“○○시설은 시장이 관리ㆍ운영하여야 한다”)이면 행정 의무다(2026. 12. 13.)
     if (/(?:시장|군수|구청장|도지사|교육감)[이가]\s+(?:직접\s*)?[가-힣ㆍ·]{2,8}(?:\s*(?:및|또는)\s*[가-힣ㆍ·]{2,8})?\s*하?$/.test(b0)) return false;
     // 지방자치단체 시설이 주어인 ‘○○시설은 … 개방하여야 한다’는 여는 쪽이 행정이다(2026. 12. 12., 전국 110건). 사유 시설·학교는 남긴다
-    if (s && /시설$/.test(s.tail) && /개방하?$/.test(flat.slice(0, m.index).replace(/\s+/g, '')) && !/공동주택|주민공동시설|학교|민간|사립|부설|개방주차장|건축물|건축주|소유자/.test(flat)) return false;
+    if (s && /시설$/.test(s.tail) && /개방하(?:여관리하)?$|개방$/.test(flat.slice(0, m.index).replace(/\s+/g, '')) && !/공동주택|주민공동시설|학교|민간|사립|부설|개방주차장|건축물|건축주|소유자/.test(flat)) return false;
     if (s && /조명시설$/.test(s.tail.replace(/\s+/g, '')) && /도로\s*조명|가로등|보안등|안전\s*조명/.test(opt.ordName ?? '') && !/시행자|허가|협의|인계|이관|설치하는\s*자|사업\s*지역|사업\s*부서|개별\s*사업/.test(flat)) return false;
     if (SOFT.test(flat.slice(0, m.index + 2))) return false;
     const before = flat.slice(0, m.index);
@@ -456,7 +482,7 @@ export function rightsCandidatesOf(ord, st = structureOrdinance(ord)) {
       for (const s of sentencesOf(u.text)) {
         // 조 제목이 지원·위탁·시설 사용·위촉 관계이면 그 관계의 조건 — “누구든지”와 금전 제재만 남긴다
         const rel = RELATION_TITLE.test(a.title ?? '');
-        const hits = limitsIn(s, opt).filter((h) => !rel || h.type === 'money' || /누구든지/.test(h.who ?? ''));
+        const hits = limitsIn(s, opt).filter((h) => !rel || h.type === 'money' || (h.type === 'duty' && OPEN_PERMIT(a.title ?? '', s)) || /누구든지/.test(h.who ?? ''));
         if (!hits.length) continue;
         const types = [...new Set(hits.map((h) => h.type))].sort((x, y) => TYPE_RANK[x] - TYPE_RANK[y]);
         const cited = citesStatute(s), core = cited && citesStatute(dropParen(s));
@@ -1053,6 +1079,9 @@ export function selfRelation(who, sentence, ordName = '', title = '') {
   if (/포상금/.test(title) && /신고/.test(w)) return `포상금 조항이고, 주어 “${w}”는 포상금을 받으려는 신고자입니다.`;
   // 시민ㆍ주민 전체, “신고자 외의 사람”, 제3자는 제명에 ‘지원’이 들었다고 혜택을 받는 쪽이 아니다 — 낮추지 않는다(전반검토3 Antigravity 16, rights-basis.json의 lower:false 원칙)
   const broad = /^(?:모든\s*)?(?:시민|주민|도민|구민|군민|국민|사람)$|외의\s*(?:사람|자)$|제3자|누구든지/.test(w.trim());
+  // 비밀을 지킬 위원ㆍ간사ㆍ종사자와 공사ㆍ사업의 관계자는 혜택을 받는 쪽이 아니다 — 까닭을 바로 적거나 낮추지 않는다(2026. 12. 22.)
+  if (m && /위원|간사|서기|종사|관여|직무상|업무상|알게\s*된/.test(w)) return `주어 “${w}”${eunNeun(w)} 위원회나 사업의 업무를 맡은 쪽입니다.`;
+  if (m && /(?:공사|사업|현장)\s*관계자|공사\s*감독|시공자|감리자/.test(w)) return null;
   if (m && w && !broad && !NOT_BENEFIT.test(w) && !/행정청/.test(w)) return `「${ordName}」${eunNeun(ordName)} ${m[0]} 조례이고, 주어 “${w}”${eunNeun(w)} 그 혜택을 받는 쪽입니다.`;
   return null;
 }
@@ -1370,7 +1399,7 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     } else if (g.hits.some((h) => h.admin)) {
       tier = 1;
       why = `행정기관이 주민·사업자에게 직접 ${g.types.includes('order') ? '명령하거나 출입·검사' : '제한·중지'}할 수 있게 한 조항입니다 — ${basis}`;
-    } else if (g.hits.some((h) => h.permit) && FACILITY_USE.test(g.sentences.join(' '))) {
+    } else if (g.hits.some((h) => h.permit) && FACILITY_USE.test(dropParen(g.sentences.join(' ')))) {
       // 공공시설을 쓰거나 강좌에 들어가려는 사람이 밟는 절차 — 허가·등록이라는 말을 써도 주민 일반에게 지우는 의무와는 다르다
       tier = 2;
       why = '공공시설을 쓰거나 강좌·모임에 들어가려는 사람이 밟는 절차로 보입니다 — 주민 누구에게나 지우는 의무인지 살펴보세요.';

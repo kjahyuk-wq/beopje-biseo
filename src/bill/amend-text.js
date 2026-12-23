@@ -15,7 +15,7 @@ import { circledNum } from './text.js';
 const DOC_PREFIX = /^((?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+.+?\s*일부개정(?:법률|령|조례|규칙)?)\s+(?=제\d+조)/;
 const INSTR_START = /^(?:(?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+.+?일부개정\S*\s+)?(?:제\d+조|같은 (?:조|항|호)|제명\s*(?:중\s*)?[“"]|제\d+(?:장|절)(?:의\d+)?(?:제\d+절(?:의\d+)?)?(?:의 제목|\s*\(|\s*다음에\s|\s*(?:을|를)\s))/;
 const INSTR_END = /(?:신설한다|삭제한다|(?:으로|로) 한다|다음과 같이 한다)\.?$/;
-const QUALIFIER = /^\s*(의 제목|제목 외의 부분|각 (?:호|목) 외의 부분(?: (?:본문|단서|전단|후단))?|본문|단서|전단|후단)/;
+const QUALIFIER = /^\s*(의 제목|전단 및 후단|본문 및 단서|제목 외의 부분(?: (?:본문|단서|전단|후단))?|각 (?:호|목) 외의 부분(?: (?:본문|단서|전단|후단))?|본문|단서|전단|후단)/;
 // “A”를 “B”로 / “A” 및 “B”를 각각 “C” 및 “D”로 / “A”, “B” 및 “C”를 각각 “D”로(새 말이 하나면 모두 그 말로) / “A”를 삭제
 const QLIST = String.raw`(?:⟦\d+⟧\s*(?:,|및|ㆍ)\s*)*⟦\d+⟧`;
 const PAIR = new RegExp(String.raw`(${QLIST})\s*(?:을|를)\s*(?:각각\s*)?(?:(${QLIST})\s*(?:으로|로)|(삭제))`, 'g');
@@ -75,7 +75,9 @@ function isInstruction(line) {
 const isAddendaInstruction = (s) => ADDENDA_INSTR.test(protectQuotes(s).text) && INSTR_END.test(s);
 
 /** 인용부호 안은 무엇이든 올 수 있으므로(중첩 “ ” 포함) 먼저 자리표시자로 빼 둔다. */
-function protectQuotes(s) {
+function protectQuotes(src) {
+  // 인용 안의 약칭 따옴표가 뒤집힌 원안(“… 이하 ”외국교육기관“이라 한다)의 장”)은 그 자리에서 인용이 끝난 것으로 읽히지 않게 바로 세워 읽는다(2026. 12. 22.)
+  const s = src.replace(/(이하\s*(?:이\s*[조항호장절]에서\s*)?)”([^“”]{1,30})“(?=이?라\s*한다)/g, '$1“$2”');
   const quotes = [];
   let out = '', depth = 0, buf = '', straight = false;
   for (const ch of s) {
@@ -109,8 +111,9 @@ function locAt(s, base) {
 /**
  * “제12조부터 제14조까지” → 제12조·제13조·제14조 (같은 단계·같은 상위 안에서만)
  * 가지번호는 같은 본번호 안에서만 잇는다: “제2조의7부터 제2조의15까지” → 제2조의7 … 제2조의15
- * (본번호가 다른 가지번호 사이 “제3조의2부터 제5조까지”는 사이를 알 수 없어 양 끝만)
+ * “제3조의2부터 제5조까지” → 제3조의2ㆍ제4조ㆍ제5조 (사이의 다른 가지번호는 알 수 없어 op.ranges로 넘긴다)
  */
+const implied = (loc) => Object.defineProperty(loc, 'implied', { value: true, enumerable: false }); // 범위에서 미루어 넣은 가지번호 — 이미 없는 조일 수 있다
 function expandRange(a, b) {
   const lv = levelOf(b);
   if (levelOf(a) !== lv) return null;
@@ -119,7 +122,10 @@ function expandRange(a, b) {
     if (b[sub] < a[sub] || b[sub] - a[sub] > 50) return null;
     return Array.from({ length: b[sub] - a[sub] + 1 }, (_, i) => ({ ...a, [sub]: a[sub] + i }));
   }
-  if ((lv === 'jo' && (a.joSub || b.joSub)) || (lv === 'ho' && (a.hoSub || b.hoSub))) return [a, b];
+  // “제1호부터 제6호의2까지” — 제1호 … 제6호와 제6호의2 (사이의 다른 가지번호는 알 수 없다)
+  if (sub && !a[sub] && b[sub] && b[lv] >= a[lv] && b[lv] - a[lv] <= 50) return [...Array.from({ length: b[lv] - a[lv] + 1 }, (_, i) => ({ ...a, [lv]: a[lv] + i })), ...Array.from({ length: b[sub] - 1 }, (_, i) => implied({ ...b, [sub]: i + 2 }))];
+  if (sub && a[sub] && b[lv] > a[lv] && b[lv] - a[lv] <= 50) return [a, ...Array.from({ length: b[lv] - a[lv] }, (_, i) => ({ ...a, [lv]: a[lv] + i + 1, [sub]: 0 })), ...Array.from({ length: Math.max(0, (b[sub] || 0) - 1) }, (_, i) => implied({ ...b, [sub]: i + 2 }))];
+  if (sub && (a[sub] || b[sub])) return [a, b];
   if (b[lv] < a[lv] || b[lv] - a[lv] > 50) return null;
   return Array.from({ length: b[lv] - a[lv] + 1 }, (_, i) => ({ ...a, [lv]: a[lv] + i }));
 }
@@ -133,11 +139,16 @@ function readLocs(s, base, relativeFirst = false) {
   const first = relativeFirst ? locAt(s, base) : parseLocAt(s, base);
   if (!first) return null;
   const locs = [];
-  const parts = new Map();
+  const parts = new Map(), ranges = [];
   let rest = s.slice(first.len);
   let cur = [first.loc];
   const midPart = () => {
-    const m = rest.match(/^\s*(각 [호목] 외의 부분(?:\s+(?:본문|단서|전단|후단))?)(?=\s*(?:및|ㆍ|,))/); // “제9조 각 호 외의 부분 본문 및 제11조 중” — 우리 render가 만드는 꼴(Antigravity 14)
+    // “제28조의2의 제목, 같은 조 제1항 …”, “제30조제1항 전단 및 후단 중”(2026. 12. 22.)
+    const t = rest.match(/^\s*의\s*제목(?=\s*(?:및|ㆍ|,)\s*(?:같은\s*조|제\d))/);
+    if (t) { parts.set(cur.at(-1), '제목'); rest = rest.slice(t[0].length); return; }
+    const both = rest.match(/^\s*(?:전단 및 후단|본문 및 단서)(?=\s+중\s)/);
+    if (both) { rest = rest.slice(both[0].length); return; }
+    const m = rest.match(/^\s*((?:제목|각 [호목]) 외의 부분(?:\s+(?:본문|단서|전단|후단))?|본문|단서|전단|후단)(?=\s*(?:및|ㆍ|,))/); // “제1항, 제2항 본문 및 제6항 중”, “제9조 각 호 외의 부분 본문 및 제11조 중” — 우리 render가 만드는 꼴(Antigravity 14)
     if (m) { parts.set(cur.at(-1), m[1]); rest = rest.slice(m[0].length); }
   };
   const range = () => {
@@ -149,6 +160,7 @@ function readLocs(s, base, relativeFirst = false) {
     const k = after.match(/^\s*까지/);
     const ex = k && expandRange(cur.at(-1), e.loc);
     if (!ex) return;
+    ranges.push([cur.at(-1), e.loc]);
     cur = ex;
     rest = after.slice(k[0].length);
   };
@@ -164,13 +176,14 @@ function readLocs(s, base, relativeFirst = false) {
     midPart();
     locs.push(...cur);
   }
-  return { locs, parts, len: s.length - rest.length };
+  return { locs, parts, ranges, len: s.length - rest.length };
 }
 
 function parseClause(clause, ctx, quotes, doc) {
   const q = (i) => quotes[+i];
   const src = clause.replace(/⟦(\d+)⟧/g, (_, i) => `“${q(i)}”`);
-  const bad = (why) => ({ ops: [{ type: 'unknown', text: src, why }], ctx });
+  // 읽지 못한 지시도 어느 조인지는 남긴다 — 뒤의 “같은 조 제2항”이 앞 지시의 조에 붙던 것(2026. 12. 22.)
+  const bad = (why) => { const at = /^\s*제\d+조/.test(clause) ? readLocs(clause.trim(), { ...ctx, doc })?.locs[0] : null; return { ops: [{ type: 'unknown', text: src, why }], ctx: at ?? ctx }; };
 
   let rest = clause.trim().replace(FORMER, '');
   const pairsOf = (s) => readPairs(s, q);
@@ -212,7 +225,7 @@ function parseClause(clause, ctx, quotes, doc) {
   rest = rest.slice(read.len);
   let part = null;
   const qm = rest.match(QUALIFIER);
-  if (qm) { part = qm[1].replace(/^의 /, ''); rest = rest.slice(qm[0].length); }
+  if (qm) { part = / 및 /.test(qm[1]) ? null : qm[1].replace(/^의 /, ''); rest = rest.slice(qm[0].length); }
   rest = rest.trim();
   const base = locs.at(-1);
   const nextCtx = { ...base };
@@ -221,10 +234,10 @@ function parseClause(clause, ctx, quotes, doc) {
     const r = pairsOf(m[1]);
     if (r.mismatch) return mismatch(r);
     if (!r.pairs.length) return bad('바꿀 문구 쌍을 읽지 못함');
-    return { ops: locs.map((loc) => replaceOp({ type: 'replace', loc, part: read.parts.get(loc) ?? part, pairs: r.pairs, text: src }, r)), ctx: nextCtx };
+    return { ops: locs.map((loc) => replaceOp({ type: 'replace', loc, part: read.parts.get(loc) ?? (part && levelOf(loc) !== levelOf(base) ? null : part), pairs: r.pairs, text: src }, r)), ctx: nextCtx };
   }
   if (/^(?:을|를)\s*(?:각각\s*)?삭제$/.test(rest)) {
-    return { ops: locs.map((loc) => ({ type: 'delete', loc, part, text: src })), ctx: nextCtx };
+    return { ops: locs.map((loc) => Object.defineProperty({ type: 'delete', loc, part, text: src }, 'ranges', { value: read.ranges, enumerable: false })), ctx: nextCtx };
   }
   // “제8조 다음에 제8조의2를 다음과 같이 신설한다.” / “제3조제1항제3호 다음에 제3호의2를 …”
   if ((m = rest.match(/^다음에\s+(.+?)\s*(?:을|를)\s*(?:각각\s*)?다음과 같이 신설$/))) {
@@ -246,6 +259,10 @@ function parseClause(clause, ctx, quotes, doc) {
   // “제2조의7부터 제2조의15까지를 각각 다음과 같이 신설한다” — 여러 조를 한꺼번에
   if (/^(?:을|를)\s*(?:각각\s*)?다음과 같이 신설$/.test(rest)) {
     return { ops: locs.map((loc) => ({ type: 'insert', loc, part: locs.length > 1 ? null : part, body: [], text: src })), ctx: nextCtx };
+  }
+  // “제1115조의 제목 및 제1항을 다음과 같이 한다.” — 제목 몫과 항 몫을 따로(2026. 12. 22.)
+  if (locs.length > 1 && !part && locs.every((l) => !read.parts.get(l) || read.parts.get(l) === '제목') && read.parts.size && /^(?:을|를)\s*(?:각각\s*)?다음과 같이$/.test(rest)) {
+    return { ops: locs.map((loc) => ({ type: 'rewrite', loc, part: read.parts.get(loc) ?? null, body: [], text: src })), ctx: nextCtx };
   }
   if (/^(?:을|를)\s*다음과 같이$/.test(rest)) {
     return { ops: [{ type: 'rewrite', loc: base, part, body: [], text: src }], ctx: nextCtx };
@@ -275,7 +292,8 @@ export function parseInstruction(line, ctx = null) {
   const { text, quotes } = protectQuotes(s);
   const body = text.replace(/\s*한다\.?\s*$/, '');
   // "같은 조 제15항을 제14항으로 하며, “A”을 “B”으로" — 위치 없이 인용부호로 시작하는 절은 직전 위치(이동했으면 옮긴 자리)에 적용
-  const clauses = body.split(/(?:하고|하며),?\s+(?=제\d|같은 |⟦|제명)/);
+  //   “제2조제1항 중 “A”를 “B”로, 같은 조 제2항 중 “C”를 “D”로” — “하고” 없이 다음 위치로 넘어간 꼴도 가른다(2026. 12. 22.)
+  const clauses = body.split(/(?:하고|하며),?\s+(?=제\d|같은 |⟦|제명)|(?<=⟧(?:으로|로)),?\s+(?=(?:같은\s|제\d)[^⟦]{0,60}\s중\s+⟦)/);
   const ops = [];
   let c = ctx ? { ...ctx, doc } : null;
   for (const cl of clauses) {
@@ -394,12 +412,25 @@ export function parseAmendment(lines) {
     const body = takers.some((op) => op.chapter) ? ins.body.filter((l) => !CH_HEAD.test(l)) : ins.body;
     if (takers.length === 1) { takers[0].body = body; continue; }
     let target = takers[0];
-    for (const line of body) {
+    const DEPTH = { jo: 0, hang: 1, ho: 2, mok: 3 };
+    for (const [n, line] of body.entries()) {
       const lead = leadOf(line);
       // 지시에 적힌 차례대로 — 지금 받는 곳 뒤에서 먼저 찾는다(“제4조제1항, 제2항 및 제5조제1항”의 두 번째 ①은 제5조제1항 몫)
       const at = takers.indexOf(target);
-      const fits = (op) => !op.part && leadMatches(lead, op.loc);
-      const hit = takers.slice(target.body.length ? at + 1 : at).find(fits) ?? takers.find(fits);
+      // 머리 번호가 없는 “다만, …”ㆍ“이 경우 …” 줄은 단서ㆍ후단을 신설하거나 고쳐 쓰는 지시의 본문이다 —
+      //   “제1항에 제1호를 다음과 같이 신설하고, 같은 조 제2항에 단서를 다음과 같이 신설한다.”의 “다만, …”이 제1호 글로 붙지 않게
+      const tail = /^다만\s*[,，]/.test(line) ? '단서' : /^이\s*경우/.test(line) ? '후단' : null;
+      // “단서를 신설하고, 같은 조에 각 호를 …”의 “1. …” 줄은 각 호 지시 몫(2026. 12. 22.)
+      const fits = (op) => (tail ? op.part?.endsWith(tail) : op.part === '각 호' ? lead?.level === 'ho' : op.part === '제목' ? lead?.level === 'jo' && leadMatches(lead, op.loc) : !op.part && leadMatches(lead, op.loc));
+      // “제1항에 제1호를 다음과 같이 신설하고, 같은 조 제2항을 다음과 같이 한다.”의 “② … 1. … 2. …” — 지금 받는 항에 딸린 호는 그 항의 글이다.
+      //   앞 지시로는 돌아가지 않고, 뒤 지시(“제3항에 제1호를 신설”)의 몫은 그 번호가 더 나오지 않을 때만 넘긴다(전에는 “1. …”이 다른 항의 제1호로 붙었다, 2026. 12. 22.)
+      const under = lead && target.body.length && !target.part && lead.level !== 'jo' && DEPTH[lead.level] > DEPTH[levelOf(target.loc)];
+      let hit = takers.slice(target.body.length ? at + 1 : at).find(fits) ?? (under ? undefined : takers.find(fits));
+      if (hit && under) {
+        const rest = body.slice(n + 1), nexts = takers.slice(takers.indexOf(hit) + 1);
+        const stop = rest.findIndex((l) => nexts.some((op) => !op.part && leadMatches(leadOf(l), op.loc)));
+        if ((stop < 0 ? rest : rest.slice(0, stop)).some((l) => leadMatches(leadOf(l), hit.loc))) hit = undefined;
+      }
       if (hit) target = hit;
       target.body.push(line);
     }

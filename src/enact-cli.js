@@ -79,7 +79,7 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
   const notice = buildNotice({ lawName: draft.title, billTitle: title, mode, attachCompare: false, kind, org: home.org, reason: draft.reason, mainPoints: draft.mainPoints, author, noticeDate, local, regulation: procedure.flags.regulation });
   // 한글 파일 맨 앞 “의안 앞장”(심의회 의안 꼴) — 제정이유·주요내용은 입법예고문과 같은 값, 관계법령은 근거로 받은 상위법과 조문이 인용한 법령
   const coverLaws = [...refsLaws.map((l) => l.name), ...upperLawNames(lines)];
-  const cover = billCover({ mode, reason: draft.reason, mainPoints: draft.mainPoints, cost: procedure.flags.cost, submitter: submitterOf(home.org, notice), council: !!notice?.council, period: { start: notice.start, end: notice.deadline } /* 24차 L15 */, laws: coverLaws, note: review ? `같은 주제의 현행 조례 있음(${existing.map((n) => `「${n}」`).join(', ')}) — 제정이 아니라 개정·전부개정인지 확인` : '' });
+  const cover = billCover({ mode, reason: draft.reason, mainPoints: draft.mainPoints, cost: procedure.flags.cost, submitter: submitterOf(home.org, notice), council: !!notice?.council, period: { start: notice.start, end: notice.deadline } /* 24차 L15 */, year: notice.year, regs: kind === '규칙', laws: coverLaws, note: review ? `같은 주제의 현행 조례 있음(${existing.map((n) => `「${n}」`).join(', ')}) — 제정이 아니라 개정·전부개정인지 확인` : '' });
   const annex = enactAnnexPages(lines, { annexes: draft.annexes, forms: draft.forms, lawName: draft.newTitle || draft.title });
   // 조문이 인용한 별표·서식을 내용 없이 빈 쪽으로 두면 그대로 결재본이 되지 않게(전반검토3 Codex 5)
   if (annex.empty.length) review = '_검토필요';

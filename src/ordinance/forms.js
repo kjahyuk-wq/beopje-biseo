@@ -118,7 +118,8 @@ export function validateForms(edits, { labels = null } = {}) {
   const ok = [], errors = [];
   const inserts = edits.filter(isFormInsert);
   for (const e of edits.filter((x) => !isFormInsert(x))) {
-    const label = formLabel(e.target);
+    // 번호 없는 “별지 서식” — 현행에 그렇게 하나만 있을 때
+    const label = formLabel(e.target) ?? (parseFormLabel(e.target)?.n === 0 && (labels ?? []).some((x) => parseFormLabel(x.label)?.n === 0) ? '별지 서식' : null);
     if (!label) { errors.push({ edit: e, message: `서식 자리 “${e.target}”${eulReul(e.target)} 읽지 못했습니다 — “별지 제1호서식”처럼 적어 주세요` }); continue; }
     if (!String(e.find ?? '').trim()) { errors.push({ edit: e, message: `${label}: 바꿀 글자(find)가 비어 있습니다` }); continue; }
     if (e.replace == null || !String(e.replace).trim()) { errors.push({ edit: e, message: `${label}: 새 글자(replace)가 비어 있습니다` }); continue; }

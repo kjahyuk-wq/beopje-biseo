@@ -22,7 +22,11 @@ export function citedAnnexes(lines) {
     if (head) jo = head[1];
     const t = String(l);
     // 다른 법령의 별표ㆍ서식(“「식품위생법 시행규칙」 별표 14”, “같은 법 시행령 별표 2”)은 우리 쪽이 아니다
-    const other = (m) => /(?:」|법|령|규칙|조례)\s*(?:제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?\s*(?:및|의)?\s*)?$/.test(t.slice(0, m.index));
+    // 약칭(“영 별표 8”)과 이어 적은 것(“「○○법 시행령」 별표 1 및 별표 2”)도. “이 조례 별표 1”은 우리 것(2026. 12. 22.)
+    const other = (m) => {
+      const b = t.slice(0, m.index).replace(/(?:(?:별표\s*\d+(?:\s*의\s*\d+)?|별지\s*제\s*\d+\s*호(?:\s*의\s*\d+)?\s*서식)\s*(?:및|와|과|또는|부터|[,ㆍ·])\s*)+$/, '');
+      return !/이\s*(?:조례|규칙)\s*$/.test(b) && /(?:」|법|령|규칙|조례|(?<![가-힣])영)\s*(?:제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?\s*(?:및|의|관련)?\s*)?$/.test(b);
+    };
     for (const m of t.matchAll(ANNEX_REF)) { if (other(m)) continue; const k = annexKey(+m[1] || 0, +m[2] || 0); if (!annex.has(k)) annex.set(k, jo); }
     for (const m of t.matchAll(FORM_REF)) { if (other(m)) continue; const k = m[1] ? `별지 제${m[1]}호${m[2] ? '의' + m[2] : ''}서식` : '별지 서식'; if (!form.has(k)) form.set(k, jo); }
   }

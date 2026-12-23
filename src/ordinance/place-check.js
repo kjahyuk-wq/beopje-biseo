@@ -212,6 +212,9 @@ export function dropRepeatedInserts(kept, fresh, { away = [] } = {}) {
   const bare = (x) => String(x ?? '').replace(/[\s\d.,·ㆍ“”"'()\[\]①-⑳]/g, '');
   const freshText = bare(fresh.map((e) => `${e.text ?? ''}${e.replace ?? ''}`).join(''));
   const dropped = [];
+  // 다른 조의 비슷한 맺음말(“그 밖에 필요한 사항은 …”)이나 기간만 다른 글(2년ㆍ3년)은 옮긴 것이 아니다 — 같은 조 안에서 옮긴 때만, 숫자까지 같을 때만(2026. 12. 22.)
+  const strict = (x) => String(x ?? '').replace(/제\s*\d+\s*[조항호](?:\s*의\s*\d+)?|^\s*\d+\.|[\s.,·ㆍ“”"'()\[\]①-⑳]/gm, '');
+  const sameJoText = (e) => { const p = placeOf(e.target); return strict(fresh.filter((x) => { const q = placeOf(x.target); return p && q && p.jo === q.jo; }).map((x) => `${x.text ?? ''}\n${x.replace ?? ''}`).join('\n')); };
   // 요청이 “○○ 말고”로 물린 자리(away)의 앞선 신설 — 다른 자리의 신설·고쳐 쓰기에 대부분 같은 글이 있으면 옮긴 것으로 보고 뺀다(전반검토3 7번)
   //   “6조의2 말고 제6조 밑에 항으로” → AI가 글을 조금 줄여 제6조제2항으로 신설. 전에는 글이 꼭 같을 때만 빼서 제6조 ②와 제6조의2가 둘 다 실렸다
   //   견줄 곳은 이번 지시와, 앞선 지시 가운데 물린 자리 밖의 것(되돌리기를 다시 눌렀을 때 이미 옮겨져 있는 글)
@@ -222,7 +225,7 @@ export function dropRepeatedInserts(kept, fresh, { away = [] } = {}) {
     if (e.type !== 'insert' || !e.text) return true;
     const parts = String(e.text).split(/(?=[①-⑳])|\n/).map(bare).filter((p) => p.length >= 10);
     if (!parts.length) return true;
-    if (parts.every((p) => freshText.includes(p))) { dropped.push(sq(e.target)); return false; }
+    if (isAway(e) ? parts.every((p) => freshText.includes(p)) : (() => { const near = sameJoText(e); return String(e.text).split(/(?=[①-⑳])|\n/).map(strict).filter((p) => p.length >= 10).every((p) => near.includes(p)); })()) { dropped.push(sq(e.target)); return false; }
     if (!isAway(e)) return true;
     // 글자 바꾸기(replace)로 요청한 자리에 넣은 것도 견준다 — 제9호에 단서를 덧붙인 답(“다만, 12주 초과 과정은 …”)이면 앞선 제9호의2는 뺀다(Antigravity 4)
     const others = [...fresh, ...kept.filter((x) => x !== e)].filter((x) => ['insert', 'rewrite', 'replace'].includes(x.type) && (x.text || x.replace) && !isAway(x));
@@ -271,7 +274,7 @@ export function lostRequests(ok = [], rejected = []) {
 }
 
 /** 빠진 자리를 알리는 글 — 결재 전 확인의 맨 앞에 둔다 */
-export const lostLine = (x) => `요청한 내용이 빠졌습니다 — ${x.place}${/[조호]$|\d$/.test(x.place) ? '를' : '을'} 고치려던 지시 ${x.targets.length}건(${[...new Set(x.targets)].join(', ')})이 검증에서 모두 거부되어 아래 개정문에 없습니다. 이대로 쓰지 말고 ‘이어서 고치기’로 다시 요청하거나 직접 써 넣으세요${x.reasons.length ? ` (까닭: ${x.reasons[0]}${x.reasons.length > 1 ? ` 외 ${x.reasons.length - 1}가지` : ''})` : ''}`;
+export const lostLine = (x) => `요청한 내용이 빠졌습니다 — ${x.place}${eulReul(x.place)} 고치려던 지시 ${x.targets.length}건(${[...new Set(x.targets)].join(', ')})이 검증에서 모두 거부되어 아래 개정문에 없습니다. 이대로 쓰지 말고 ‘이어서 고치기’로 다시 요청하거나 직접 써 넣으세요${x.reasons.length ? ` (까닭: ${x.reasons[0]}${x.reasons.length > 1 ? ` 외 ${x.reasons.length - 1}가지` : ''})` : ''}`;
 
 /**
  * 의안 글(주요내용·제·개정 이유·요약)이 실제 지시와 맞는지 — 거부되거나 뺀 지시, 없는 조·항을 말하면 알린다(전반검토3: Codex 4·7·9, 페이블 3)
@@ -281,7 +284,7 @@ export const lostLine = (x) => `요청한 내용이 빠졌습니다 — ${x.plac
  * @param places 최종 조문에 있는 자리 열쇠 Set(제4조, 제4조제1항 …) — 개정은 structureWith(st, edits), 제정은 새 조문
  * @param gone 거부되거나 뺀 지시 [{ target }]
  */
-export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = {}, places, gone = []) {
+export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = {}, places, gone = [], removed = new Set()) {
   const out = [];
   const say = (where, text) => {
     const t = String(text ?? '');
@@ -295,6 +298,8 @@ export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = 
       const ats = [...t.matchAll(new RegExp(jk.replace(/(\d+)/g, '\\s*$1\\s*'), 'g'))].map((m) => m.index);
       const outside = (i) => /(?:」|법|영|령|규칙|조례|규정)\s*$|부\s*칙\s*$/.test(t.slice(Math.max(0, i - 12), i));
       if (ats.length && ats.every(outside)) continue;
+      // 이번에 삭제하는 조ㆍ항을 삭제한다고 적은 글(“규정 삭제(안 제3조)”)은 맞는 글이다(2026. 12. 22.)
+      if (removed.has(k) && /삭제|폐지|없앰|없앤/.test(t)) continue;
       if (!places.has(k)) out.push({ where, place: k, text: t, kind: 'missing' });
     }
     for (const g of gone) {

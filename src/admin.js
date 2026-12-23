@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ipAllowed, otpEnabled, totpOk } from './security.js';
+import { ipAllowed, requestAllowed, otpEnabled, totpOk } from './security.js';
 import { ROOT, loadEnv, kstDate } from './config.js';
 
 const SETTINGS_FILE = process.env.ORG_SETTINGS_FILE ? path.resolve(process.env.ORG_SETTINGS_FILE) : path.join(ROOT, 'org-settings.json');
@@ -122,15 +122,18 @@ export function setOrgKey(org, password, { who }) {
   if (password) { const salt = crypto.randomBytes(16).toString('hex'); cur.keys[org] = { salt, hash: scrypt(password, salt).toString('hex') }; } else delete cur.keys[org];
   cur.audit = logged(cur, who, org, password ? '기관 관리자 암호를 정함' : '기관 관리자 암호를 지움');
   write(cur);
+  // 옛 암호로 열어 둔 기관 관리자는 바로 끊는다 — 암호를 바꾸거나 지운 뒤에도 계속 고칠 수 있으면 안 된다
+  for (const [t, s] of sessions) if (s.role === 'org' && s.org === org) sessions.delete(t);
 }
 
 /**
  * 암호가 맞으면 { token, who, role, org }
  *   운영자 암호(.env ADMIN_KEY) → 모든 기관 + 서버 전체 항목
  *   그 기관 암호 → 그 기관 항목만 (org: 화면에서 고른 우리 기관)
+ * allowed: 관리용 PC에서 온 요청인지(중계 서버를 거친 요청은 src/security.js requestAllowed로 본다)
  * 같은 곳(IP)에서 5번 틀리면 그곳만 잠금 — 1분, 다시 5번이면 5분, 그다음부터 30분 (LOCK_STEPS)
  */
-export function login(key, who, ip = '?', org = null, otp = '') {
+export function login(key, who, ip = '?', org = null, otp = '', allowed = ipAllowed(ip)) {
   // 오래된 기록은 버린다 — 만료된 세션, 10분 넘게 조용한 틀린 횟수(“오늘 4번, 다음 주 1번”으로 잠기지 않게)
   const now = Date.now();
   for (const [t, s] of sessions) if (s.exp < now) sessions.delete(t);
@@ -138,7 +141,7 @@ export function login(key, who, ip = '?', org = null, otp = '') {
   for (const [k, v] of failsBy) if (now - (v.last ?? 0) > (v.strikes ? STRIKES_FORGET : 10 * 60_000) && now >= v.until) failsBy.delete(k);
   const f = failsBy.get(ip) ?? { n: 0, until: 0, strikes: 0 };
   if (!adminEnabled()) return { error: '관리자 암호가 정해지지 않았습니다. 서버의 .env에 ADMIN_KEY=암호 를 넣고 다시 켜세요.' };
-  if (!ipAllowed(ip)) return { error: '이 컴퓨터에서는 관리자 기능을 열 수 없습니다 — 지정한 관리용 PC에서 여세요 (.env ADMIN_ALLOW_IPS).' };
+  if (!allowed) return { error: '이 컴퓨터에서는 관리자 기능을 열 수 없습니다 — 지정한 관리용 PC에서 여세요 (.env ADMIN_ALLOW_IPS).' };
   if (Date.now() < f.until) return { error: `여러 번 틀려 잠시 잠겼습니다. ${Math.ceil((f.until - Date.now()) / 1000)}초 뒤에 다시 하세요.` };
   const name = String(who ?? '').trim().slice(0, 40);
   if (!name) return { error: '고치는 사람 이름을 적어 주세요 (수정 기록에 남습니다).' };
@@ -166,7 +169,7 @@ export function logout(token) { sessions.delete(token); }
 export function adminOf(req) {
   const s = sessions.get(String(req.headers['x-admin-token'] ?? ''));
   if (!s || s.exp < Date.now()) return null;
-  if (!ipAllowed(req.socket?.remoteAddress)) return null; // 열쇠를 다른 PC로 옮겨 써도 막는다
+  if (!requestAllowed(req)) return null; // 열쇠를 다른 PC로 옮겨 써도 막는다
   s.exp = Date.now() + SESSION_MS;
   return s;
 }
@@ -186,8 +189,10 @@ const int = (v) => (v === '' || v == null ? null : /^\d{1,3}$/.test(String(v).tr
 const realDate = (d) => DATE.test(d) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d;
 
 /** 기관 기본값 → { value, errors } */
+export const BASICS = ['legalReviewer', 'noticeHead', 'officeAddress', 'operator', 'operatorDept', 'contact'];
 export function checkBasics(b, resolveHome) {
   const errors = [];
+  if (!BASICS.some((k) => Object.hasOwn(b, k))) errors.push('저장할 기관 기본값이 없습니다.'); // 빈 요청이 여섯 칸을 모두 지우지 않게
   const value = { legalReviewer: str(b.legalReviewer, 60) || null, noticeHead: str(b.noticeHead, 60) || null, officeAddress: str(b.officeAddress, 120) || null };
   // 화면 맨 아래 운영 기관·책임 부서·문의처(「공공부문 인공지능 윤리기준」 34·60) — 비우면 그 줄을 숨긴다
   Object.assign(value, { operator: str(b.operator, 60) || null, operatorDept: str(b.operatorDept, 60) || null, contact: str(b.contact, 80) || null });

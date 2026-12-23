@@ -23,10 +23,10 @@ import { orNamesRo } from './split-pick.js';
 
 const TYPO_MIN = 0.8, TYPO_GAP = 0.15;
 const DOTS = /[ㆍ·‧∙•․・･]/;
-// 조례에 적힌 모양 그대로 찾는다: 띄어쓰기 유무, 가운뎃점(ㆍ·) 차이를 허용.
+// 조례에 적힌 모양 그대로 찾는다: 띄어쓰기 유무, 가운뎃점(ㆍ·) 차이, 반각·겹낫표(｢주택법｣『주택법』)를 허용.
 // 뒤에 붙은 조사도 함께 읽어 새 이름의 받침에 맞춘다 (“「…법」으로” → “「…법률」로”)
 // 조사는 긴 것부터 맞춘다(“이라”를 “이”로 읽지 않게) — 받침 있는 꼴·없는 꼴의 짝은 JOSA_PAIRS
-const flexible = (name) => new RegExp(`「${[...name.replace(/\s+/g, '')].map((c) => (DOTS.test(c) ? '[ㆍ·‧∙•․・･]' : esc(c))).join('\\s*')}」(?:(으로|로|이든지|든지|이나|이며|이라|이란|은|는|을|를|과|와|나|며|라|란|이|가)(?=[^가-힣]|서|써|의|부터|는|도|만|고|$))?`, 'g');
+const flexible = (name) => new RegExp(`[「｢⌜『]${[...name.replace(/\s+/g, '')].map((c) => (DOTS.test(c) ? '[ㆍ·‧∙•․・･]' : esc(c))).join('\\s*')}[」｣⌟』](?:(으로|로|이든지|든지|이나|이며|이라|이란|은|는|을|를|과|와|나|며|라|란|이|가)(?=[^가-힣]|서|써|의|부터|는|도|만|고|$))?`, 'g');
 const JOSA_PAIRS = [['이', '가'], ['은', '는'], ['을', '를'], ['과', '와'], ['이나', '나'], ['이며', '며'], ['이라', '라'], ['이란', '란'], ['이든지', '든지']];
 function josaFor(j, word) {
   const f = finalConsonant(word);
@@ -265,7 +265,7 @@ export function editsFor(st, fixes) {
         // “영 제18조제1항 단서 중 “「…」 제4조 및 별표 1”은 …로 본다”처럼 다른 법령의 글귀를 따옴표로 따온 자리 — 이름만 바꾸면 따온 글귀와 어긋날 수 있다(36차 2-2)
         if (/중\s*[“"][^”"]*$/.test(u.text.slice(0, m.index))) quoted = quotedSource(u.text.slice(0, m.index), st) ?? quoted ?? true;
         // 조례에 실제로 적힌 이름(띄어쓰기·가운뎃점이 이슈의 이름과 다를 수 있다) — 별표 “현행” 칸·주요내용에 그대로
-        const written = m[0].slice(1, m[0].lastIndexOf('」'));
+        const written = m[0].slice(1, m[0].search(/[」｣⌟』]/));
         if (!found.some((x) => x.unit === u.key && x.text === written)) found.push({ unit: u.key, text: written });
         // 조사는 받침이 달라질 때만 함께 바꾼다 (대비표에 바뀐 곳만 보이게)
         const j = m[1], nj = j ? josaFor(j, f.to) : null;
@@ -373,7 +373,7 @@ export async function runFix(checkup, { outDir, noticeDate = null, log = () => {
   for (const { ordinance, fixes } of groups) {
     log(`[${++i}/${groups.length}] ${ordinance.name}`);
     try {
-      const st = structureOrdinance(await getOrdinance(ordinance.mst));
+      const st = structureOrdinance(await getOrdinance(ordinance.mst), { glued: true }); // 정비안을 만드는 runAmend와 같은 방법으로 읽어야 자리가 맞는다
       const { edits, used } = editsFor(st, fixes);
       // 조문에 그 이름이 글자로 없으면(“같은 법 시행령”으로만 인용) 바꿀 문구가 없다 — 사람이 볼 목록으로
       for (const f of fixes) if (!used.some((u) => (u.name ?? u.from) === f.from)) manual.push(...f.issues);

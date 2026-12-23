@@ -23,8 +23,20 @@ export function readXlsxRows(buf) {
   return rows;
 }
 
+/** 셀 서식 번호(s) → 'percent' | 'date' | null */
+function styleKinds(xml) {
+  const custom = new Map([...xml.matchAll(/<numFmt\b[^>]*>/g)].map(([t]) => [+(t.match(/numFmtId="(\d+)"/)?.[1] ?? -1), unxml(t.match(/formatCode="([^"]*)"/)?.[1])]));
+  const xfs = xml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? '';
+  return [...xfs.matchAll(/<xf\b[^>]*>/g)].map(([t]) => {
+    const id = +(t.match(/numFmtId="(\d+)"/)?.[1] ?? 0);
+    const code = (custom.get(id) ?? '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
+    if (id === 9 || id === 10 || code.includes('%')) return 'percent';
+    return (id >= 14 && id <= 17) || id === 22 || /y/i.test(code) && /[md]/i.test(code) ? 'date' : null;
+  });
+}
+
 /** 첫 시트를 병합 채우기 없이 — 시트 XML·행·시트 행 번호 자리 */
-function readSheet(buf) {
+function readSheet(buf, { dates = false } = {}) {
   const zip = readZipEntries(buf);
   const get = (name) => zip.get(name)?.().toString('utf8') ?? '';
   // 첫 시트 파일: workbook의 첫 sheet → rels에서 대상 파일
@@ -33,13 +45,15 @@ function readSheet(buf) {
   const rels = get('xl/_rels/workbook.xml.rels');
   const target = rid && rels.match(new RegExp(`<Relationship\\b[^>]*Id="${rid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*Target="([^"]+)"`))?.[1];
   const sheetName = target ? 'xl/' + target.replace(/^\/?xl\//, '') : 'xl/worksheets/sheet1.xml';
-  const shared = [...get('xl/sharedStrings.xml').matchAll(/<si>([\s\S]*?)<\/si>/g)]
-    .map((m) => [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => unxml(x[1])).join(''));
+  const shared = [...get('xl/sharedStrings.xml').matchAll(/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g)]
+    .map((m) => [...(m[1] ?? '').matchAll(/<t(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/t>)/g)].map((x) => unxml(x[1])).join(''));
   const sheet = get(sheetName);
   const count = cellBudget();
+  const kinds = styleKinds(get('xl/styles.xml'));
   const rows = [];
   const rowAt = new Map(); // 시트 행 번호(1부터) → rows 안 자리
-  for (const r of sheet.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
+  for (const r of sheet.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    if (r[2] === undefined) continue; // 높이만 준 빈 줄 <row …/> — 다음 행을 삼켜 행 번호가 밀리지 않게
     const row = [];
     for (const c of r[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const ref = c[1].match(/\br="([A-Z]+)\d+"/)?.[1];
@@ -47,8 +61,14 @@ function readSheet(buf) {
       const body = c[2] ?? '';
       let v = body.match(/<v>([\s\S]*?)<\/v>/)?.[1];
       if (type === 's') v = shared[+v];
-      else if (type === 'inlineStr') v = [...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((x) => unxml(x[1])).join('');
-      else v = unxml(v ?? '');
+      else if (type === 'inlineStr') v = [...body.matchAll(/<t(?:\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/t>)/g)].map((x) => unxml(x[1])).join('');
+      else {
+        v = unxml(v ?? '');
+        // 화면에 “50%”인 칸은 0.5로 저장된다 — 서식을 보고 보이는 대로. 날짜는 글로 펼 때만(목록은 excelDate가 따로 읽는다)
+        const kind = v !== '' && !type && Number.isFinite(+v) ? kinds[+(c[1].match(/\bs="(\d+)"/)?.[1] ?? -1)] : null;
+        if (kind === 'percent') v = `${+(+v * 100).toFixed(4)}%`;
+        else if (kind === 'date' && dates && +v >= 1) v = excelDate(String(+v)).replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$1. $2. $3.');
+      }
       const at = ref ? colIndex(ref) : row.length;
       const text = String(v ?? '').trim();
       // 서식만 입힌 먼 빈 칸(XFD1 등)은 건너뛰고, 글이 든 칸이 상한 밖이면 거절
@@ -76,7 +96,7 @@ export const isXlsx = (buf) => { try { return readZipEntries(buf).has('xl/workbo
  * 모두 빈 행·열(서식만 입힌 A열 등)은 뺀다.
  */
 export function xlsxBlocks(buf) {
-  const { sheet, rows, rowAt } = readSheet(buf);
+  const { sheet, rows, rowAt } = readSheet(buf, { dates: true });
   const paras = (v) => String(v ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   const grid = rows.map((r) => r.map(paras));
   for (const m of sheet.matchAll(/<mergeCell\b[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g)) {

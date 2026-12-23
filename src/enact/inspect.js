@@ -19,7 +19,8 @@ import { selfCheck } from './selfcheck.js';
 import { fillSelfCheckForm } from '../hwpx/selfcheck-form.js';
 import { kstToday } from '../config.js';
 
-const JO = /^제(\d+)조(?:의(\d+))?\s*\(([^)]*)\)\s*/;
+// 제목 안에 괄호가 또 있는 조(“제47조(중요시설물 보호지구(공용)의 건축제한)”)도 제목 끝까지 — 짝이 맞지 않으면 첫 닫는 괄호까지
+const JO = /^제(\d+)조(?:의(\d+))?\s*\(((?:[^()]|\([^()]*\))*|[^)]*)\)\s*/;
 // “제7조 삭제”·“제4조 삭제 <2024. 1. 1.>”·“제9조(삭제)” — 번호를 지키려고 둔 삭제 조(35차 1-1)
 const JO_DELETED = /^제(\d+)조(?:의(\d+))?\s*(?:\(\s*삭제\s*\)|삭제)\s*(?:<[^>]*>)?\.?$/;
 // “제3조부터 제5조까지 삭제”·“제3조의2부터 제3조의4까지 삭제” 한 줄(36차 1-3, 37차 1-3)
@@ -34,26 +35,36 @@ const SUBJECT_SENTENCE = /^[^\s,]{1,20}(?:은|는)\s.*다\.$/;
 const ADDENDA = /^부\s*칙(?:\s*[<(\[【][^>)\]】]*[>)\]】])?(?:\s+(.+))?$/;
 // 머리 뒤가 “제2조의 개정규정은”·“제3조 중”처럼 부칙 조를 가리키는 본문이면 머리가 아니다(“부칙 제1조(시행일) …”은 머리, 36차 1-2)
 const ADDENDA_REF = /^제\d+조(?:의\d+)?(?!\s*\()/;
-const TITLE =/(조례|규칙)\s*(?:\(\s*안\s*\)|안)$/;
+// “…조례 제정안”·“…조례 전부개정(안)”도 제명 줄이다(2026. 12. 22.)
+const TITLE = /(조례|규칙|행동강령)\s*(?:(?:제정|전부\s*개정)\s*)?(?:\(\s*안\s*\)|안)$/;
+// 제명 줄의 낫표와 꼬리 — “「○○ 조례안」”, “○○ 조례안(제정)”, “○○ 조례안(의안번호 제123호)”
+const bareTitle = (l) => l.replace(/\s*[([][^()[\]]*(?:제정|전부\s*개정|의안\s*번호|발의|제출)[^()[\]]*[)\]]$/, '').replace(/^「([^「」]+)」$/, '$1').trim();
+// 부칙 뒤에 이어 붙는 서류의 머리 줄 — “1. 제안이유”, “신구조문대비표”, “관 계 법 령”. 짧은 줄일 때만(부칙 문장과 가르려고, 2026. 12. 22.)
+const AFTER_DRAFT = /^(?:[□○◦ㅇ■▣※<〈【[]\s*|\d+\.\s*|붙임\s*\d*\s*[.:]?\s*)?(?:신\s*[ㆍ·]?\s*구\s*조문|제\s*(?:안|정|개정|[ㆍ·]\s*개정|정\s*[ㆍ·]\s*개정)\s*이\s*유|주\s*요\s*내\s*용|참\s*고\s*사\s*항|관\s*계\s*법\s*[령규]|관련\s*법[령규]|비용\s*추계|규제\s*영향\s*분석|입법\s*예고|의안\s*심사|(?:의안\s*)?검토\s*보고)/;
 const STATUTE = /「([^」]{2,80}?(?:법|법률|령|시행규칙))」/g;
 
 /**
  * 조례안 제명 → 대상 자치법규 이름: “…조례안”·“…조례(안)” → “…조례”,
  * “… 조례 전부개정조례안”·“… 규칙 일부개정규칙안” → “… 조례”·“… 규칙”(현행과 대조하려고, 전반검토3 안티그래비티 9)
  */
-export const cleanTitle = (t) => String(t).replace(/\s*(?:전부|일부)\s*개정\s*(?:조례|규칙)\s*(?:\(\s*안\s*\)|안)$/, '').replace(/\s*\(\s*안\s*\)$|안$/, '').trim();
+export const cleanTitle = (t) => String(t).replace(/(?<=조례|규칙|강령)\s*(?:제정|전부\s*개정)\s*(?:조례|규칙)?\s*(?:\(\s*안\s*\)|안)$/, '').replace(/\s*(?:전부|일부)\s*개정\s*(?:조례|규칙)\s*(?:\(\s*안\s*\)|안)$/, '').replace(/\s*\(\s*안\s*\)$|안$/, '').trim();
 
 /** 한글 파일 블록 → 조례안 { title, articles: [{ jo, joSub, title, text }], addenda, annexes: [{ label, text }] } — 못 읽으면 오류 */
 export function draftFromBlocks(blocks) {
   // 표 안 문단도 줄로 — 조례안 본문을 표 한 칸에 넣은 서식도 있다
-  const lines = blocks.flatMap((b) => (b.type === 'para' ? [b.text] : (b.rows ?? []).flat().flat())).map((s) => String(s ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const lines = blocks.flatMap((b) => (b.type === 'para' ? [b.text] : (b.rows ?? []).flat().flat())).map((s) => String(s ?? '').replace(/｢/g, '「').replace(/｣/g, '」').replace(/\s+/g, ' ').trim()).filter(Boolean) // 반각 낫표 “｢○○법｣”도 법령 인용으로 읽게
     // 쪽 번호 줄(“- 2 -”·“— 3 —”)은 조문이 아니다(우리 판단)
-    .filter((l) => !/^[-–—]\s*\d{1,3}\s*[-–—]$/.test(l));
+    .filter((l) => !/^[-–—]\s*\d{1,3}\s*[-–—]$/.test(l))
+    // “제 1 조 (목적)”처럼 띄어 쓴 조 머리
+    .map((l) => l.replace(/^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?\s*(?=\()/, (_, a, b) => `제${a}조${b ? `의${b}` : ''}`));
   // 제목 없는 옛 꼴 안(“제1조 이 조례는 …”)도 받는다(37차 1-1)
   let first = lines.findIndex((l) => /^제1조\s*\(/.test(l));
   if (first < 0) first = lines.findIndex((l) => /^제1조\s+\S/.test(l) && !REF_TAIL.test(l.replace(/^제1조\s+/, '')));
   if (first < 0) throw new Error('조례안 본문(“제1조(목적) …”)을 찾지 못했습니다. 제정안·전부개정안 한글 파일인지 확인하세요.');
-  const title = lines.slice(0, first).reverse().find((l) => TITLE.test(l) && l.length <= 80);
+  const heads = lines.slice(0, first).map(bareTitle).reverse().filter((l) => l.length <= 80);
+  // “안” 없이 제명만 적은 초안은 제1조 바로 앞(장 제목은 건너뜀) 줄이 “…조례”일 때만
+  const near = heads.find((l) => !/^제\s*\d+\s*[장절]\s/.test(l));
+  const title = heads.find((l) => TITLE.test(l)) ?? (/^[가-힣][^.,:“”"]*\s[^.,:“”"]*(?:조례|규칙|행동강령)$/.test(near ?? '') ? near : null);
   if (!title) throw new Error('조례안 제명(“○○ 조례안”)을 찾지 못했습니다.');
   const articles = [], addenda = [], annexes = [], forms = [];
   let inAddenda = false, part = 'body'; // body → addenda → annex(별표 글을 모음) / form(별지 서식 글을 모음 — 과 이름 참고 점검만 씀)
@@ -65,6 +76,7 @@ export function draftFromBlocks(blocks) {
     if (inAddenda) {
       // 비용추계서·미첨부 사유서도 조례안 뒤에 붙는 서류다(지방자치법 제78조 붙임 서류 — 우리 판단)
       if (/^(?:신ㆍ구조문|신·구조문|제정이유|주요내용|참고사항|관계\s*법령|비용\s*추계)/.test(l)) break;
+      if (l.length <= 30 && !/[다음함]\.?$/.test(l) && AFTER_DRAFT.test(l) && !(part === 'annex' && /^\d/.test(l))) break;
       // 별표 머리는 “[별표 1]”이 바른 표시(길라잡이 346쪽)지만 “<별표 1>”·“〈별표 1〉”·“【별표 1】”로 쓴 초안도 별표로 알아본다 — 별표의 과태료 금액을 놓치지 않게(우리 판단)
       const annexHead = l.match(/^(?:■[^[<〈【]*)?[[<〈【]\s*(별표[^\]>〉】]*)[\]>〉】]/);
       if (annexHead) { part = 'annex'; annexes.push({ label: annexHead[1].replace(/\s+/g, ' ').trim(), text: l.slice(annexHead[0].length).trim() }); continue; }
@@ -76,7 +88,7 @@ export function draftFromBlocks(blocks) {
     const ad = l.match(ADDENDA);
     if (ad && !(ad[1] && ADDENDA_REF.test(ad[1]))) { inAddenda = true; part = 'addenda'; if (ad[1]) addenda.push(ad[1].trim()); continue; }
     if (inAddenda) { addenda.push(l); continue; }
-    if (/^제\d+(?:장|절)\s/.test(l)) continue; // 장·절 제목
+    if (/^제\s*\d+\s*(?:장|절)\s/.test(l)) continue; // 장·절 제목
     const del = l.match(JO_DELETED);
     if (del) { articles.push({ jo: +del[1], joSub: del[2] ? +del[2] : 0, title: '삭제', text: '', deleted: true }); continue; }
     const delRange = l.match(JO_DELETED_RANGE);
@@ -112,7 +124,7 @@ export function draftFromBlocks(blocks) {
   }
   for (const a of articles) delete a.untitled;
   if (!articles.length) throw new Error('조문을 읽지 못했습니다.');
-  const kind = /전부\s*개정\s*(?:조례|규칙)\s*(?:\(\s*안\s*\)|안)$/.test(title) ? '전부개정' : '제정';
+  const kind = /전부\s*개정\s*(?:조례|규칙)?\s*(?:\(\s*안\s*\)|안)$/.test(title) ? '전부개정' : '제정';
   return { title: cleanTitle(title), kind, articles, addenda, annexes, forms };
 }
 

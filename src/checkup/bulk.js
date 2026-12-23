@@ -38,7 +38,7 @@ async function bulkRows(checkup) {
   const failed = []; // 조문을 받지 못한 자치법규 — 전체를 멈추지 않고 따로 알린다
   for (const { ordinance, fixes } of groups) {
     let st;
-    try { st = structureOrdinance(await getOrdinance(ordinance.mst)); } catch (e) { failed.push({ ordinance, error: e.message }); continue; }
+    try { st = structureOrdinance(await getOrdinance(ordinance.mst), { glued: true }); } catch (e) { failed.push({ ordinance, error: e.message }); continue; }
     const { used } = editsFor(st, fixes);
     const other = manual.filter((m) => m.ordinance.mst === ordinance.mst);
     for (const u of used) {
@@ -116,6 +116,7 @@ export function bulkDoc(rows, kind, home) {
     ...(localRenamed.length ? [['인용하는 자치법규 가운데 제명이 변경된 것이 있고', '인용하는 자치법규 가운데 제명이 변경된 것이 있어']] : []),
     ...(typo.length ? [['인용 명칭에 오기가 있고', '인용 명칭에 오기가 있어']] : []),
     ...(bracket.length ? [['인용 법령명의 낫표가 빠진 곳이 있고', '인용 법령명의 낫표가 빠진 곳이 있어']] : []),
+    ...(joHo.length ? [['인용 조문의 표기가 맞지 않는 곳이 있고', '인용 조문의 표기가 맞지 않는 곳이 있어']] : []),
     ...(ministry.length ? [[`정부조직 개편으로 “${ministry[0].from}” 등 중앙행정기관의 명칭이 변경되었으나 ${org} ${kind}에 반영되지 않았고`, `정부조직 개편으로 “${ministry[0].from}” 등 중앙행정기관의 명칭이 변경되었으나 ${org} ${kind}에 반영되지 않아`]] : []),
   ];
   const reason = `${causes.map((c, i) => c[i < causes.length - 1 ? 0 : 1]).join(', ')}, ${n}개 ${kind}에서 ${usedAs} ${names}을 일괄 정비하려는 것임.`;
@@ -125,6 +126,7 @@ export function bulkDoc(rows, kind, home) {
     ...(localRenamed.length ? [`자치법규 제명 변경 반영: ${places(localRenamed)}곳`] : []),
     ...(typo.length ? [`인용 명칭 오기 정정: ${places(typo)}곳`] : []),
     ...(bracket.length ? [`낫표 누락 정정: ${places(bracket)}곳`] : []),
+    ...(joHo.length ? [`인용 조문 표기 정정: ${places(joHo)}곳`] : []),
     ...(ministry.length ? [`중앙행정기관 명칭 변경 반영: ${places(ministry)}곳 (${[...new Set(ministry.map((r) => `“${r.from}”→“${r.to}”`))].slice(0, 3).join(', ')} 등)`] : []),
     `정비대상 ${kind}${kind === '규칙' ? '과' : '와'} 그 내용은 별표와 같음 (제2조)`,
   ];
@@ -185,7 +187,7 @@ export async function runBulk(checkup, { outDir, noticeDate = null, author = loa
     const notice = buildNotice({ lawName: doc.title.replace(/안$/, ''), billTitle: doc.title, mode: 'amend', attachCompare: false, kind, org: home.org, reason: doc.reason, mainPoints: doc.mainPoints, author, noticeDate, local });
     // 의안 앞장 — 개별 개정안과 같은 틀(24차 D7). 이유·주요내용은 입법예고문과 같은 값, 관계법령은 별표 개정 칸의 상위 법령
     const laws = upperLawNames(list.filter((r) => r.fixKind !== 'ministry').map((r) => `「${r.to}」`));
-    const cover = billCover({ mode: 'amend', reason: doc.reason, mainPoints: doc.mainPoints, submitter: submitterOf(home.org, notice), council: !!notice.council, laws });
+    const cover = billCover({ mode: 'amend', reason: doc.reason, mainPoints: doc.mainPoints, submitter: submitterOf(home.org, notice), council: !!notice.council, laws, year: notice.year, period: { start: notice.start, end: notice.deadline }, regs: kind === '규칙' });
     // 노란 줄(확인 필요)이 있으면 한글 파일 이름에 _검토필요 — 노란 칠·“확인 필요”를 지우지 않은 채 결재에 올라가지 않게(24차 D44, 개별 정비안과 같은 규칙)
     const hwpx = base + (list.some((r) => /확인 필요/.test(r.note)) ? '_검토필요' : '') + '.hwpx';
     writeBulkHwpx(hwpx, { ...billDoc(doc), cover });

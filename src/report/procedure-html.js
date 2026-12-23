@@ -44,7 +44,7 @@ export function procedureSection(procedure, { council = null, submitCheck = null
     f.penalty && `<b>“${h(f.penalty)}”</b> 같은 처벌 규정이 있습니다 → 상위 법률에 근거가 있는지, 금액이 기준 안인지 확인합니다.`,
     !f.penalty && f.regulation && `<b>“${h(f.regulation)}”</b>처럼 시민에게 의무를 지우거나 권리를 제한하는 문구가 있습니다 → <b>규제 심사</b>를 받아야 할 수 있습니다.`,
     f.cost && `<b>“${h(f.cost)}”</b>처럼 시의 수입이나 지출이 달라지는 문구가 있습니다 → 돈이 얼마나 드는지 계산한 <b>비용추계서</b>가 필요한지 확인합니다.`,
-    f.exemptHint && '문구만 다듬는 개정으로 보입니다 → 입법예고를 <b>생략</b>할 수도 있습니다(생략 사유를 남깁니다).',
+    f.exemptHint && '문구나 인용만 다듬는 개정으로 보입니다 → 입법예고를 <b>생략</b>할 수도 있습니다(생략 사유를 남깁니다).',
   ].filter(Boolean);
   const items = procedure.steps.map((s) => `<li class="${s.need}"><span class="t">${h(s.title)}</span><span class="need">${h(NEED_LABEL[s.need])}</span>${s.due ? `<span class="due">${h(s.due)}</span>` : ''}${s.period ? `<span class="due">처리 ${h(s.period)}</span>` : ''}${s.owner ? `<span class="owner">${h(s.owner)}</span>` : ''}
     <p class="why">${h(s.why)}</p>${s.items?.length ? `<ul class="sitems">${s.items.map((x) => `<li>${h(x)}</li>`).join('')}</ul>` : ''}${s.output ? `<div class="out">산출물: ${h(s.output)}</div>` : ''}${s.basis.length ? `<div class="basis">근거: ${s.basis.map(h).join(' · ')}</div>` : ''}</li>`).join('');

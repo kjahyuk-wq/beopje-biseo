@@ -149,3 +149,24 @@ test('고쳐야 함 칸(1)에 정한 문구로 보이고, 정비안은 자동으
   assert.equal(plan.groups.length, 0);
   assert.equal(plan.manual[0], x);
 });
+
+test('이어진 인용의 조각(“항제”ㆍ“조의”)은 핵심 낱말로 쓰지 않는다', async () => {
+  const { citeKeywords } = await import('../src/checkup/index.js');
+  assert.deepEqual(citeKeywords('2. 영 제40조의3제1항제1호부터 제5호까지의 경우', L(40, 3, 1, 1)), []);
+  assert.deepEqual(citeKeywords('영 제16조의4제1항 및 제16조의5제2항제1호가목에 따른 금연지도원 별지 제3호서식', L(16, 4, 1)), ['금연지도원']);
+});
+
+test('바뀐 날: 한 판에 시행일이 여럿이면 그 조의 시행일, 같은 날 시행된 전부개정이 있으면 그 개정 (지방자치법 제104조 → 제117조)', async () => {
+  const text = '지방자치단체의 장은 조례나 규칙으로 정하는 바에 따라 그 권한에 속하는 사무 중 조사ㆍ검사 업무를 법인에 위탁할 수 있다.';
+  const st = (jo) => ({ [`${jo}-0`]: { hangs: { 1: [] }, texts: { '1-': text }, deletedParts: [] }, '9-0': { hangs: { 1: [] }, texts: { '1-': '전혀 다른 글이다.' }, deletedParts: [] } });
+  const law = { effective: '2026-01-01', promulgated: '2025-06-01', kind: '일부개정', structure: st(117) };
+  const versions = [
+    { mst: 'c', effective: '2022-01-13', promulgated: '2021-01-12', kind: '전부개정' },
+    { mst: 'b', effective: '2021-10-19', promulgated: '2021-10-19', kind: '일부개정' },
+    { mst: 'a', effective: '2019-12-25', promulgated: '2019-12-24', kind: '타법개정' }];
+  const go = (vs, starts) => pastSpot(law, L(104, 0, 1), '「가상법」 제104조제1항에 따라', { versions: vs, load: async (v) => (v.mst === 'a' ? { structure: st(104) } : { structure: st(117), articleStarts: v.mst === 'b' ? starts : {} }) });
+  const late = { 제117조: '2022-01-13' };
+  assert.deepEqual((await go(versions, late)).changed, { effective: '2022-01-13', promulgated: '2021-01-12', kind: '전부개정' });
+  assert.deepEqual((await go(versions.slice(1), late)).changed, { effective: '2022-01-13', promulgated: '2021-10-19', kind: '일부개정' });
+  assert.deepEqual((await go(versions, {})).changed, { effective: '2021-10-19', promulgated: '2021-10-19', kind: '일부개정' });
+});

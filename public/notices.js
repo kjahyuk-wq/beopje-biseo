@@ -21,7 +21,9 @@
   function chips() {
     for (const b of document.querySelectorAll('.chips button')) b.setAttribute('aria-pressed', String(b.dataset.status ? st.status === b.dataset.status : st.kind === b.dataset.kind));
   }
+  let seq = 0;
   async function load() {
+    const mine = ++seq;
     const p = params();
     // 안에 띄운 화면은 주소 뒤 embed 표시를 지키고, 구독 주소(RSS)·달력에는 넣지 않는다
     const shown = new URLSearchParams(p); if (document.documentElement.classList.contains('embed')) shown.set('embed', '1');
@@ -29,7 +31,8 @@
     $('ics').href = `/notices.ics${p.toString() ? `?${p}` : ''}`;
     let data;
     try { data = await (await fetch(`/api/notices?${p}`)).json(); } catch { data = { error: '불러오지 못했습니다' }; }
-    if (data.error) { $('count').textContent = data.error; $('list').innerHTML = ''; return; }
+    if (mine !== seq) return; // 받는 사이 조건을 바꿨으면 버린다
+    if (data.error) { $('count').textContent = data.error; $('list').innerHTML = ''; $('empty').hidden = true; return; }
     if (!Object.keys(places).length && data.places) {
       places = data.places;
       $('sido').innerHTML = '<option value="">전국</option>' + Object.keys(places).map((k) => `<option>${h(k)}</option>`).join('');

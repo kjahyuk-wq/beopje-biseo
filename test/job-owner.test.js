@@ -39,3 +39,26 @@ test('내가 만든 작업은 나만 보고 지운다 — 같은 기관의 다�
   assert.equal((await call('DELETE', `/api/jobs/${id}`, B)).code, 404);
   assert.equal((await call('DELETE', `/api/jobs/${id}`, A)).code, 200);
 });
+
+test('같은 요청을 두 사람이 동시에 보내면 각자 자기 작업을 받는다(한 사람이 두 번 누른 것만 하나로)', async () => {
+  const body = { type: 'enact', params: { selfcheckAll: true } };
+  const [a, a2, b] = await Promise.all([call('POST', '/api/jobs', A, body), call('POST', '/api/jobs', A, body), call('POST', '/api/jobs', B, body)]);
+  assert.equal(a.body.id, a2.body.id, '같은 사람이 두 번 누른 것은 하나');
+  assert.ok(b.body.id && b.body.id !== a.body.id, JSON.stringify([a.body, b.body]));
+  assert.equal((await call('GET', `/api/jobs/${b.body.id}`, B)).code, 200, '받은 작업 번호는 내가 열 수 있다');
+  assert.equal((await call('GET', `/api/jobs/${b.body.id}`, A)).code, 404);
+  for (const [id, o] of [[a.body.id, A], [b.body.id, B]]) for (let i = 0; i < 400; i++) { if ((await call('GET', `/api/jobs/${id}`, o)).body.status !== 'running') break; await new Promise((r) => setTimeout(r, 250)); }
+});
+
+test('내 AI 키 글자가 결과 글과 겹쳐도 작업이 끝나고 서버가 살아 있다', async () => {
+  const send = (key) => fetch(`${base}/api/jobs`, { method: 'POST', headers: { ...H(A), 'x-ai-key': key }, body: JSON.stringify({ type: 'delegation', example: true }) }).then((r) => r.json());
+  const made = await send('"report":');
+  assert.ok(made.id, JSON.stringify(made));
+  let j;
+  for (let i = 0; i < 200; i++) { j = await call('GET', `/api/jobs/${made.id}`, A); if (j.body.status !== 'running') break; await new Promise((r) => setTimeout(r, 250)); }
+  assert.equal(j.body.status, 'done', JSON.stringify(j.body.error));
+  assert.ok(j.body.result, '결과가 그대로 있다');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(child.exitCode, null, logs.slice(-500));
+  assert.equal((await call('GET', '/api/status', A)).code, 200);
+});

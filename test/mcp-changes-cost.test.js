@@ -13,7 +13,8 @@ const fetched = [];
 globalThis.fetch = async (url) => { fetched.push(String(url)); throw new Error('시험: 인터넷 호출 금지'); };
 
 const { handle } = await import('../src/mcp/server.js');
-const { recentLawChanges, changedLaws } = await import('../src/mcp/changes.js');
+const { recentLawChanges, changedLaws, LIMIT_MS } = await import('../src/mcp/changes.js');
+const { buildIndex, indexProgress, clearImpactIndex } = await import('../src/mcp/impact.js');
 const { numberedItems, costRuleOf, costEstimateDoc, costReasonDoc, costAttachments } = await import('../src/mcp/cost.js');
 const { OUT_DIR } = await import('../src/mcp/amend.js');
 const { readHwpx } = await import('../src/hwpx/package.js');
@@ -131,6 +132,51 @@ test('recent_law_changes: 대전광역시 저장본으로 — 인터넷 없이 �
   assert.ok(Array.isArray(data.법령));
   assert.ok(data.법령.length <= 3);
   assert.ok(!/담당\s*부서|department|jobId|LAW_OC=/.test(text));
+});
+
+test('recent_law_changes 시간 상한: 색인이 늦으면 그때까지 읽은 것으로 답하고 못 본 법령·자치법규를 이름과 건수로 밝힌다', async () => {
+  const never = () => new Promise(() => {});
+  const part = new Map([['가나법', IDX.get('가나법').slice(1)]]); // 나 조례만 읽은 상태
+  const t = Date.now();
+  const r = await recentLawChanges({ jurisdiction: '대전광역시' }, fakeApi({ buildIndex: never, indexProgress: () => ({ idx: part, total: 3, failed: [A.name], left: [C.name] }) }), { limitMs: 600 });
+  assert.ok(Date.now() - t < 3000, '상한 안에 답한다');
+  const miss = r.확인하지_못한_것;
+  assert.match(miss.알림, /시간 안에 다 보지 못해.*영향이 없다는 뜻이 아닙니다/);
+  assert.deepEqual(miss.읽지_못한_자치법규, { 건수: 2, 이름: [C.name, A.name] });
+  assert.deepEqual(miss.인용한_곳을_다_찾지_못한_법령, { 건수: 1, 이름: ['안쓰는법'] });
+  assert.match(r.목록_알림.join(' '), /자치법규 3건 가운데 2건을 읽지 못했습니다/);
+  // 읽은 것에서 바뀐 조 인용이 없어도 ‘없음’이라 하지 않는다
+  assert.match(r.법령.find((L) => L.법령 === '가나법').판단, /^확인 못 함/);
+  // 검진이 이미 짚은 것은 색인 없이도 그대로 나온다
+  assert.match(r.법령.find((L) => L.법령 === '새법').판단, /고칠 필요 있음/);
+  // 목록부터 못 받았고 아무것도 못 찾았으면 ‘찾지 못했다’가 아니라 다 못 봤다고
+  const none = await recentLawChanges({ jurisdiction: '대전광역시', law: '안쓰는' }, fakeApi({ buildIndex: never }), { limitMs: 200 });
+  assert.match(none.결과, /없다는 뜻이 아닙니다/);
+  assert.match(none.확인하지_못한_것.읽지_못한_자치법규, /목록을 받지 못해/);
+});
+
+test('recent_law_changes 시간 상한: 신구법 비교·법령 목록이 늦어도 상한 안에 답하고 대조 못 한 법령을 밝힌다', async () => {
+  const never = () => new Promise(() => {});
+  const t = Date.now();
+  const r = await recentLawChanges({ jurisdiction: '대전광역시' }, fakeApi({ getOldAndNew: never, recentLaws: never }), { limitMs: 600 });
+  assert.ok(Date.now() - t < 3000);
+  assert.deepEqual(r.확인하지_못한_것.바뀐_조를_대조하지_못한_법령, { 건수: 2, 이름: ['새법', '가나법'] });
+  assert.match(r.법령[0].바뀐_조문_알림, /시간 안에/);
+  assert.match(r.목록_알림.join(' '), /시행 전인 개정과 새로 제정된 법은/);
+  // 새 법을 다 못 열면 이름을 밝힌다
+  const n = await recentLawChanges({ jurisdiction: '대전광역시' }, fakeApi({ recentLaws: async ({ by }) => (by === 'ef' ? [{ name: '갓만든법', kind: '제정', effective: '2026-12-01' }] : []), findLaw: never }), { limitMs: 600 });
+  assert.deepEqual(n.확인하지_못한_것.조례_위임을_보지_못한_새_법, { 건수: 1, 이름: ['갓만든법'] });
+  assert.ok(LIMIT_MS <= 45_000);
+});
+
+test('자치법규 색인: 만드는 중에 또 부르면 처음부터 다시 만들지 않고 함께 기다린다', async () => {
+  clearImpactIndex();
+  const home = resolveHome('대전광역시');
+  assert.equal(indexProgress(home), null);
+  const a = buildIndex(home), b = buildIndex(home);
+  assert.ok(indexProgress(home));
+  assert.equal(await a, await b);
+  assert.equal(indexProgress(home), null, '다 만들면 진행 상태를 지운다');
 });
 
 // ── 붙임 서류 ──

@@ -17,6 +17,7 @@
 import { locKey, levelOf } from '../bill/location.js';
 import { lawAbbrs, externalCite } from '../enact/check.js';
 import { isUnder, findAll } from './edits.js';
+import { refineArt } from './render.js';
 import { findCitations, isAmendingArticle } from '../impact/citations.js';
 import { searchOrdinanceCandidates, listOrgOrdinances, getOrdinance } from '../law/api.js';
 import { getHome, resolveHome, homeScope } from '../home.js';
@@ -38,10 +39,21 @@ const EXT_TAIL = String.raw`\s*(?:의\s*규정\s*)?(?:및|ㆍ|·|,)\s*${ART_X}(?
  * 이 조례 밖을 가리키는 글을 같은 길이의 빈칸으로 가린다 — 「법령」 제N조, 약칭 제N조, 같은 법 제N조, 「…」 별표 N, 「…」 이름 자체.
  * “이 조례”·“이 규칙”은 externalCite의 “…규칙” 낱말에 걸리지 않게 먼저 감싼다.
  */
-export function maskExternal(text, external) {
-  let t = String(text ?? '').replace(/이\s*(조례|규칙)/g, (m) => '이' + '＿'.repeat(m.length - 1));
+export function maskExternal(text, external, { tail = true } = {}) {
+  let t = String(text ?? '').replace(/｢/g, '「').replace(/｣/g, '」').replace(/(?<![가-힣)」])[이본]\s*(?:조례|(?:시행)?규칙)/g, (m) => '이' + '＿'.repeat(m.length - 1));
+  // “영 별표 1의2 제1호”ㆍ“별표 3 제2호가목” — 별표의 호이지 이 조의 호가 아니다(2026. 12. 22.)
+  t = t.replace(/(별\s*표(?:\s*\d+(?:\s*의\s*\d+)?)?\s*[\]」』]?\s*(?:의\s*)?(?:비고\s*)?)((?:제\s*\d+\s*호(?:\s*의\s*\d+)?(?:\s*[가-하]\s*목)?(?:\s*(?:및|ㆍ|·|,|또는|부터|와|과)\s*(?=제\s*\d+\s*호))?)+)/g, (m, a, b) => a + blank(b));
   // “「공공감사에 관한 법률」 제20조부터 제22조까지의 규정 및 제29조” — 바깥 인용 뒤에 “(까지의 규정) 및·,”로 이어진 조도 그 법령의 것
-  t = t.replace(new RegExp(`(?:${external.source})(?:${EXT_TAIL})*`, 'g'), blank);
+  const ext = []; // 조 번호까지 적은 바깥 인용의 끝자리 — 뒤의 “같은 조”가 어느 조인지 볼 때
+  const out = (m, ...r) => { const at = r.find((x) => typeof x === 'number'); if (/제\s*\d+\s*조/.test(m)) ext.push(at + m.length); return blank(m); };
+  t = t.replace(new RegExp(`(?:${external.source})${tail ? `(?:${EXT_TAIL})*` : ''}`, 'g'), out);
+  // “「○○ 조례」 제3조 및 같은 조례 제4조제2항”
+  t = t.replace(new RegExp(`같은\\s*(?:조례|규칙)\\s*${ART_X}(?:${EXT_TAIL})*`, 'g'), out);
+  // “법 제8조의2제1항 … 같은 조 제5항” — 바로 앞에 적은 조가 바깥 법령의 것이면 “같은 조ㆍ항”도 그 법령의 것이다(2026. 12. 22.)
+  if (ext.length) t = t.replace(/같은\s*(?:조(?!례)|항|호)(?:\s*제\s*\d+\s*[항호](?:\s*의\s*\d+)?)*(?:\s*[가-하]\s*목)?(?:\s*(?:및|ㆍ|·|,|또는|부터)\s*제\s*\d+\s*[항호](?:\s*의\s*\d+)?)*/g, (m, at, whole) => {
+    const end = Math.max(-1, ...ext.filter((x) => x <= at));
+    return end >= 0 && !/(?<![가-힣])제\s*\d+\s*[조항]/.test(whole.slice(end, at).replace(/같은\s*(?:조(?!례)|항)(?:\s*제\s*\d+\s*[항호])*/g, '')) ? blank(m) : m;
+  });
   // 「…」 별표·별지, 「…」 이름 (조 번호 없이 인용한 이름 안의 “제N조”까지)
   t = t.replace(/「[^」]*」\s*(?:\([^()]*\)\s*)?(?:별표\s*\d+(?:의\s*\d+)?|별지\s*(?:제\s*)?\d+\s*호(?:의\s*\d+)?\s*서식)?/g, blank);
   // 낫표 없는 하위법령의 별표: “같은 법 시행령 별표 1”, “시행규칙 별표 2”
@@ -51,13 +63,14 @@ export function maskExternal(text, external) {
 
 // 한 위치 꼴 (앞에서부터): 제N조…, 같은 조 제M항…, 같은 항 제K호…, 제M항…, 제K호…, 가목
 const ONE = new RegExp([
-  '(?<![가-힣])제\\s*(\\d+)\\s*조(?:\\s*의\\s*(\\d+))?(?:\\s*제\\s*(\\d+)\\s*항)?(?:\\s*제\\s*(\\d+)\\s*호(?:\\s*의\\s*(\\d+))?)?(?:\\s*([가-하])\\s*목)?',
+  '(?<![가-힣])제\\s*(\\d+)\\s*조(?:\\s*의\\s*(\\d{1,2})(?!\\d))?(?:\\s*제\\s*(\\d+)\\s*항)?(?:\\s*제\\s*(\\d+)\\s*호(?:\\s*의\\s*(\\d+))?)?(?:\\s*([가-하])\\s*목)?',
   '같은\\s*조\\s*제\\s*(\\d+)\\s*항(?:\\s*제\\s*(\\d+)\\s*호(?:\\s*의\\s*(\\d+))?)?',
   '같은\\s*항\\s*제\\s*(\\d+)\\s*호(?:\\s*의\\s*(\\d+))?',
   '(?<![가-힣])제\\s*(\\d+)\\s*항(?:\\s*제\\s*(\\d+)\\s*호(?:\\s*의\\s*(\\d+))?)?',
   '(?<![가-힣])제\\s*(\\d+)\\s*호(?:\\s*의\\s*(\\d+))?',
 ].map((s) => `(?:${s})`).join('|'), 'g');
-const JOIN = /^\s*(?:,|ㆍ|·|및|또는|와|과|이나|나)\s*$/;
+// “제6조제1항 각 호 및 제2항” — 사이에 “각 호”ㆍ“단서”가 끼어도 이어 적은 것
+const JOIN = /^\s*(?:각\s*[호목](?:\s*외의\s*부분)?|본문|단서|전단|후단)?\s*(?:,|ㆍ|·|및|또는|와|과|이나|나)\s*$/;
 
 /**
  * 조문 글에서 이 조례 안을 가리키는 위치를 모두 읽는다 (masked: 바깥 인용을 가린 글, at: 이 글이 든 단위의 위치,
@@ -67,12 +80,13 @@ const JOIN = /^\s*(?:,|ㆍ|·|및|또는|와|과|이나|나)\s*$/;
 export function internalCites(masked, at, { hoHere = false } = {}) {
   const out = [];
   let prev = null, prevEnd = -1, rangeFrom = null;
+  let last = null; // 바로 앞에 적은 위치 — “같은 조”ㆍ“같은 항”은 지금 읽는 조가 아니라 바로 앞에 적은 조ㆍ항이다(2026. 12. 22.)
   let ofHang = null; // 앞서 나온 “제2항의 …” — 뒤에 홀로 나온 “제1호”는 그 항의 호 (같은 문장 안에서만)
   for (const m of masked.matchAll(ONE)) {
     const gap = prevEnd >= 0 ? masked.slice(prevEnd, m.index) : null;
     const chained = gap != null && (JOIN.test(gap) || /^\s*부터\s*$/.test(gap));
     if (ofHang && /[.。]\s|\n/.test(masked.slice(ofHang.end, m.index))) ofHang = null;
-    const base = chained && prev ? prev : m[15] && ofHang && !hoHere ? ofHang.loc : at;
+    const base = m[7] && last ? last : m[10] && last?.hang ? last : chained && prev ? prev : m[15] && ofHang && !hoHere ? ofHang.loc : at;
     let loc;
     const n = (i) => +(m[i] || 0);
     if (m[1]) loc = L(n(1), n(2), n(3), n(4), n(5), m[6] ? MOK.indexOf(m[6]) + 1 : 0);
@@ -88,7 +102,7 @@ export function internalCites(masked, at, { hoHere = false } = {}) {
       if (same && loc[lv] - rangeFrom[lv] <= 50) for (let k = rangeFrom[lv] + 1; k < loc[lv]; k++) out.push({ loc: { ...loc, [lv]: k, ...(lv === 'jo' ? { joSub: 0 } : lv === 'ho' ? { hoSub: 0 } : {}) }, index: m.index, len: m[0].length, text: m[0], inRange: true });
     }
     out.push({ loc, index: m.index, len: m[0].length, text: m[0].replace(/\s+/g, ' ') });
-    prev = loc; prevEnd = m.index + m[0].length; rangeFrom = loc;
+    prev = loc; last = loc; prevEnd = m.index + m[0].length; rangeFrom = loc;
     if (loc.hang && !loc.ho && /^\s*의(?!\s*\d)/.test(masked.slice(prevEnd))) ofHang = { loc, end: prevEnd };
   }
   return out;
@@ -110,7 +124,7 @@ function formCites(masked) {
 export function definitions(text) {
   const out = [];
   const t = String(text ?? '');
-  for (const m of t.matchAll(/\(\s*이하\s*[“"‘']\s*「?([^”"’'」]{1,20}?)」?\s*[”"’']\s*(?:이)?라\s*한다\s*\)/g)) {
+  for (const m of t.matchAll(/\(\s*이하\s*[“”"‘’'″]\s*「?([^“”"‘’'″」]{1,20}?)」?\s*[“”"‘’'″]\s*(?:이)?라(?:고)?\s*한다\.?(?:\s*이하\s*같다\.?)?\s*\)/g)) {
     const before = t.slice(Math.max(0, m.index - 40), m.index).match(/(?:「([^」]+)」|([^\s(),.“”"]+))\s*$/);
     out.push({ term: m[1].trim(), full: before ? (before[1] ?? before[2]) : null });
   }
@@ -219,6 +233,19 @@ function keyLoc(key) {
 const keysText = (keys) => keys.join('·');
 
 /**
+ * 가운데 항을 새로 두어 뒤 항이 밀린 조(조 전체 고쳐 쓰기로 온 것)는 옮긴 항을 짝지어 본다 — 전에는 “글을 새로 씁니다”로만 알려 번호가 바뀐 줄 몰랐다(2026. 12. 22.)
+ * @returns { applied, movedTo: Map(옛 항 key → 새 항 위치) }
+ */
+function withMoves(list) {
+  const applied = (list ?? []).map((a) => { const r = a.isRewrite ? refineArt(a) : a; return r !== a && r.edits?.some((e) => e.type === 'move' && e.fromLocs) ? r : a; });
+  const movedTo = new Map();
+  for (const a of applied) for (const e of a.edits ?? []) if (e.type === 'move' && e.fromLocs) e.fromLocs.forEach((l, i) => movedTo.set(locKey(l), e.toLocs[i]));
+  return { applied, movedTo };
+}
+/** 이 위치가 옮겨 가는 새 위치의 이름 — 옮기지 않으면 null */
+const movedKey = (loc, movedTo) => { const to = loc.hang ? movedTo.get(locKey({ ...loc, ho: 0, hoSub: 0, mok: 0 })) : null; return to ? locKey({ ...loc, hang: to.hang }) : null; };
+
+/**
  * 1단계 — 같은 조례 안의 함께 고칠 곳
  * @param st structureOrdinance 결과 (현행)
  * @param applied applyEdits 결과
@@ -227,11 +254,23 @@ const keysText = (keys) => keys.join('·');
  */
 export function findRelatedFixes(st, applied, { edits = [], annexes = [], annexApplied = [] } = {}) {
   if (!applied?.length) return [];
+  const mv = withMoves(applied), movedTo = mv.movedTo;
+  applied = mv.applied;
   const changes = changeMap(applied);
   const before = (st.units ?? []).filter((u) => !u.deleted);
   const after = unitsAfter(st, applied);
   const allText = before.map((u) => u.text).join('\n');
-  const external = externalCite(lawAbbrs(allText));
+  const abbrs = lawAbbrs(allText);
+  if (/규칙$/.test(st.name ?? '') && !abbrs.has('조례')) abbrs.set('조례', '조례'); // 시행규칙의 “조례 제7조”는 모법 조례의 조
+  const external = externalCite(abbrs);
+  // “「…법」 제10조에 따른 상담소, 제12조에 따른 보호시설” — 앞의 법령에 이어 적은 것인지 우리 조인지 글자로는 갈리지 않는다(2026. 12. 22.)
+  const maybeLaw = (text, at) => {
+    const head = text.slice(0, at);
+    let end = -1;
+    for (const m of head.matchAll(external)) end = m.index + m[0].length;
+    const mid = end < 0 ? '' : head.slice(end);
+    return end >= 0 && !/다\.\s/.test(mid) && mid.split(/제\s*\d+\s*[조항](?:\s*의\s*\d+)?/).every((p) => p.length <= 60 && /(?:,|및|또는|ㆍ|·|와|과)\s*$/.test(p));
+  };
   const textOf = (u) => `${u.lead ? u.lead + ' ' : ''}${u.text ?? ''}`;
   const whereOf = (u, inTitle = false) => (inTitle ? `${u.key}(${u.title}) 제목` : u.key);
   const items = [];
@@ -247,19 +286,47 @@ export function findRelatedFixes(st, applied, { edits = [], annexes = [], annexA
     const masked = maskExternal(u.text, external).replace(FORM, blank);
     // 인용 문장은 현행 구조에 맞춰 쓰인 글 — “이 항에 호가 있나”는 고치기 전 구조로 본다 (19차 N9)
     for (const c of internalCites(masked, u.loc, { hoHere: hoUnder(st.units, u.loc) })) {
-      const k = locKey(c.loc);
-      if (!st.byKey?.has(k)) continue; // 현행에도 없던 곳 — 건강검진의 몫
+      let k = locKey(c.loc);
+      if (!st.byKey?.has(k)) {
+        // 현행에도 없던 곳은 건강검진의 몫 — 다만 그 조가 통째로 없어지면(“제8조제1항”인데 제8조에 항이 없어도) 고칠 인용이다(2026. 12. 22.)
+        const jo = L(c.loc.jo, c.loc.joSub);
+        if (locKey(jo) === k || !st.byKey?.has(locKey(jo)) || stateOf(jo, changes).state !== 'deleted') continue;
+        c.loc = jo; k = locKey(jo);
+      }
+      const to = c.loc.hang ? movedTo.get(locKey({ ...c.loc, ho: 0, hoSub: 0, mok: 0 })) : null;
+      if (to) {
+        // 옮긴 항 안의 “제1호”는 항과 함께 옮겨 가므로 고칠 것이 없다 — 항 번호를 적은 인용만
+        if (!/항/.test(c.text)) continue;
+        const now = locKey({ ...c.loc, hang: to.hang });
+        add(`a|${u.key}|${k}`, { where: whereOf(u), text: snippet(textOf(u), c.index + (u.lead ? u.lead.length + 1 : 0)), verdict: 'fix', kind: 'cite', target: k, reason: `“${c.text}”: 가리키는 ${k}${iGa(k)} ${now}${euroRo(now)} 옮겨집니다 — 인용 번호를 고치세요` });
+        continue;
+      }
       if (k === u.key) continue; // 자기 자신
       const { state, keys } = stateOf(c.loc, changes);
       if (!state || /Replaced$|^replaced$/.test(state)) continue; // 문구만 바꾼 곳은 번호·뜻이 그대로
       const quote = snippet(textOf(u), c.index + (u.lead ? u.lead.length + 1 : 0));
       const sub = keys[0] !== k ? `(${keys[0]}에 딸림)` : '';
-      const [verdict, reason] = state === 'deleted'
+      const [verdict, reason] = state === 'deleted' && maybeLaw(u.text, c.index)
+        ? ['check', `“${c.text}”${iGa(c.text)} 바로 앞에 적은 법령의 조문인지 ${k}${sub}인지 확인하세요 — 이 조례의 것이면 ${k}${iGa(k)} 삭제되므로 고쳐야 합니다`]
+        : state === 'deleted'
         ? ['fix', `가리키는 ${k}${sub}${iGa(k)} 삭제됩니다 — 인용을 고치거나 지우세요`]
           : state === 'rewritten' ? ['check', `가리키는 ${k}${sub}의 글을 새로 씁니다 — 인용한 뜻이 그대로 맞는지 보세요`]
             : state === 'partDeleted' ? ['check', `가리키는 ${k} 가운데 ${keysText(keys)}${iGa(keys.at(-1))} 삭제됩니다 — 남은 곳만으로 인용이 맞는지 보세요`]
               : ['ok', `가리키는 ${k} 가운데 ${keysText(keys)}만 새로 씁니다 — ${k}${eunNeun(k)} 그대로 있어 인용은 둬도 됩니다`];
       add(`a|${u.key}|${k}`, { where: whereOf(u), text: quote, verdict, kind: 'cite', target: k, reason: `“${c.text}”: ${reason}` });
+    }
+  }
+
+  // a-2) “법 제17조제1항제1호 및 제29조제1호의 행위” — 법령 인용에 이어 적어 그 법령의 것으로 가린 조항이, 실은 이 조례의 삭제되는 조항일 수 있다
+  //      (충청북도 자연유산 보존 및 활용에 관한 조례 제30조ㆍ제47조). 항ㆍ호까지 이 조례에 똑같이 있을 때만 확인으로 알린다(2026. 12. 22.)
+  const firstOnly = externalCite(abbrs, { chain: false });
+  for (const u of after) {
+    if (changedHere(u)) continue;
+    const full = maskExternal(u.text, external);
+    for (const c of internalCites(maskExternal(u.text, firstOnly, { tail: false }).replace(FORM, blank), u.loc, { hoHere: hoUnder(st.units, u.loc) })) {
+      const k = locKey(c.loc);
+      if (!(c.loc.hang || c.loc.ho) || !/^제\s*\d+\s*조/.test(c.text) || full.slice(c.index, c.index + 2).trim() || !/(?<![가-힣])(?:법|영)\s*제[^「」.]*$/.test(u.text.slice(0, c.index)) || !st.byKey?.has(k) || stateOf(c.loc, changes).state !== 'deleted') continue;
+      add(`a|${u.key}|${k}`, { where: whereOf(u), text: snippet(textOf(u), c.index + (u.lead ? u.lead.length + 1 : 0)), verdict: 'check', kind: 'cite', target: k, reason: `“${c.text}”${iGa(c.text)} 바로 앞에 적은 법령의 조문인지 ${k}인지 확인하세요 — 이 조례의 것이면 ${k}${iGa(k)} 삭제되므로 고쳐야 합니다` });
     }
   }
 
@@ -318,9 +385,11 @@ export function findRelatedFixes(st, applied, { edits = [], annexes = [], annexA
   for (const a of annexes ?? []) {
     const title = rewritten.get(a.label) ?? a.title ?? '';
     for (const m of String(`${title} ${a.header ?? ''}`).matchAll(/\(([^()]*?)\s*관련\s*\)/g)) {
-      for (const c of internalCites(m[1], L(0))) {
+      for (const c of internalCites(maskExternal(m[1], external), L(0))) {
         const k = locKey(c.loc);
         if (!st.byKey?.has(k)) continue;
+        const now = /항/.test(c.text) && movedKey(c.loc, movedTo);
+        if (now) { add(`d|${a.label}|${k}`, { where: `${a.label} 제목`, text: title.trim(), verdict: 'fix', kind: 'annex', target: k, reason: `제목의 “(${m[1].trim()} 관련)”이 가리키는 ${k}${iGa(k)} ${now}${euroRo(now)} 옮겨집니다 — 번호를 고치세요` }); continue; }
         const { state, keys } = stateOf(c.loc, changes);
         if (!state || /eplaced$/.test(state)) continue;
         const verdict = state === 'deleted' ? 'fix' : state === 'partRewritten' ? 'ok' : 'check';
@@ -367,7 +436,8 @@ const wa = (w) => (finalConsonant(w) ? '과' : '와');
  * @returns { items: [{ name, mst, rule, where, text, relation, verdict, reason }], unrelated: [{ name, where }], searched, via, note, error? }
  */
 export async function findCitedBy(st, applied, { annexApplied = [], home = null, ordinances = null, newName = null, trusted = [] } = {}) {
-  const changes = changeMap(applied);
+  const { applied: moved, movedTo } = withMoves(applied);
+  const changes = changeMap(moved);
   const annexChanged = new Set((annexApplied ?? []).map((x) => x.label));
   // 가리키는 조의 지시가 모두 「이름」 바꾸기뿐인가
   const renameOnlyAt = (l) => {
@@ -404,8 +474,9 @@ export async function findCitedBy(st, applied, { annexApplied = [], home = null,
         if (l.annex) r = annexChanged.has(l.annex) ? { relation: 'changed', verdict: 'check', reason: `가리키는 ${l.annex}의 내용이 바뀝니다 — 인용한 뜻이 그대로인지 보세요` } : null;
         else {
           const k = locKey(l);
-          const { state, keys } = stateOf(l, changes);
-          if (state === 'deleted') r = { relation: 'changed', verdict: 'fix', reason: `가리키는 ${k}${keys[0] !== k ? `(${keys[0]})` : ''}${iGa(k)} 삭제됩니다 — 인용을 고쳐야 합니다` };
+          const { state, keys } = stateOf(l, changes), now = movedKey(l, movedTo);
+          if (now) r = { relation: 'changed', verdict: 'fix', reason: `가리키는 ${k}${iGa(k)} ${now}${euroRo(now)} 옮겨집니다 — 인용 번호를 고쳐야 합니다` };
+          else if (state === 'deleted') r = { relation: 'changed', verdict: 'fix', reason: `가리키는 ${k}${keys[0] !== k ? `(${keys[0]})` : ''}${iGa(k)} 삭제됩니다 — 인용을 고쳐야 합니다` };
           // 같은 조례 안(findRelatedFixes)과 같은 기준 — 인용한 법령·자치법규 이름만 바꾼 곳(건강검진 정비안 등)은 조 번호·뜻이 그대로라 그대로 둬도 됨
           else if ((state === 'replaced' || state === 'partReplaced') && renameOnlyAt(l)) r = { relation: 'changed', verdict: 'ok', reason: `가리키는 ${k}${state === 'partReplaced' ? ` 가운데 ${keysText(keys)}` : ''}에서 인용한 법령 이름만 바뀝니다 — 조 번호·뜻이 그대로라 인용은 그대로 둬도 됩니다` };
           else if (state === 'rewritten' || state === 'replaced') r = { relation: 'changed', verdict: 'check', reason: `가리키는 ${k}${keys[0] !== k ? `(${keys[0]})` : ''}의 글이 바뀝니다 — 인용한 뜻이 그대로인지 보세요` };

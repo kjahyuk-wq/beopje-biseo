@@ -8,7 +8,8 @@
 import { readZipEntries } from './zip.js';
 import { checkCols, cellBudget } from './limits.js';
 
-const SKIP = new Set(['hp:header', 'hp:footer', 'hp:footNote', 'hp:endNote']);
+// 숨은 설명과 메모(fieldBegin type="MEMO")도 인쇄되지 않는 글이라 본문에 넣지 않는다 — 검토 메모가 조문처럼 읽히던 것(2026. 12. 22.)
+const SKIP = new Set(['hp:header', 'hp:footer', 'hp:footNote', 'hp:endNote', 'hp:hiddenComment']);
 const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 // 범위 밖 숫자(&#99999999;)는 RangeError 대신 글자 그대로 둔다
 const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
@@ -41,12 +42,18 @@ function placeCell(t) {
 function sectionBlocks(xml, blocks, count = cellBudget()) {
   const paras = [];   // 열린 문단의 텍스트 버퍼 (표 안 문단이 바깥 문단 위에 쌓인다)
   const tables = [];  // 열린 표 { rows, cell }
-  let skip = 0, inT = 0;
+  let skip = 0, inT = 0, memo = 0;
 
   const closePara = () => {
     const text = paras.pop().replace(/[ \t ]+\n/g, '\n').trimEnd();
     const t = tables.at(-1);
-    if (t) { if (t.cell && text.trim()) t.cell.push(text); }
+    if (t) {
+      if (!text.trim()) return;
+      if (t.cell) t.cell.push(text);
+      // 칸이 열리지 않은 표 안 문단은 표 제목(캡션)이다 — “(단위: 천원)”이 사라지지 않게 표 앞에 둔다
+      else if (tables.length === 1) blocks.push({ type: 'para', text: text.trim() });
+      else tables.at(-2).cell?.push(text.trim());
+    }
     else if (text.trim()) blocks.push({ type: 'para', text });
   };
 
@@ -54,8 +61,10 @@ function sectionBlocks(xml, blocks, count = cellBudget()) {
     const [, close, tag, self, text] = m;
     if (text !== undefined) { if (inT && !skip && paras.length) paras[paras.length - 1] += decode(text); continue; }
     if (SKIP.has(tag)) { if (!self) skip += close ? -1 : 1; continue; }
+    if (tag === 'hp:fieldBegin' && !self && (memo || /\btype="MEMO"/.test(m[0]))) { memo += close ? -1 : 1; skip += close ? -1 : 1; continue; }
     if (skip) continue;
-    if (tag === 'hp:t') { if (!self) inT += close ? -1 : 1; continue; }
+    if (tag === 'hp:t' || tag === 'hp:script') { // hp:script = 수식 글(“사용료 산정식: ”만 남고 식이 빠지지 않게)
+      if (!self) inT += close ? -1 : 1; continue; }
     if (!paras.length && tag !== 'hp:p') continue;
     switch (tag) {
       case 'hp:p':
@@ -69,6 +78,8 @@ function sectionBlocks(xml, blocks, count = cellBudget()) {
         if (!close) {
           // 표를 품은 바깥 문단에 이미 글자가 있으면 표보다 먼저 내보낸다
           if (!tables.length && paras.length === 1 && paras[0].trim()) { blocks.push({ type: 'para', text: paras[0].trim() }); paras[0] = ''; }
+          // 표 안의 표도 앞의 글을 바깥 칸에 먼저 — 순서가 뒤집히고 앞뒤 글이 한 줄로 붙지 않게
+          else if (tables.at(-1)?.cell && paras.at(-1)?.trim()) { tables.at(-1).cell.push(paras.at(-1).trimEnd()); paras[paras.length - 1] = ''; }
           tables.push({ rows: [], cell: null });
         } else {
           const t = tables.pop();
@@ -84,7 +95,7 @@ function sectionBlocks(xml, blocks, count = cellBudget()) {
       case 'hp:tc':
         if (!tables.length) break;
         if (!close) { const t = tables.at(-1); t.cell = []; t.addr = null; t.span = 1; t.rs = 1; t.w = 0; t.rows.at(-1)?.push(t.cell); }
-        else placeCell(tables.at(-1));
+        else { placeCell(tables.at(-1)); tables.at(-1).cell = null; }
         break;
       // 칸 주소·병합: 셀 내용 뒤에 온다. 위 행에서 세로로 병합된 칸은 이 행에 없으므로 열 주소로 자리를 잡는다
       case 'hp:cellAddr': if (tables.at(-1)?.cell) tables.at(-1).addr = +(m[0].match(/colAddr="(\d+)"/)?.[1] ?? NaN); break;

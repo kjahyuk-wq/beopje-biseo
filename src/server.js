@@ -36,7 +36,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import { ROOT, loadEnv, kstToday } from './config.js';
-import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess } from './security.js';
+import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess, requestAllowed, clientIp } from './security.js';
 import { llmFromEnv, llmFrom } from './llm/index.js';
 import { searchOrgDirectives } from './law/elis.js';
 import { withEveryday } from './law/everyday.js';
@@ -64,8 +64,7 @@ import { renderCheckupReport, renderFixReport } from './report/checkup-html.js';
 import { deptSheetXlsx } from './checkup/dept-sheet.js';
 import { refreshMandatory, loadMandatory, mandatoryView, placeOfHome } from './law/mandatory.js';
 import { refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs, noticeMatcher } from './law/notices.js';
-import { runFix } from './checkup/fix.js';
-import { runBulk } from './checkup/bulk.js';
+import { runFixInWorker } from './checkup/fix-worker.js';
 import { buildStats, batchResult, localCoverage, snapshotSigungu } from './checkup/stats.js';
 import { saveHistory, backfillHistory, freshMarks, weeklyChanges } from './checkup/history.js';
 import { ALL_REGIONS, defaultRegions } from './enact/reference.js';
@@ -117,7 +116,10 @@ function readBody(req, limit = MAX_BODY) {
     req.on('data', (c) => { size += c.length; if (size <= limit) chunks.push(c); });
     req.on('end', () => {
       if (size > limit) return reject(new Error(limit === MAX_BODY ? '올린 파일이 너무 큽니다 (모두 합쳐 60MB 이하)' : '요청이 너무 큽니다'));
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { reject(new Error('요청 형식 오류')); }
+      let body = null;
+      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { /* 아래에서 */ }
+      if (!body || typeof body !== 'object') return reject(new Error('요청 형식 오류')); // null·숫자·글자 하나만 온 것도
+      resolve(body);
     });
     req.on('error', reject);
   });
@@ -328,8 +330,9 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     if (!checkup) throw new Error('건강검진 결과를 찾지 못했습니다. 검진을 먼저 하세요.');
     job.title = `${checkup.home.org} 조례 정비안 (${dotDate(checkup.date)} 검진)`; // 작업 제목은 사람이 읽는 꼴 — 파일 이름(아래)은 그대로
     // 의회에 한 번에 올리는 일괄개정조례안(조례·규칙 따로) + 자치법규마다 따로 만든 정비안
-    const bulk = await runBulk(checkup, { outDir: path.join(outDir, '일괄개정안'), noticeDate: validDate(params.noticeDate), log });
-    const fix = await runFix(checkup, { outDir: path.join(outDir, '정비안'), noticeDate: validDate(params.noticeDate), log });
+    // 한글 파일을 만드는 동안 서버가 멈추지 않게 따로 돌린다(src/checkup/fix-worker.js)
+    const { bulk, fix, fallback: ffb } = await runFixInWorker(checkup, { ctx: currentContext(), bulkDir: path.join(outDir, '일괄개정안'), fixDir: path.join(outDir, '정비안'), noticeDate: validDate(params.noticeDate), log });
+    if (ffb?.count > 0) log(`⚠ 법제처에 닿지 못해 ${ffb.count}건을 지난 조회·저장본으로 답했습니다 — 결과가 최신이 아닐 수 있습니다 (${ffb.error})`);
     const html = path.join(outDir, `${fileSafe(checkup.home.org)}_조례정비안_${checkup.date}.html`);
     fs.writeFileSync(html, renderFixReport(fix, checkup, url, bulk));
     job.result = {
@@ -363,7 +366,10 @@ const ownerOf = (req) => { const v = String(req.headers['x-owner'] ?? ''); retur
  * 표가 적히지 않은 예전 작업은 기관 안에서 모두에게, 기관이 적히지 않은 더 예전 작업은 모두에게
  */
 const canSee = (j, owner) => (!j.org || j.org === getHome().org) && (!j.owner || j.type === 'checkup' || j.owner === owner);
-/** 작업 번호로 찾기 — 작업 번호를 알아도 다른 기관·다른 사람 작업은 열거나 지울 수 없다 */
+/**
+ * 작업 번호로 찾기 — 작업 번호를 알아도 다른 기관·다른 사람 작업은 열거나 지울 수 없다.
+ * 결과 파일 주소(/jobs/<번호>/…)는 링크·화면 안 틀이라 요청 머리(표)를 실을 수 없어 무작위 번호 자체가 열쇠다 — 번호를 아는 사람은 파일을 연다
+ */
 const visibleJob = (id, owner = null) => { const j = jobs.get(id); return j && canSee(j, owner) ? j : null; };
 
 /**
@@ -455,7 +461,34 @@ function planAi(type, p, example) {
   try { const l = llmFromEnv(); return { ai: !l ? null : l.name === 'replay' ? 'saved' : 'server', noLlm: false }; } catch { return { ai: null, noLlm: false }; }
 }
 
+/** 결과 안의 글자 값만 하나씩 가린다 — JSON 글로 바꾼 채 가리면 키 글자가 묶음표·따옴표와 겹칠 때 결과가 깨져 서버가 멈춘다 */
+const scrubValues = (v, scrub) => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === 'string' ? scrub(x) : x)));
+
+/** 요청 형식 — 틀린 꼴이 안쪽까지 들어가 영문 오류나 실패한 작업 기록을 남기지 않게 만들기 전에 거른다 */
+const NOT_FORM = '요청 형식이 맞지 않습니다.';
+function checkJobForm(body) {
+  const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (!obj(body) || (body.params != null && !obj(body.params)) || (body.files != null && !Array.isArray(body.files))) throw new Error(NOT_FORM);
+  const p = body.params ?? {};
+  for (const k of ['name', 'purpose', 'intent']) if (p[k] != null && typeof p[k] !== 'string') throw new Error(NOT_FORM);
+  if (p.ordinance != null && !['string', 'number'].includes(typeof p.ordinance)) throw new Error(NOT_FORM);
+  for (const k of ['laws', 'regions']) if (p[k] != null && !(Array.isArray(p[k]) && p[k].every((x) => typeof x === 'string'))) throw new Error(NOT_FORM);
+  if (p.edits != null && (typeof p.edits !== 'object' || !Array.isArray(p.edits.edits))) throw new Error(NOT_FORM);
+  const seen = new Set();
+  for (const f of body.files ?? []) {
+    if (!obj(f)) throw new Error(NOT_FORM);
+    const parts = String(f.path ?? f.name ?? 'file').split(/[/\\]/).filter((x) => x && x !== '.');
+    if (parts.some((x) => /[\u0000-\u001f\u007f]/.test(x))) throw new Error('파일 이름에 쓸 수 없는 글자가 있습니다.');
+    // 리눅스 서버는 이름 하나가 255바이트(한글 85자)까지다
+    const long = parts.find((x) => Buffer.byteLength(x) > 240);
+    if (long) throw new Error(`파일 이름이 너무 깁니다(한글 80자까지) — 이름을 줄여 다시 올려 주세요: ${long.slice(0, 30)}…`);
+    seen.add(parts.join('/'));
+  }
+  for (const a of seen) if ([...seen].some((b) => b.startsWith(`${a}/`))) throw new Error('같은 이름의 파일과 폴더가 함께 있습니다 — 이름을 바꿔 다시 올려 주세요.');
+}
+
 async function createJob(body, owner = null) {
+  checkJobForm(body);
   const type = body.type;
   if (!['review', 'amend', 'enact', 'delegation', 'checkup', 'fix'].includes(type)) throw new Error('알 수 없는 작업');
   const p = body.params ?? {};
@@ -464,7 +497,8 @@ async function createJob(body, owner = null) {
   // 같은 요청(기관·종류·입력·올린 파일이 모두 같음)이 이미 진행 중이면 새로 만들지 않고 그 작업을 돌려준다 —
   // 파일을 읽는 사이 단추를 두 번 눌러 같은 작업(개정이면 AI 호출)이 둘 생기지 않게 (24차 K7)
   const fingerprint = jobFingerprint(getHome().org, body);
-  const same = sameRunningJob(jobs, fingerprint);
+  // 내가 볼 수 있는 작업 가운데서만 — 다른 사람이 같은 것을 돌리는 중이면 그 번호를 받아도 열 수 없다(없는 작업)
+  const same = sameRunningJob(new Map([...jobs].filter(([, j]) => canSee(j, owner))), fingerprint);
   if (same) return { id: same.id, same: true };
   // 건강검진은 기관마다 한 번에 하나 (다른 기관 검진 때문에 막히지 않게)
   if (type === 'checkup' && [...jobs.values()].some((j) => j.type === 'checkup' && j.status === 'running' && j.org === getHome().org)) throw new Error('조례 건강검진이 이미 진행 중입니다.');
@@ -545,7 +579,7 @@ async function createJob(body, owner = null) {
     })
     .catch((e) => { job.status = 'error'; job.error = scrub(e.message); job.log.push({ t: Date.now(), m: `오류: ${job.error}` }); })
     // 결과 안 글(실패 사유 등)에도 키가 섞이지 않게 저장 전에 한 번 더
-    .finally(() => { job.finished = Date.now(); if (mineKey && job.result) job.result = JSON.parse(scrub(JSON.stringify(job.result))); saveJob(job); }));
+    .finally(() => { job.finished = Date.now(); if (mineKey && job.result) job.result = scrubValues(job.result, scrub); saveJob(job); }));
   return { id };
 }
 
@@ -594,11 +628,13 @@ const withOpinions = (html, r) => { try { return injectOpinions(html, overlayFor
  *   POST·DELETE: JSON 본문 + (있으면) 같은 출처 Origin만 — 다른 사이트가 몰래 작업을 돌리거나 설정을 덮지 못하게(CSRF)
  */
 const ALLOWED_HOSTS = new Set((process.env.ALLOWED_HOSTS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+const OPEN_HOST = ['0.0.0.0', '::', '[::]'].includes(HOST); // 모든 주소로 받는 켜기
 function hostOk(host) {
   const h = String(host ?? '').toLowerCase();
   const name = h.replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
   if (['localhost', '127.0.0.1', '::1'].includes(name) || ALLOWED_HOSTS.has(h) || ALLOWED_HOSTS.has(name)) return true;
-  return HOST === '0.0.0.0' && /^(\d{1,3}\.){3}\d{1,3}$/.test(name);
+  if (!OPEN_HOST && name === HOST.toLowerCase().replace(/^\[|\]$/g, '')) return true; // HOST에 이 PC의 주소 하나를 적어 켠 경우 그 주소
+  return OPEN_HOST && (/^(\d{1,3}\.){3}\d{1,3}$/.test(name) || (HOST !== '0.0.0.0' && /^[0-9a-f:]+$/.test(name) && name.includes(':')));
 }
 function writeOk(req) {
   if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '') && req.method !== 'DELETE') return false;
@@ -670,7 +706,7 @@ async function handle(req, res) {
       }
       if (req.method === 'POST' && p === '/api/admin/login') {
         const b = await readBody(req, 4 * 1024);
-        const r = login(String(b?.key ?? ''), b?.who, req.socket.remoteAddress, home.org, String(b?.otp ?? ''));
+        const r = login(String(b?.key ?? ''), b?.who, clientIp(req), home.org, String(b?.otp ?? ''), requestAllowed(req));
         return send(res, r.error ? 401 : 200, r);
       }
       const ses = adminOf(req);
@@ -796,7 +832,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && om) {
       // 조례 본문 보기 — 조·항·호·목으로 나눈 조문
       const ord = await getOrdinance(om[1]);
-      const st = structureOrdinance(ord);
+      const st = structureOrdinance(ord, { glued: true }); // 개정안 만들기와 같은 번호로 보이게
       return send(res, 200, {
         // 별표 본문은 화면이 별표 주소(/api/ordinance/:mst/annex/:i)로 따로 받는다 — 목록에는 이름만
         org: st.org, effective: st.effective, link: st.link,
@@ -810,7 +846,7 @@ async function handle(req, res) {
     }
     if (req.method === 'GET' && p === '/api/sigungu') {
       const k = u.searchParams.get('sido') ?? '';
-      if (!REGIONS[k]) return send(res, 400, { error: '알 수 없는 시·도' });
+      if (!Object.hasOwn(REGIONS, k)) return send(res, 400, { error: '알 수 없는 시·도' });
       // 인증키가 없거나 조회가 안 되면 전국 저장본의 시·군·구 이름으로 (키 없는 PC에서 오류 대신 목록 — 20차 N13)
       if (!lawOc()) return send(res, 200, snapshotSigungu(REGIONS[k].name));
       const live = await listSigungu(k).catch(() => []);
@@ -827,6 +863,8 @@ async function handle(req, res) {
     if (req.method === 'DELETE' && dm) {
       const j = visibleJob(dm[1], ownerOf(req));
       if (!j) return send(res, 404, { error: '없는 작업' });
+      // 건강검진은 기관 안에서 함께 보지만 지우는 것은 돌린 사람(표가 같음)이나 그 기관 관리자만
+      if (j.owner && j.owner !== ownerOf(req) && !canEditOrg(adminOf(req), j.org)) return send(res, 403, { error: '이 건강검진을 돌린 사람이나 관리자만 지울 수 있습니다' });
       if (j.status === 'running') return send(res, 409, { error: '진행 중인 작업은 지울 수 없습니다' });
       fs.rmSync(j.dir, { recursive: true, force: true });
       jobs.delete(j.id);
@@ -865,7 +903,9 @@ async function handle(req, res) {
         const r = j?.type === 'checkup' ? readResult(path.join(j.dir, 'output', 'checkup.json')) : latest;
         if (!r?.summary) return send(res, 200, { org, minus: {}, minus3: {}, done: 0, pending: 0 });
         const o = overlayFor(r.home.org, r, { items: itemsFor(r) });
-        return send(res, 200, { org: o.org, minus: o.minus, minus3: o.minus3, done: o.done, pending: o.pending });
+        // 해제한 것을 뺀 세 칸 — 건수와 함께 조례 수도 다시 센다
+        const buckets = o.done ? bucketCounts(checkupItems(r).filter((x) => !o.items[x.id]?.done)) : null;
+        return send(res, 200, { org: o.org, minus: o.minus, minus3: o.minus3, done: o.done, pending: o.pending, buckets });
       }
       if (req.method === 'GET' && p === '/api/opinions/log') return send(res, 200, { org, kinds: KIND_LABEL, rows: logRows(org, { kind: Object.hasOwn(KIND_LABEL, u.searchParams.get('kind') ?? '') ? u.searchParams.get('kind') : '' }) });
       if (req.method === 'GET' && p === '/api/opinions/log.csv') {
@@ -874,7 +914,7 @@ async function handle(req, res) {
       }
       if (req.method === 'POST' && p === '/api/opinions') {
         const b = await readBody(req, 4 * 1024);
-        if (!rateOk(req.socket.remoteAddress ?? '?')) return send(res, 429, { error: '의견을 너무 자주 보냈습니다. 잠시 뒤 다시 보내 주세요.' });
+        if (!rateOk(clientIp(req))) return send(res, 429, { error: '의견을 너무 자주 보냈습니다. 잠시 뒤 다시 보내 주세요.' });
         const e = submitOpinion(org, b, { items });
         return send(res, 200, { ok: true, at: e.at });
       }
@@ -966,6 +1006,8 @@ async function handle(req, res) {
     if (req.method === 'GET') return serveFile(res, inside(PUBLIC, p === '/' ? 'index.html' : p));
     send(res, 405, { error: '지원하지 않는 요청' });
   } catch (e) {
+    // 파일을 읽고 쓰다 난 오류에는 서버 안 경로가 들어 있다 — 화면에는 내보내지 않고 서버 기록에만
+    if (e?.syscall && e.path) { console.error(e.message); return send(res, 400, { error: '서버에서 파일을 읽거나 저장하지 못했습니다. 관리자에게 알려 주세요.' }); }
     send(res, 400, { error: e.message });
   }
 }

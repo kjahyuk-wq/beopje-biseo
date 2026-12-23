@@ -8,7 +8,7 @@
  * 제정 한글 만들기(composeEnactPackage, writeEnactPackageHwpx)를 차례로 부를 뿐이다. AI는 부르지 않는다.
  * 법제처 조회는 한 번 실행에 예산 하나(newBudget)를 함께 쓴다(설계 3.3). 단추를 눌렀을 때만 돈다(새벽 작업에 넣지 않음).
  */
-import { eulReul } from '../ordinance/josa.js';
+import { eulReul, iGa } from '../ordinance/josa.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mandates, KINDS, COUNTED } from './mandate.js';
@@ -149,7 +149,7 @@ export async function delegateKit({ law: lawIn, at: atIn = null, on = null, home
   const n = (k) => focus.filter((x) => x.kind === k).length;
   const decreeRead = laws.some((l) => lawRank(l.name) === 1);
   const mandate = {
-    summary: focus.length ? `「${base}」${at && !focusMiss ? ` ${at}` : ''}${laws.length > 1 && !at ? '과 하위 법령' : ''}이 조례로 정하라고 한 일이 ${focus.length}가지 있습니다. ${[['must', '꼭 담을 것'], ['cond', '해당하면 담을 것'], ['may', '정할 수 있는 것']].filter(([k]) => n(k)).map(([k, t]) => `${t} ${n(k)}`).join(', ')}.` : null,
+    summary: focus.length ? `「${base}」${at && !focusMiss ? ` ${at}` : ''}${laws.length > 1 && !at ? '과 하위 법령' : ''}${iGa(at && !focusMiss ? at : laws.length > 1 && !at ? '법령' : base)} 조례로 정하라고 한 일이 ${focus.length}가지 있습니다. ${[['must', '꼭 담을 것'], ['cond', '해당하면 담을 것'], ['may', '정할 수 있는 것']].filter(([k]) => n(k)).map(([k, t]) => `${t} ${n(k)}`).join(', ')}.` : null,
     note: !counted.length ? `${NO_DELEGATION}${decreeRead ? ' 시행령도 확인했습니다.' : ' 시행령은 읽지 못해 따로 확인하세요.'}` : focusMiss ? `「${base}」 ${at}에는 조례로 맡긴 문장이 없습니다. 이 법의 다른 조가 맡긴 일을 모두 보였습니다.` : null,
     outside: counted.length - focus.length,
     items, count: counted.length, focusCount: focus.length, errors: m.errors ?? [], missing: bundle.missing, laws: laws.map((l) => l.name), renamed,

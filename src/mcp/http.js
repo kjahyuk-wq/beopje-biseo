@@ -49,7 +49,7 @@ export function settingsFromEnv(env = process.env) {
     maxBody: num(env.MCP_MAX_BODY, 2 * 1024 * 1024),
     callTimeoutMs: num(env.MCP_CALL_TIMEOUT_MS, 120_000),
     maxConcurrent: num(env.MCP_MAX_CONCURRENT, 4),
-    busyWaitMs: num(env.MCP_BUSY_WAIT_MS, 30_000),
+    busyWaitMs: num(env.MCP_BUSY_WAIT_MS, 10_000), // 기다림 + 도구 상한(45초)이 부른 쪽이 끊는 60초를 넘지 않게
     lawDailyMax: num(env.LAW_DAILY_MAX, 3000),
     fileTtlMs: num(env.MCP_FILE_TTL_MS, 60 * 60 * 1000),
     fileMaxBytes: num(env.MCP_FILE_MAX_BYTES, 20 * 1024 * 1024),
@@ -62,6 +62,15 @@ export function settingsFromEnv(env = process.env) {
 
 const kstDay = (ms = Date.now()) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
 const kstClock = (ms) => { const d = new Date(ms + 9 * 3600e3); return `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}. ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+/** 요청 제한을 셀 주소 — IPv6는 한 집·한 회선이 통째로 받는 앞 64비트로 묶는다(끝자리만 바꿔 가며 제한을 피하지 못하게). IPv4는 그대로 */
+export function limitKey(ip) {
+  const s = String(ip ?? '').split('%')[0].toLowerCase();
+  if (!s.includes(':') || s.includes('.')) return s.replace(/^::ffff:/, '');
+  const [head, tail] = s.split('::');
+  const h = head ? head.split(':') : [], t = tail ? tail.split(':') : [];
+  const all = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
 const OC_RE = /^[A-Za-z0-9._@-]{2,64}$/;
 
 /** IP별 요청 제한 — 분당·하루(한국 날짜) */
@@ -124,8 +133,17 @@ export class OnceFiles {
 /** 응답 글에서 키를 가린다 — 운영자 키·사용자 키 그 자체와 주소 속 OC=값 */
 export function scrub(text, secrets) {
   let s = String(text);
-  for (const k of secrets) if (k && k.length >= 2) s = s.split(k).join('***');
+  // “id”, “law”처럼 짧은 키는 보통 낱말ㆍ주소와 겹쳐 “OC=” 자리만 가린다(2026. 12. 22.)
+  for (const k of secrets) if (k && k.length >= 5) s = s.split(k).join('***');
   return maskOc(s);
+}
+/** 응답 객체에서 사람이 읽는 글(content의 text, error의 message)만 가린다 — 키가 “content” 같은 말이어도 JSON-RPC 틀이 깨지지 않게 */
+export function scrubReply(r, secrets) {
+  if (Array.isArray(r)) return r.map((x) => scrubReply(x, secrets));
+  const out = { ...r };
+  if (out.error) out.error = { ...out.error, message: scrub(out.error.message, secrets) };
+  if (Array.isArray(out.result?.content)) out.result = { ...out.result, content: out.result.content.map((c) => (typeof c.text === 'string' ? { ...c, text: scrub(c.text, secrets) } : c)) };
+  return out;
 }
 
 const jsonErr = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -218,10 +236,11 @@ export function createRemoteServer(opts = {}) {
       putFile: (name, buf) => { const { token, until } = files.put(name, buf); return { url: `${ctx.base}/files/${token}`, until: kstClock(until) }; },
       capped: false,
     };
-    let timedOut = false, tm;
+    let timedOut = false, tm, work;
     try {
+      work = Promise.resolve(runRemote(remote, () => handle(msg)));
       const r = await Promise.race([
-        runRemote(remote, () => handle(msg)),
+        work,
         new Promise((resolve) => { tm = setTimeout(() => { timedOut = true; resolve(null); }, cfg.callTimeoutMs); }),
       ]);
       const out = timedOut
@@ -234,7 +253,12 @@ export function createRemoteServer(opts = {}) {
       return out;
     } finally {
       clearTimeout(tm);
-      running--;
+      // 답을 멈춰도 계산은 계속 돈다 — 끝날 때까지 자리를 내주지 않는다(그래도 끝나지 않으면 5분 뒤 내준다)
+      let freed = false;
+      const free = () => { if (!freed) { freed = true; clearTimeout(cap); running--; } };
+      const cap = timedOut ? setTimeout(free, 5 * 60_000) : null;
+      cap?.unref?.();
+      if (timedOut) work.then(free, free); else free();
     }
   }
 
@@ -252,6 +276,14 @@ export function createRemoteServer(opts = {}) {
     const batch = Array.isArray(body);
     const msgs = batch ? body : [body];
     if (!msgs.length || msgs.length > 20) return send(res, 400, jsonErr(null, -32600, '요청 묶음은 1~20건이어야 합니다.'));
+    // 묶음은 건수만큼 센다 — 한 번으로 세면 요청 제한을 묶음 크기만큼 넘길 수 있다(첫 건은 받을 때 이미 셌다)
+    for (let i = 1; i < msgs.length; i++) {
+      const wait = limiter.hit(limitKey(clientIp(req)));
+      if (wait) {
+        log({ 시각: new Date().toISOString(), 도구: null, 소요_ms: 0, 결과: 'http 429' });
+        return send(res, 429, jsonErr(null, -32000, `요청이 너무 많습니다. ${wait}초 뒤에 다시 해 주세요.`), { 'Retry-After': String(wait) });
+      }
+    }
     const isInit = msgs.some((m) => m?.method === 'initialize');
     let sid = req.headers['mcp-session-id'];
     if (isInit) {
@@ -273,7 +305,7 @@ export function createRemoteServer(opts = {}) {
     }
     const headers = { 'Mcp-Session-Id': sid };
     if (!replies.length) return send(res, 202, '', headers);
-    const text = scrub(JSON.stringify(batch ? replies : replies[0]), [serverOc(), given]);
+    const text = JSON.stringify(scrubReply(batch ? replies : replies[0], [serverOc(), given]));
     const accept = String(req.headers.accept ?? '');
     // JSON을 받을 수 있으면 JSON, text/event-stream만 받으면 SSE 한 건으로
     if (!/application\/json|\*\/\*/.test(accept) && /text\/event-stream/.test(accept)) {
@@ -308,7 +340,7 @@ export function createRemoteServer(opts = {}) {
         if (route === '/') return send(res, 200, '법제비서 원격 MCP 서버입니다. 커넥터에 이 주소 뒤에 /mcp를 붙여 넣으세요.', { 'Content-Type': 'text/plain; charset=utf-8' });
         return send(res, 404, '', {});
       }
-      const wait = limiter.hit(clientIp(req));
+      const wait = limiter.hit(limitKey(clientIp(req)));
       if (wait) {
         log({ 시각: new Date().toISOString(), 도구: null, 소요_ms: Date.now() - t0, 결과: 'http 429' });
         return send(res, 429, jsonErr(null, -32000, `요청이 너무 많습니다. ${wait}초 뒤에 다시 해 주세요.`), { 'Retry-After': String(wait) });

@@ -169,7 +169,14 @@ export function readMaker(maker, home) {
 /** 위임 문구: “조례로 정하는/정한다/정하는 바에 따라” 들어간 문장 — 형식이 규칙이면 “규칙으로 정한다” 문장도(전반검토3 안티그래비티 11) */
 export function delegationSentences(text, form = '조례') {
   const re = /규칙/.test(form) ? /조례|규칙/ : /조례/;
-  return text.split(/(?<=[.다])\s+|(?=[②-⑳]\s)|(?=\s\d+\.\s)|(?=\s[가-하]\.\s)/)
+  const parts = [];
+  for (const s of text.split(/((?<=[.다])\s+|(?=[②-⑳]\s)|(?=\s\d+\.\s)|(?=\s[가-하]\.\s))/).filter(Boolean)) {
+    // 괄호 안 문장(“수수료(…을 말한다. 이하 같다)의 금액을 조례로 정한다”)에서는 끊지 않는다
+    const prev = parts.at(-1);
+    if (prev && !/[②-⑳]/.test(s[0]) && (prev.match(/\(/g) ?? []).length > (prev.match(/\)/g) ?? []).length && prev.length < 600) parts[parts.length - 1] = prev + s;
+    else parts.push(s);
+  }
+  return parts
     .map((s) => s.trim()).filter((s) => re.test(s));
 }
 

@@ -128,7 +128,7 @@ async function prepare(args, { author = {}, noticeDate = null, xref = true } = {
   const home = homeOf(args.jurisdiction);
   const edits = editsOf(args.edits);
   const { ord, from, notes } = await ordinanceOf(args, home);
-  const st = structureOrdinance(ord);
+  const st = structureOrdinance(ord, { glued: true }); // 화면의 개정안 만들기(amend-cli.js)와 같은 방법으로 읽는다
   // 별표는 별표를 고치는 지시가 있을 때만 받는다(한글 첨부를 표로 읽는 데 시간이 걸린다)
   // 훈령·예규(ELIS)는 본문 화면의 첨부에서 받는다(hasAttachmentSource)
   const annexes = edits.some(isAnnexEdit) && hasAttachmentSource(ord) ? await loadAnnexTables(ord).catch(() => []) : [];
@@ -313,7 +313,7 @@ async function amendmentHwpx(args) {
   // 원격 MCP(src/mcp/http.js): 서버 디스크에 남기지 않는다 — 임시 폴더에서 만들고 바로 지운 뒤, 한 번만 받을 수 있는 주소로 돌려준다
   const remote = currentRemote()?.putFile ? currentRemote() : null;
   const kind = lawKindOf(r.st);
-  const base = `${kstStamp()}_${safeFileName(r.st.name).slice(0, 80)}`;
+  const base = `${kstStamp()}_${safeFileName(r.st.name).slice(0, 60)}`;
   const files = [
     { 종류: isAdminRule(kind) ? '개정규정안 — 앞장, 개정문, 신구조문대비표, 관계법령' : '개정안 — 의안 앞장, 개정문, 신구조문대비표', name: `${base}_일부개정${isAdminRule(kind) ? '규정' : kind}안${pkg.warnings.length ? '_검토필요' : ''}.hwpx` },
     // 훈령·예규는 입법예고 대상이 아니다 — 예고문 파일을 만들지 않는다

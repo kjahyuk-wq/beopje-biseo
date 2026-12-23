@@ -110,10 +110,10 @@ export function state(x) {
     case 'notFound': return x.split && !x.successor ? `그런 이름의 법령은 없음 — ${orNamesRo(x.split.candidates ?? x.split.also)} 나뉘어 있음${x.split.pick ? `, 인용한 내용은 「${x.split.pick}」` : ''}` : x.successor ? `폐지된 법령 → 「${x.successor.to}」${x.successor.year ? `(${x.successor.year}년)` : ''}` : '현행 법령·행정규칙에서 이 이름을 찾지 못함';
     case 'adminNotFound': return x.successor ? `폐지됨 → 「${x.successor.to}」${x.successor.year ? `(${x.successor.year}년)` : ''}` : x.trimmed ? `행정규칙 「${x.trimmed.to}」은(는) 현행에 있음 — 낫표 안에 부처 이름·“고시”까지 넣은 표기` : '';
     case 'soleHang': return `${cur(x)}그 조는 항으로 나뉘어 있지 않음 — “제1항”을 빼고 조만 적으면 됨${x.lawTitle ? ` (그 조: “${x.lawTitle}”)` : ''}`;
-    case 'joHo': return x.typo?.ambiguous ? `${cur(x)}“${x.typo.from}”는 “${x.typo.to}”(호)인지 “${x.typo.alt}”(가지조)인지 알 수 없는 표기 — 둘 다 현행에 있으니 조례 내용과 맞는 쪽으로 고치세요`
-      : `${cur(x)}“${x.typo?.from ?? x.where}”는 “${x.typo?.to ?? ''}”의 잘못된 표기 — ${x.typo?.branch ? '끝의 “호”를 잘못 붙임, 그 조는 현행에 있음' : '그 호는 현행에 있음'}`;
-    case 'upcomingLaw': return `현행에는 없고, 같은 이름의 법${x.upcoming.number ? `(법률 제${x.upcoming.number}호)` : ''}이 ${dot(x.upcoming.promulgated)} 공포되어 ${dot(x.upcoming.effective)} 시행 예정 — 시행 뒤에는 이 이름이 새 법을 가리킵니다`;
-    case 'pastLaw': return `효력이 없어진 법 (지난 판: ${x.past.map((p) => `${p.number ? `법률 제${p.number}호·` : ''}${dot(p.promulgated)}`).join(', ')})`;
+    case 'joHo': return x.typo?.ambiguous ? `${cur(x)}“${x.typo.from}”는 “${x.typo.to}”(${x.typo.to.endsWith('항') ? '항' : '호'})인지 “${x.typo.alt}”(가지조)인지 알 수 없는 표기 — 둘 다 현행에 있으니 조례 내용과 맞는 쪽으로 고치세요`
+      : `${cur(x)}“${x.typo?.from ?? x.where}”는 “${x.typo?.to ?? ''}”의 잘못된 표기 — ${x.typo?.branch ? `끝의 “${x.typo.from.endsWith('항') ? '항' : '호'}”${x.typo.from.endsWith('항') ? '을' : '를'} 잘못 붙임, 그 조는 현행에 있음` : `그 ${x.typo?.to?.endsWith('항') ? '항은' : '호는'} 현행에 있음`}`;
+    case 'upcomingLaw': return `현행에는 없고, 같은 이름의 법${x.upcoming.number ? `(법률 제${x.upcoming.number}호)` : ''}이 ${dot(x.upcoming.promulgated)} 공포되어 ${dot(x.upcoming.effective)} ${x.begun ? '시행 — 자료를 받은 뒤 시행일이 지나, 지금은 이 이름이 새 법을 가리킵니다' : '시행 예정 — 시행 뒤에는 이 이름이 새 법을 가리킵니다'}`;
+    case 'pastLaw': return !x.past?.length ? '효력이 없어진 법' : `효력이 없어진 법 (지난 판: ${x.past.map((p) => `${p.number ? `법률 제${p.number}호·` : ''}${dot(p.promulgated)}`).join(', ')})`;
     case 'renamed': return x.split?.pick ? `법령이 나뉨 → 인용한 내용은 「${x.split.pick}」` : x.split ? `법령이 나뉨 → ${orNames(x.split.candidates ?? [x.current, ...x.split.also])}` : `법령 이름이 바뀜 → 「${x.current}」`;
     case 'bracket': return `닫는 낫표가 빠짐 → ${x.unclosed.replace}`;
     case 'abbrev': return `약칭 — 정식 제명은 「${x.current}」`;
@@ -223,6 +223,7 @@ const ISSUE_LINE = {
   missingArticle: () => ['인용한 조 번호가 지금 법령에 없습니다.', '조 번호가 바뀌었는지 법령 연혁에서 확인해 고치세요.'],
   notFound: (x, f) => (x.successor ? ['폐지된 법령을 인용하고 있습니다.', `「${x.successor.to}」에서 같은 내용의 조문을 찾아 인용을 고치세요.`]
     : x.split ? [`「${x.law}」${iraNeun(x.law)} 법령은 없습니다. 그 내용은 여러 법령에 나뉘어 있습니다.`, splitGuide(x).todo]
+    : x.groupWord ? ['법령 이름이 아니라 묶어 부르는 말을 낫표에 넣었습니다.', '낫표를 빼거나, 실제로 따르는 법률ㆍ시행령ㆍ시행규칙의 이름을 적으세요.']
     : f.guess ? ['이 이름의 법령을 찾지 못했습니다. 이름을 잘못 적은 것일 수 있습니다.', '닮은 이름의 현행 법령이 맞는지 확인하고 이름을 바로 적으세요.']
     : ['이 이름의 법령을 찾지 못했습니다.', '폐지됐는지, 이름을 잘못 적었는지 확인하고 대신하는 법령으로 고치세요.']),
   localMissing: (x, f) => (x.renamedLocal ? ['우리 자치법규의 이름이 바뀌었는데 옛 이름으로 적혀 있습니다.', '인용한 이름을 지금 이름으로 바꾸세요.']
@@ -233,7 +234,7 @@ const ISSUE_LINE = {
   renamedPart: () => ['인용한 제도의 이름이나 자리가 법령에서 바뀌었습니다.', '인용 조항 번호와 제도 이름을 지금 법령에 맞게 고치세요.'],
   changedArticle: (x) => ['인용한 조의 내용이 바뀌었을 수 있습니다.', `지금 그 조는 “${x.drift?.title ?? x.lawTitle ?? ''}”입니다. 법령 연혁에서 그 내용이 지금 몇 조에 있는지 확인해 인용 조를 고치세요.`],
   changedPart: () => ['인용한 항·호의 내용이 바뀌었을 수 있습니다.', '인용 뒤에 적은 이름이 지금 몇 항에 있는지 법령 연혁에서 확인하세요. 같은 뜻을 다른 말로 적은 것뿐이면 그대로 두어도 됩니다.'],
-  upcomingLaw: () => ['지금 시행 중인 이 이름의 법은 없고, 같은 이름의 새 법이 시행을 기다리고 있습니다.', '옛 법을 가리킨 것이면 “법률 제○호”를 밝혀 적으세요. 새 법을 가리킨 것이면 시행된 뒤 조 번호가 맞는지 확인하세요.'],
+  upcomingLaw: (x) => x.begun ? ['같은 이름의 새 법이 시행일을 지났습니다. 지금은 이 이름이 새 법을 가리킵니다.', '옛 법을 가리킨 것이면 “법률 제○호”를 밝혀 적으세요. 새 법을 가리킨 것이면 조 번호가 맞는지 확인하세요.'] : ['지금 시행 중인 이 이름의 법은 없고, 같은 이름의 새 법이 시행을 기다리고 있습니다.', '옛 법을 가리킨 것이면 “법률 제○호”를 밝혀 적으세요. 새 법을 가리킨 것이면 시행된 뒤 조 번호가 맞는지 확인하세요.'],
   pastLaw: () => ['효력이 없어진 옛 법을 지난 일로 인용했습니다.', '뜻은 통해 급하지 않습니다. 다음에 고칠 때 “종전의 「…」”처럼 옛 법임을 분명히 적어 두세요.'],
   adminNotFound: (x) => [`「${x.law}」라는 이름의 고시·지침을 찾지 못했습니다.`, '이름을 정확히 적었는지, 지금도 같은 이름으로 나오는지 소관 부처에서 확인하세요.'],
   bracket: () => ['법령 이름 뒤에 닫는 낫표(」)가 빠졌습니다.', '「법령 이름」 제○조처럼 낫표를 닫아 적으세요.'],
@@ -304,7 +305,7 @@ function issueItem(x, fresh) {
     ...(guess ? [`닮은 이름은 프로그램이 찾은 후보입니다. 지금 있는 ${x.type === 'localMissing' ? '자치법규' : x.type === 'adminNotFound' ? '행정규칙' : '법령'} 가운데 이름이 비슷한 것이라, 맞는지 확인이 필요합니다.`] : []),
     ...(sg ? [sg.more] : []),
     ...(aliasText(x) ? [aliasText(x)] : []),
-    ...(FIX_PLAIN[x.type] ? [FIX_PLAIN[x.type]] : []),
+    ...(FIX_PLAIN[x.type] && !x.begun ? [FIX_PLAIN[x.type]] : []),
     ...(dir ? ['훈령·예규는 입법예고 대상이 아니라 소관 부서가 직접 고칩니다. 정비안에는 넣지 않았습니다.'] : []),
   ];
   const newIds = fresh && !dir ? x.articles.map((a) => fresh.ids.get([x.type, x.ordinance.mst, x.law, a.label].join('|'))).filter(Boolean) : [];

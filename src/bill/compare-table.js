@@ -147,6 +147,8 @@ function pairToChanges({ o, n }) {
     out.push({ kind: 'move', loc: n.loc, level: n.level, from: o.loc, fromPart: null, to: n.loc, implicit: true, oldUnit: o, newUnit: n });
   }
   if (n.kind === 'moved') {
+    const many = n.range && movedRange(n);
+    if (many) return many.map(({ from, to }) => ({ kind: 'move', loc: to, level: n.level, from, fromPart: null, to, oldUnit: o, newUnit: n }));
     const from = resolveMoved(n.ref, n.loc);
     out.push({ kind: 'move', loc: n.loc, level: n.level, from: from.loc, fromPart: from.part, to: n.loc, oldUnit: o, newUnit: n });
     return out;
@@ -158,12 +160,28 @@ function pairToChanges({ o, n }) {
   }
   if (n.kind === 'dash') {
     const lits = dashLiterals(n.text);
+    // 현행도 쌍점으로 끝나면(“1. 당연직 위원 :” ↔ “1. -----:”) 그 쌍점은 바뀐 글자가 아니다
+    if (/[:：]\s*$/.test(o.text ?? '') && /^[:：]$/.test(lits.at(-1) ?? '')) lits.pop();
     if (onlyPunct(lits) && !o.tails.length && !n.tails.length) return out; // 전부 현행과 같음 — 문맥 줄
   } else if (n.kind === 'text' && o.kind === 'text' && compact(o.text) === compact(n.text) && !o.tails.length && !n.tails.length) {
     return out;
   }
   out.push({ kind: 'modify', loc: n.loc, level: n.level, oldUnit: o, newUnit: n });
   return out;
+}
+
+/** “5. ∼ 8. (현행 제3호부터 제6호까지와 같음)”, “⑦ㆍ⑧ (현행 제6항 및 제7항과 같음)” → 하나씩 짝지은 이동(수가 다르면 null) */
+function movedRange(n) {
+  const lv = n.level, [a, b] = n.range;
+  if (!['hang', 'ho'].includes(lv) || /의\d/.test(n.ref)) return null;
+  const unit = lv === 'hang' ? '항' : '호';
+  const nums = [...n.ref.matchAll(new RegExp(`제(\\d+)${unit}`, 'g'))].map((m) => +m[1]);
+  const at = n.ref.search(new RegExp(`제\\d+${unit}`));
+  if (at < 0 || !nums.length) return null;
+  const list = /부터/.test(n.ref) && nums.length === 2 ? Array.from({ length: Math.max(0, nums[1] - nums[0] + 1) }, (_, i) => nums[0] + i) : nums;
+  if (list.length !== b - a + 1) return null;
+  const base = parseRel(`${n.ref.slice(0, at)}제${list[0]}${unit}`, n.loc);
+  return base ? list.map((x, i) => ({ from: { ...base, [lv]: x }, to: { ...n.loc, [lv]: a + i } })) : null;
 }
 
 /** "(현행 제8호와 같음)" "(현행 제36조의2와 같음)" "(현행 제목 외의 부분과 같음)"의 원래 위치 */
@@ -182,7 +200,9 @@ function cellText(cell) { return (cell ?? []).join('\n'); }
  * @param opts.article 조문 머리가 없어도 조문형으로 읽는다 — 제명만 바꾸는 법령 개정안(대비표에 제명 행만)을 지침형으로 잘못 보지 않게
  */
 export function parseCompareTables(tables, opts = {}) {
-  const rows = tables.flatMap((t) => t.rows.slice(1)).filter((r) => r.some((c) => c.join('').trim()));
+  // 민법ㆍ상법의 “第1001條(代襲相續)” — 조 머리만 한글 꼴로 읽는다
+  const rows = tables.flatMap((t) => t.rows.slice(1)).filter((r) => r.some((c) => c.join('').trim()))
+    .map((r) => (r.some((c) => c.some((p) => /第\s*\d+\s*條/.test(p))) ? r.map((c) => c.map((p) => p.replace(/^(\s*)第\s*(\d+)\s*條(?=의\d|\s*\(|\s|$)/, '$1제$2조'))) : r));
   const hasArticles = rows.some((r) => r.some((c) => c.some((p) => RE_JO.test(p.trim()))));
   if (!hasArticles && !opts.article) return parseGuidelineRows(rows);
 

@@ -7,7 +7,10 @@ import zlib from 'node:zlib';
 import { readZipEntries } from '../extract/zip.js';
 
 /** XML 글자 이스케이프 (& < >) */
-export const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// XML에 쓸 수 없는 글자는 뺀다 — 한글ㆍ워드에서 붙여 넣은 글의 줄 나눔(U+000B)ㆍ쪽 나눔(U+000C)이 섞이면 한글 파일이 열리지 않았다(2026. 12. 22.). 두 글자는 빈칸으로
+const xmlSafe = (s) => String(s).replace(/[\u000b\u000c]/g, ' ')
+  .replace(/[\u0000-\u0008\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
+export const xmlEsc = (s) => xmlSafe(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // zlib.crc32는 Node 20.15부터 — 그 전 버전에서도 한글 파일을 저장하도록 표로 계산한다
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });

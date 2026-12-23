@@ -585,6 +585,8 @@ button[aria-busy=true]{cursor:progress}
 .watch-foot{margin:0;padding:6px 12px;border-top:1px dashed var(--line);font-size:13px;color:var(--sub)}
 @media (max-width:1200px){.wl-grid .w-tag{width:96px}.wl-grid .w-law{width:26%}.wl-grid .w-ords{width:20%}}
 @media (max-width:720px){.wl-grid .w-ords,.wl-grid td:nth-child(5){display:none}.hb-fold-n{white-space:normal}}
+/* 휴대폰 폭 — ‘무엇이 바뀌었나’ 칸이 16px로 눌려 옆 머리글과 겹치던 것. 그 글은 줄을 누르면 펼친 칸 맨 위에 그대로 있다 */
+@media (max-width:680px){.wl-grid:not(.pre-grid){table-layout:auto}.wl-grid:not(.pre-grid) .wl-row>td.c{max-width:none}.wl-grid:not(.pre-grid) .w-law{width:100%}.wl-grid:not(.pre-grid)>thead>tr>th:nth-child(4),.wl-grid:not(.pre-grid) .wl-row>td:nth-child(4){display:none}}
 
 /* 이어서 고치기(2026. 12. 15.) */
 .more-edit{margin:12px 0;padding:12px 14px;border:1px solid var(--line-weak);background:#fafbfd;display:flex;flex-direction:column;gap:8px}
@@ -659,6 +661,15 @@ mark.dk-mk{background:#fff1a8;padding:0 1px}
 .dk-tbl input[type=checkbox]{width:18px;height:18px}
 .dk-busy{color:var(--sub)}
 .dk-err{color:var(--err);font-weight:700}
+/* 휴대폰 폭 — 맡긴 일 표는 한 줄을 [조문·갈래] 위, 내용 아래로 쌓고, 다른 지자체 비교표는 표 안에서만 옆으로 민다(내용 칸이 0px이 되거나 화면 전체가 밀리던 것) */
+.dk{grid-template-columns:minmax(0,1fr)}
+@media screen and (max-width:640px){
+.dk-cmp{table-layout:auto}
+.dk-tbl,.dk-tbl tbody{display:block}.dk-tbl thead{display:none}
+.dk-tbl tr{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;padding:6px 0;border-top:1px solid var(--line-weak)}
+.dk-tbl tbody tr:nth-child(n) td{border:0;background:none;padding:3px 6px}
+.dk-tbl td:not(.c){order:1;flex:1 1 100%;min-width:0}
+}
 /* 필수 자치법규 마련현황(법제처) — 알림판 칸 */
 .hb-mand .hb-cap select{flex:none;height:26px;font-size:14px}
 .mand-line{margin:0;padding:9px 12px;font-size:14px;color:var(--sub);line-height:1.7}
@@ -669,6 +680,11 @@ mark.dk-mk{background:#fff1a8;padding:0 1px}
 .mand-grid td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0}
 .mand-grid td small{color:var(--sub)}
 .mand-grid .w-at{width:34%}.mand-grid .w-day{width:104px}.mand-grid .w-act{width:150px}
+/* 휴대폰 폭 — 머리는 두 줄로(받은 날이 한 글자씩 세로로 서던 것), 미마련 목록은 표 안에서 옆으로 민다(법령 칸이 0px이 되던 것) */
+@media (max-width:640px){
+.hb-mand .hb-cap{flex-wrap:wrap;gap:4px 10px;padding:5px 12px}.hb-mand .hb-cap select{max-width:100%}
+.mand-grid{min-width:560px}.mand-grid .w-at{width:24%}
+}
 .mand-foot{margin:0;padding:6px 12px;border-top:1px solid var(--line-weak);font-size:14px;color:var(--sub)}
 .hb-mand .wl-note{margin:0;padding:5px 12px;font-size:14px;color:var(--sub)}
 

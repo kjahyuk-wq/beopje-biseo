@@ -21,7 +21,9 @@ import { CHECKUP_CSS, CHECKUP_JS, hints } from '../report/checkup-style.js';
 export const isCouncilName = (n) => /^[가-힣]+?(?:특별시|광역시|특별자치시|특별자치도|도|시|군|구)의회/.test(compact(n));
 
 const DELEGATION = /(조례로\s*정(?:한다|하는|할|하여야)|조례에\s*따라|조례로\s*규정|조례로\s*위임)/;
-const STATUTE = /「([^」]{2,80}?(?:법|법률|령))」/g;
+const STATUTE = /「([^」]{2,80}?(?:법|법률|령|규정|규칙))」/g; // 「법제업무 운영규정」ㆍ「상수원관리규칙」ㆍ시행규칙도 조례에 맡긴다. 우리 기관 규칙은 isLocal로 뺀다
+// 자치법규 이름 — “대전광역시 …”, “○○ 조례 시행규칙”, 기관 이름 없는 “… 규정”은 법령 조회에서 못 찾으면 그냥 넘어간다
+const isLocal = (n) => /(?:규정|규칙)$/.test(n) && (/조례/.test(n) || /^[가-힣]{2,}(?:특별시|광역시|특별자치시|특별자치도|북도|남도|경기도|강원도|시|군|구)(?:\s|의회|교육청)/.test(n));
 const DELETED = /^제\s*\d+\s*조(?:의\s*\d+)?\s*(?:\([^)]*\)\s*)?삭\s*제/;
 
 /**
@@ -53,6 +55,7 @@ export async function selfCheckAll({ home = getHome(), log = () => {}, progress 
     const abbrs = lawAbbrs(all);
     const laws = [];
     for (const name of new Set([...all.matchAll(STATUTE)].map((m) => m[1].replace(/\s+/g, ' ').trim()))) {
+      if (isLocal(name)) continue;
       const law = await lawOf(name);
       if (!law) continue;
       const cited = citedArticles(all, name, abbrs);

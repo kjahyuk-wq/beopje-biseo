@@ -241,3 +241,45 @@ test('A: 제정 답의 곧은따옴표 "시"를 “시”로 — 조문 줄·한
   // 짝이 없는 따옴표는 그대로
   assert.equal(curlyQuotes('5" 화면과 \'A\''), '5" 화면과 ‘A’');
 });
+
+test('제정 점검 — 법령을 인용한 문장에서 조 번호만 이어 쓴 것, 규칙안의 “조례 제N조”, 낫표 없이 약칭을 정한 법을 “없는 조” 오류로 단정하지 않음', async () => {
+  const none = (c) => notable(c).filter((x) => /없는 조|없는 제\d+항|어느 법령의 조/.test(x));
+  // 대전광역시 여성폭력방지 및 피해자 보호ㆍ지원 조례 제2조, 개인정보 보호 조례 제14조의 꼴 — 버리지 않고 확인할 곳으로
+  const a = await checkEnactment(arts([['정의', '가. 「성폭력방지 및 피해자보호 등에 관한 법률」 제10조에 따른 성폭력피해상담소, 제12조에 따른 성폭력피해자보호시설\n나. 법 제35조에 따른 열람, 제36조에 따른 정정']]), REFS, { verifyCitations: false });
+  assert.deepEqual(none(a), ['warn:제12조가 어느 법령의 조인지 확인하세요 — 이 안에는 없는 조입니다', 'warn:제36조가 어느 법령의 조인지 확인하세요 — 이 안에는 없는 조입니다']);
+  // 다른 문장에서 없는 조를 가리키면 그대로 오류
+  const b = await checkEnactment(arts([['지원', '① 시장은 법 제35조에 따라 지원한다.\n② 시장은 제36조에 따라 지원한다.']]), REFS, { verifyCitations: false });
+  assert.deepEqual(none(b), ['error:없는 조(제36조)를 가리킵니다']);
+  // 대전광역시 포상 조례 시행규칙 제9조의 꼴 — 규칙안의 “조례 제N조”는 모조례의 조, “이 규칙 제N조”는 이 안의 조
+  const rule = { ...arts([['체육상', '조례 제18조제2항에 따른 부문별 포상대상자와 같은 조례 제95조 및 제96조에 따른 공무원은 별표와 같다.'], ['세칙', '조례 제1조제3항에 따른다. 세부 사항은 제7조에 따른다.']]), title: '대전광역시 포상 조례 시행규칙' };
+  assert.deepEqual(none(await checkEnactment(rule, REFS, { verifyCitations: false })), ['error:없는 조(제7조)를 가리킵니다']);
+  // 조례안의 “이 조례 제N조”는 예전처럼 이 안의 조
+  assert.deepEqual(none(await checkEnactment(arts([['지원', '이 조례 제9조에 따른 계획을 세운다.']]), REFS, { verifyCitations: false })), ['error:없는 조(제9조)를 가리킵니다']);
+  // 충청북도 장애인 평생교육 지원 조례 제2조의 꼴
+  assert.deepEqual(none(await checkEnactment(arts([['정의', '“시설”이란 평생교육법(이하 “법”이라 한다) 제20조의2에 따른 시설을 말한다.']]), REFS, { verifyCitations: false })), []);
+});
+
+test('제정 점검 — 벌금형을 받은 사실을 결격ㆍ해촉 사유로 든 조는 형벌을 새로 정한 오류로 보지 않고 확인으로', async () => {
+  const levels = async (text) => (await checkEnactment(arts([['위촉', text]]), REFS, { verifyCitations: false })).issues.filter((x) => /형벌|과징금/.test(x.title)).map((x) => x.level);
+  // 충청북도 직장운동경기부 설치 및 운영 조례 제8조, 무형유산 조례 제29조, 포상 조례 제12조, 대전광역시 법률고문 운영 조례 시행규칙 제2조의 꼴
+  for (const t of ['1. 「형법」 제355조에 규정된 죄를 범한 사람으로서 300만원 이상의 벌금형을 선고받고 그 형이 확정된 후 2년이 지나지 아니한 사람', '2. 공연과 관련하여 벌금 이상의 형을 선고받은 경우', '7. 재직 중의 행위로 벌금 200만원 이상의 형을 받은 공무원', '벌금형 이상의 형사처벌을 받은 경우에는 위촉할 수 없다.', '1. 과징금을 부과 받은 경우']) assert.deepEqual(await levels(t), ['warn'], t);
+  // 새로 정하는 형벌은 그대로 오류 — 결격 사유와 함께 적어도
+  for (const t of ['거짓으로 받은 자는 300만원 이하의 벌금에 처한다.', '1년 이하의 징역 또는 1천만원 이하의 벌금에 처한다.', '벌금형을 받은 자는 위촉하지 않는다. 이를 어긴 자는 100만원 이하의 벌금에 처한다.', '시장은 5천만원 이하의 과징금을 부과할 수 있다.']) assert.deepEqual(await levels(t), ['error'], t);
+});
+
+test('인용 조문 — “같은 법 (시행령) 제N조”는 바로 앞에서 인용한 법의 것, 글 어딘가에 이름만 나온 다른 법이나 약칭 “법”의 것이 아님', async () => {
+  const { citedArticles, lawAbbrs } = await import('../src/enact/check.js');
+  const of = (text, law) => [...citedArticles(text, law, lawAbbrs(text))];
+  // 대전광역시 미세먼지 저감 및 관리에 관한 조례의 꼴
+  const a = '이 조례는 「미세먼지 저감 및 관리에 관한 특별법」 제21조 및 같은 법 시행령 제10조에 따른다. 다만, 「지방세법」제127조 및 같은 법 시행령 제122조제1항에 따른 영업용 자동차는 제외한다.';
+  assert.deepEqual(of(a, '미세먼지 저감 및 관리에 관한 특별법 시행령'), ['제10조']);
+  assert.deepEqual(of(a, '지방세법 시행령'), ['제122조']);
+  // 대전광역시 주차장 조례의 꼴 — 약칭 “법”이 있어도 “같은 법”은 앞의 법, 그 뒤 “법 제19조”는 약칭대로
+  const b = '「주차장법」(이하 “법”이라 한다) 제6조에 따른다.\n「국가유공자 등 예우 및 지원에 관한 법률」 제4조제1항제4호와 같은 법 제73조에 따른 상이자, 「의료법」 제3조에 따른 의료기관이 같은 법 제28조에 따라 하는 일, 법 제19조 및 같은 법 시행령 제6조';
+  assert.deepEqual(of(b, '주차장법'), ['제6조', '제19조']);
+  assert.deepEqual(of(b, '주차장법 시행령'), ['제6조']);
+  assert.deepEqual(of(b, '국가유공자 등 예우 및 지원에 관한 법률'), ['제4조', '제73조']);
+  assert.deepEqual(of(b, '의료법'), ['제3조', '제28조']); // 말이 끼어 줄이 끊긴 “같은 법”도 그 법 몫
+  // 조례 이름이 사이에 끼어도 “같은 법”은 앞의 법
+  assert.deepEqual(of('「의료법」 제3조와 「○○시 보건 조례」에 따라 같은 법 제28조의 일을 한다.', '의료법'), ['제3조', '제28조']);
+});

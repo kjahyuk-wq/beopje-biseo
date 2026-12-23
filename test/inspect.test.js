@@ -55,3 +55,16 @@ test('예시 초안: 넣어 둔 고칠 곳 7개를 모두 찾는다 (키 없이)
   assert.match(html, /초안 검사/);
   assert.doesNotMatch(html, /제정 이유 · 주요내용/);
 });
+
+test('조 제목 안에 괄호가 또 있어도 제목을 끝까지 읽는다 (단양군 군계획 조례 제47조, 충주시 도시계획 조례 제46조의 꼴)', () => {
+  const d = draftFromBlocks([para('○○군 군계획 조례안'), para('제1조(중요시설물 보호지구(공용)의 건축제한) 영 제76조에 따라 다음 건축물을 건축할 수 없다.'), para('제2조(특정용도(학교 제한지구) 영 제76조에 따른다.'), para('부칙'), para('이 조례는 공포한 날부터 시행한다.')]);
+  assert.deepEqual(d.articles.map((a) => [a.title, a.text.slice(0, 6)]), [['중요시설물 보호지구(공용)의 건축제한', '영 제76조'], ['특정용도(학교 제한지구', '영 제76조']]);
+});
+
+test('반각 낫표(｢ ｣)로 쓴 법령도 인용으로 읽는다 — 이 안의 없는 조로 세지 않게 (충청북도 공동주택 관리 조례 제2조의 꼴)', async () => {
+  const { checkEnactment } = await import('../src/enact/check.js');
+  const d = draftFromBlocks([para('○○도 공동주택 관리 조례안'), para('제1조(목적) 이 조례는 ｢공동주택관리법｣ 제85조에 따라 필요한 사항을 규정함을 목적으로 한다.'), para('부칙'), para('이 조례는 공포한 날부터 시행한다.')]);
+  assert.match(d.articles[0].text, /「공동주택관리법」 제85조/);
+  const c = await checkEnactment({ ...d, articles: d.articles.map((a) => ({ ...a, basis: [] })) }, { laws: [], similar: [], home: '충청북도' }, { verifyCitations: false });
+  assert.deepEqual(c.issues.filter((x) => /없는 조/.test(x.title)), []);
+});

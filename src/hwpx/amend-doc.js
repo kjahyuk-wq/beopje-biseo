@@ -4,6 +4,7 @@
  *   section1 (안: 제목·개정문·부칙) → 문단 모양만 빌려 새로 채운다
  *   section2 (신·구조문대비표)    → 데이터 행을 복제해 채운다 (머리행·간격행·마감행 유지)
  */
+import { unnumber } from '../bill/text.js';
 import path from 'node:path';
 import { ROOT, kstYear } from '../config.js';
 import { readHwpx, writeHwpx, xmlEsc as esc } from './package.js';
@@ -188,7 +189,7 @@ function formRows(blocks) {
   return rows.map((r) => { if (!r.para) return r; const x = [r[0]]; x.spans = [cols]; return x; });
 }
 
-function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null, nameLine = null, formPara = null, warnChar = null }) {
+function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], titleCharId, firstIsHead = true, blocks = null, annexPages = [], sec2 = null, headPara = null, nameLine = null, formPara = null, warnChar = null, year = kstYear() }) {
   const ps = topParagraphs(xml);
   const find = (re) => ps.find((p) => re.test(textOf(p.xml)));
   const headP = find(/일부를 다음과 같이 개정한다/);
@@ -232,7 +233,7 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
     : firstIsHead === false ? amendLines.map(lineP) : [para(S.head, first), ...(nameLine ? [para(S.addHead, nameLine)] : []), ...rest.map(lineP)];
   const tail = blocks ? [] : [para(S.blank, ''), para(S.addHead, '부      칙'), para(S.blank, ''), ...addenda.map((l) => para(S.addText, l))];
   // “별표 N을 별지와 같이 한다”의 별지: [별표 N] <개정 …> / 제목(가운데) / 표
-  const year = kstYear(); // 한국 시각의 올해
+  // year: 공고일의 해(앞장과 같게) — 없으면 한국 시각의 올해
   // a.isNew: 새로 만드는 별표(일괄개정조례의 정비대상 표)는 “<개정 …>” 표시 없이 [별표]만
   // a.added: 일부개정에서 새로 두는 별표(annex_insert)는 “<신설 …>”
   const mark = (a) => (a.isNew ? `[${a.label}]` : `[${a.label}] <${a.added ? '신설' : '개정'} ${year}.  .  .>`);
@@ -251,7 +252,7 @@ function buildSection1(xml, { title, numberLine, amendLines = [], addenda = [], 
     const tail = rows.slice(k).map((r) => (Array.isArray(r[0]) ? r[0].join(' ') : String(r[0] ?? '')));
     return { rows: rows.slice(0, k), notes: [...tail, ...(a.notes ?? [])] };
   };
-  const pages = annexPages.flatMap((a) => { if (a.form) return formPage(a); const { rows, notes } = splitNotes(a); return [para(brk(S.addText), mark(a)), para(S.addHead, a.title || ''), tableParagraph(sec2, rows, a.table ?? {}), ...(notes.length ? notes.map((n) => para(S.addText, n)) : [])]; });
+  const pages = annexPages.flatMap((a) => { if (a.form) return formPage(a); const { rows, notes } = splitNotes(a); return [para(brk(S.addText), mark(a)), para(S.addHead, a.title || ''), ...(a.tables ? a.tables.flatMap((t, i) => [...(i ? [para(S.addText, '')] : []), tableParagraph(sec2, t.rows, t.table ?? {})]) : [tableParagraph(sec2, rows, a.table ?? {})]), ...(notes.length ? notes.map((n) => para(S.addText, n)) : [])]; });
   return xml.slice(0, ps[0].start) + headXml + body.join('') + tail.join('') + pages.join('') + xml.slice(ps.at(-1).end);
 }
 
@@ -354,12 +355,12 @@ const GA = '가나다라마바사아자차카타파하';
  * 의안 앞장 — 조례규칙심의회 의안 꼴. 이미 있는 값(이유·주요내용·인용 법령·비용 판단)만 조립한다(AI를 새로 부르지 않음).
  *   제명 / 의안번호·제출연월일·제출자(빈칸) / 1. 제안이유(제정이유) / 2. 주요내용 가. 나. … / 3. 참고사항 가.~라.
  * @param o { mode: 'amend'|'enact', reason, mainPoints: [..], laws: [법령명], cost: 비용추계 판단(있으면 참), submitter: 기관장 직함, note: “라. 기타” 아래 확인할 것, period: { start, end } 입법예고 기간(없으면 빈칸) }
+ *   regs: 규칙안(의회에 내지 않아 비용추계서를 붙이지 않는다), year: 제출연월일의 해(공고일의 해 — 없으면 올해)
  * @returns { blocks: [{ style, text }], lines(미리보기) }
  */
 export const COVER_LAWS_MAX = 6; // 앞장 관계법령에 이름을 다 적는 최대 개수 (넘으면 5개 + “외 N개”)
-export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws = [], cost = null, submitter = '', council = false, note = '', period = null, noticeLine = true, rule = false, regulation = false } = {}) {
+export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws = [], cost = null, submitter = '', council = false, note = '', period = null, noticeLine = true, rule = false, regulation = false, regs = false, year = kstYear() } = {}) {
   if (rule) return ruleCover({ mode, reason, mainPoints, laws, cost, regulation, note });
-  const year = kstYear(); // 한국 시각의 올해
   const tidy = (s) => String(s ?? '').replace(/[ \t]+/g, ' ').trim();
   const why = mode === 'enact' ? '제정이유' : '제안이유';
   const B = [];
@@ -384,7 +385,7 @@ export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws =
   blank();
   hd('2. 주요내용');
   // 이미 “가.”·“1.”로 시작하면 번호를 겹쳐 달지 않는다. 끝의 “(안 제N조)”는 그대로 둔다
-  const points = mainPoints.map(tidy).filter(Boolean).map((p) => p.replace(/^(?:[가-하]|\d+)[.)]\s*/, ''));
+  const points = mainPoints.map(tidy).filter(Boolean).map(unnumber);
   if (points.length) points.forEach((p, k) => i(`${GA[k] ?? '-'}. ${p}`)); else i('(주요내용)');
   blank();
   hd('3. 참고사항');
@@ -393,13 +394,13 @@ export function billCover({ mode = 'amend', reason = '', mainPoints = [], laws =
   const shown = names.length > COVER_LAWS_MAX ? names.slice(0, COVER_LAWS_MAX - 1) : names;
   i(`가. 관계법령: ${names.length ? shown.map((n) => `「${n}」`).join(', ') + (shown.length < names.length ? ` 외 ${names.length - shown.length}개` : '') : '해당 없음'}`);
   // 비용 낱말만으로 첨부를 단정하지 않는다 — 기관 조례의 작성 제외 기준(대전: 연평균 1억원 미만 등)이면 미첨부 사유서(24차 L13)
-  i(`나. 예산조치: ${cost ? '비용추계서(또는 미첨부 사유서) 첨부(확인)' : '별도 조치 필요 없음(확인)'}`);
+  i(`나. 예산조치: ${cost ? (regs ? '비용 수반 여부 확인' : '비용추계서(또는 미첨부 사유서) 첨부(확인)') : '별도 조치 필요 없음(확인)'}`);
   i('다. 합의사항: ');
   // 공고일을 주면 예고문과 같은 기간(period: { start, end } — buildNotice의 start·deadline)으로 채운다(24차 L15)
   // 훈령·예규는 입법예고 대상이 아니라 예고 기간 줄을 뺀다(noticeLine false)
   if (noticeLine) i(`라. 기타: 입법예고 기간(${period?.start && period?.end ? `${period.start} ~ ${period.end}` : '    .    .    . ~     .    .    .'})`);
   if (note) i(`   ※ ${tidy(note)}`); // 결재 전에 확인할 것 — 같은 제명의 현행 조례 등(24차 L1)
-  return { blocks: fitCover(B, council), lines: B.map((b) => b.text) };
+  return { year, blocks: fitCover(B, council), lines: B.map((b) => b.text) };
 }
 
 /**
@@ -434,7 +435,7 @@ function ruleCover({ mode, reason, mainPoints, laws, cost, regulation, note }) {
   if (paras.length) paras.forEach((p) => t(p)); else t(`(${why})`);
   blank();
   hd('2. 주요내용');
-  const points = mainPoints.map(tidy).filter(Boolean).map((p) => p.replace(/^(?:[가-하]|\d+)[.)]\s*/, ''));
+  const points = mainPoints.map(tidy).filter(Boolean).map(unnumber);
   if (points.length) points.forEach((p, k) => i(`${GA[k] ?? '-'}. ${hamPoint(p)}`)); else i('(주요내용)');
   blank();
   hd('3. 참고사항');
@@ -616,8 +617,8 @@ export function amendParts(doc) {
   pkg.set('Contents/header.xml', hdr);
   const gridStyle = { char: small.id, ul: smallUl.id, center: st.center, headFill: st.headFill };
   const diagStyle = { back: st.diagBack, slash: st.diagSlash, left: st.diagLeft, right: st.diagRight };
-  const annexPages = (doc.annexPages ?? []).map((a) => (a.table?.layout ? { ...a, table: { ...a.table, diagStyle } } : a));
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, annexPages, titleCharId: fit.charId, sec2, formPara }));
+  const annexPages = (doc.annexPages ?? []).map((a) => (a.table?.layout ? { ...a, table: { ...a.table, diagStyle } } : a.tables ? { ...a, tables: a.tables.map((t) => (t.table?.layout ? { ...t, table: { ...t.table, diagStyle } } : t)) } : a));
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, year: doc.cover?.year, annexPages, titleCharId: fit.charId, sec2, formPara }));
   const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((b) => (b.rows ? b.rows.map((r) => r.join(' | ')) : [b.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };
@@ -636,7 +637,7 @@ export function writeEnactHwpx(outFile, doc) {
 /** 제정안의 안 구역 (대전광역시 본청 입법예고문이 그대로 싣는다) */
 export function enactParts(doc) {
   const { pkg, fit, formPara } = prepare(doc.title);
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, titleCharId: fit.charId, firstIsHead: !!doc.firstIsHead, nameLine: doc.firstIsHead ? doc.nameLine ?? null : null, annexPages: doc.annexPages ?? [], sec2: pkg.get('Contents/section2.xml'), formPara }));
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { title: doc.title, numberLine: doc.numberLine, amendLines: doc.lines, addenda: doc.addenda, year: doc.cover?.year, titleCharId: fit.charId, firstIsHead: !!doc.firstIsHead, nameLine: doc.firstIsHead ? doc.nameLine ?? null : null, annexPages: doc.annexPages ?? [], sec2: pkg.get('Contents/section2.xml'), formPara }));
   const shown = doc.firstIsHead && doc.nameLine ? [doc.lines[0], doc.nameLine, ...doc.lines.slice(1)] : doc.lines;
   // 별표ㆍ별지 쪽(제정은 <신설> 표시 없이 — src/enact/annex-pages.js)
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((x) => (x.rows ? x.rows.map((r) => r.join(' | ')) : [x.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));

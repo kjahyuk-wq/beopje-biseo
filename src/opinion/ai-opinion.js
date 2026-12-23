@@ -86,12 +86,14 @@ export function validate(res, evidence) {
   const ids = new Set(['R', 'A', ...evidence.items.map((b) => b.id), ...evidence.ordinances.map((o) => o.id)]);
   const kept = [], dropped = [];
   for (const o of res.data.opinions) {
-    const ev = o.evidence.map((e) => e.trim().replace(/^\[|\]$/g, ''));
+    // “B1, O1”을 한 칸에 적거나 “B1(안 제5조)”ㆍ“b1”로 적은 것도 그 번호로 읽는다(2026. 12. 22.)
+    const ev = o.evidence.flatMap((e) => String(e).replace(/[(（][^()（）]*[)）]/g, '').split(/[,·ㆍ]/)).map((e) => e.trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
     const unknown = ev.filter((e) => !ids.has(e));
     if (unknown.length) { dropped.push({ ...o, why: `없는 근거 번호: ${unknown.join(', ')}` }); continue; }
     if (!ev.some((e) => /^B\d+$/.test(e))) { dropped.push({ ...o, why: '개정 조항(B) 근거 없음' }); continue; }
     // 지시를 어기고 본문에 근거 번호를 남긴 경우 지운다: “(B2)”, “(A, O3)”
-    const scrub = (s) => s.replace(/\s*[(（]\s*(?:[RA]|[BO]\d+)(?:\s*[,·ㆍ]\s*(?:[RA]|[BO]\d+))*\s*[)）]/g, '');
+    //   따옴표 안은 조문 글이다 — “등급(A)”의 (A)를 지우면 수정안이 달라진다
+    const scrub = (s) => String(s).split(/(“[^”]*”)/).map((x, i) => (i % 2 ? x : x.replace(/\s*[(（]\s*(?:[RA]|[BO]\d+)(?:\s*[,·ㆍ]\s*(?:[RA]|[BO]\d+))*\s*[)）]/g, ''))).join('');
     kept.push({ ...o, provision_text: scrub(o.provision_text), revision: scrub(o.revision), reason: scrub(o.reason), evidence: ev });
   }
   return {

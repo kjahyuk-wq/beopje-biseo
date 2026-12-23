@@ -18,7 +18,7 @@ import { diffChars } from './diff.js';
 import { finalConsonant } from '../ordinance/josa.js';
 
 // 문장 안의 부분 — “제5조제1항 각 호 외의 부분 단서를 삭제한다”는 조문 전체 삭제가 아니다
-const INLINE_PARTS = new Set(['단서', '후단', '전단', '각 호 외의 부분 단서', '각 호 외의 부분 후단', '각 호 외의 부분 전단', '각 목 외의 부분 단서']);
+const INLINE_PARTS = new Set(['단서', '후단', '전단', '각 호 외의 부분 단서', '각 호 외의 부분 후단', '각 호 외의 부분 전단', '각 목 외의 부분 단서', '각 목 외의 부분 후단', '각 목 외의 부분 전단']);
 // 과/와 — 받침 있으면 “과”(“제2조제1항과”), 없으면 “와”(“제2조와”)
 const withWa = (w) => (finalConsonant(w) ? '과' : '와');
 const sameJo = (a, b) => !!a && !!b && a.jo === b.jo && (a.joSub || 0) === (b.joSub || 0);
@@ -74,7 +74,41 @@ const QUOTE_WARN = '따옴표 종류(큰따옴표·작은따옴표)가 개정문
 
 /** 항 문장을 전단·후단/본문·단서로 가른다 ("…한다. 이 경우 …", "…한다. 다만, …") */
 function splitSentences(text) {
-  return text.split(/(?<=다\.)\s+(?=\S)/);
+  // 호의 단서는 이름씨로 끝난 뒤에도 온다 — “1. 매주 월요일. 다만, …”(2026. 12. 22.)
+  return text.split(/(?<=다\.)\s+(?=\S)|(?<=\.)\s+(?=다만\s*,|이\s*경우)/);
+}
+
+/** 단서(“다만, …”)ㆍ후단(“이 경우 …”)만 새 글로 갈아 끼운다. 그런 문장이 없으면 null */
+function rewriteTail(text, part, body) {
+  const ss = splitSentences(text);
+  const from = ss.findIndex((s) => (part === '단서' ? /^다만/ : /^이\s*경우/).test(s));
+  if (from < 0) return null;
+  const to = ss.findIndex((s, x) => x > from && /^(?:다만|이\s*경우)/.test(s));
+  return [...ss.slice(0, from), body, ...(to < 0 ? [] : ss.slice(to))].join(' ');
+}
+
+/** 단서(또는 후단) 문장과 그에 이어지는 문장을 뺀 나머지 — 다음 후단(단서)은 남긴다 */
+function dropTail(ss, head) {
+  let off = false;
+  return ss.filter((s) => { if (/^(?:다만|이\s*경우)/.test(s)) off = head.test(s); return !off; });
+}
+/** 본문ㆍ단서ㆍ전단ㆍ후단이 글에서 차지하는 자리 [시작, 끝]. 그런 문장이 없으면 null */
+function partSpan(text, part) {
+  const word = String(part ?? '').match(/(본문|단서|전단|후단)$/)?.[1];
+  if (!word) return null;
+  const at = [...text.matchAll(/(?<=[.]\s*)(다만|이\s*경우)/g)].map((m) => ({ i: m.index, but: m[1] === '다만' }));
+  const own = at.find((x) => x.but === /본문|단서/.test(word));
+  if (!own) return null;
+  if (/본문|전단/.test(word)) return [0, own.i];
+  return [own.i, at.find((x) => x.i > own.i)?.i ?? text.length];
+}
+
+/** 맨 끝에 붙인 새 단서ㆍ후단(body)을, 이미 있던 단서ㆍ후단 앞으로 옮긴 글. 옮길 곳이 없으면 null */
+function tailBefore(text, body) {
+  if (text == null || !text.endsWith(' ' + body)) return null;
+  const ss = splitSentences(text.slice(0, -body.length - 1));
+  const from = ss.findIndex((s) => /^(?:다만|이\s*경우)/.test(s));
+  return from < 1 ? null : [...ss.slice(0, from), body, ...ss.slice(from)].join(' ');
 }
 
 /** 글자 비교용 — compact에 더해 작은따옴표도 큰따옴표로 */
@@ -99,7 +133,22 @@ function matchDashPattern(applied, newText) {
 }
 
 export function verifyBill(amend, table) {
-  const { ops } = amend;
+  // “제6조 제목 외의 부분을 제1항으로 하고, 같은 조 제1항(종전의 제목 외의 부분) 중 …” — 대비표가 그 변경을 조 머리 줄에 실었으면 옮기기 전 자리로 견준다.
+  //   전에는 render.js selfCheck만 이렇게 해, 우리가 만든 의안을 의견조회로 다시 읽으면 오류가 났다(2026. 12. 22.)
+  const at1 = (loc) => (table.changes ?? []).some((c) => ['modify', 'insert'].includes(c.kind) && c.oldUnit?.kind === 'text' && c.loc && locKey(c.loc) === locKey(loc));
+  // 대비표에서 “법률 제20864호 ○○법 일부개정법률” 머리 행 아래에 이어 적은 본칙 조(“제160조”) — 끝나는 표시가 없어 그 법률의 조로 읽힌 것을 본칙 지시와 짝지운다(2026. 12. 22.)
+  const docOf = (loc) => {
+    if (!loc || loc.doc) return null;
+    const hits = (table.changes ?? []).filter((c) => c.loc && locKey({ ...c.loc, doc: null }) === locKey(loc));
+    return hits.length && hits.every((c) => c.loc.doc && !/^부칙/.test(c.loc.doc)) && !amend.ops.some((x) => x.loc?.doc === hits[0].loc.doc && x.loc.jo === loc.jo && (x.loc.joSub || 0) === (loc.joSub || 0)) ? hits[0].loc.doc : null;
+  };
+  const ops = amend.ops.map((o0) => {
+    const doc = docOf(o0.loc);
+    const o = doc ? { ...o0, loc: { ...o0.loc, doc } } : o0;
+    if (!(o.type === 'replace' || /(?:단서|후단)$/.test(o.part ?? '')) || o.loc?.hang !== 1 || at1({ ...o.loc })) return o;
+    const mv = amend.ops.some((m) => m.type === 'move' && m.to?.hang === 1 && !m.loc.hang && !m.loc.ho && (!m.part || m.part === '제목 외의 부분') && sameJo(m.loc, o.loc));
+    return mv ? { ...o, loc: { ...o.loc, hang: 0 } } : o;
+  });
   const changes = table.changes;
   const issues = [];
   const opStatus = ops.map(() => ({ status: 'pending', notes: [] }));
@@ -128,6 +177,17 @@ export function verifyBill(amend, table) {
   });
   // “제3조 중 “A”를 “B”로 하고, 같은 조를 제1항으로 하고, …” — 대비표는 고친 본문을 ① 행에 둔다
   const toHang1 = (loc) => levelOf(loc) === 'jo' && ops.some((o) => o.type === 'move' && levelOf(o.loc) === 'jo' && (!o.part || o.part === '제목 외의 부분') && sameJo(o.loc, loc) && o.to?.hang === 1 && !o.to.ho);
+  // “제9조 전단 중 “A”를 “B”로 하고, 같은 조 후단을 다음과 같이 한다.” — 대비표는 한 칸에 둘 다 담으므로 단서ㆍ후단 고쳐 쓰기도 함께 적용해 견준다
+  //   (전에는 “A”를 “B”로만 적용해 멀쩡한 대비표를 “다릅니다”라고 했다, 2026. 12. 22.). 단서ㆍ후단만 고쳐 쓰는 지시는 3)에서 따로 본다
+  const tailRewrites = new Set();
+  ops.forEach((op, i) => {
+    if (op.type !== 'rewrite' || !/(?:^|외의 부분 )(?:단서|후단)$/.test(op.part ?? '') || !op.body?.length) return;
+    const k = locKey(op.loc);
+    if (!inlineGroups.has(k) && !toHang1(op.loc)) return;
+    if (!inlineGroups.has(k)) inlineGroups.set(k, []);
+    inlineGroups.get(k).push(i);
+    tailRewrites.add(i);
+  });
   for (const [k, idxs] of inlineGroups) {
     let ci = changes.findIndex((c) => c.kind === 'modify' && locKey(c.loc) === k);
     const loc0 = ops[idxs[0]].loc;
@@ -152,17 +212,27 @@ export function verifyBill(amend, table) {
     for (const i of idxs) {
       const op = ops[i];
       if (op.type === 'replace') {
+        // “2년”을 “3년”으로, “3년”을 “4년”으로 — 한 지시의 여러 쌍은 현행 글에 한꺼번에 적용한다(2년→3년→4년이 아니다, 2026. 12. 22.)
+        const chain = !op.together && op.pairs.some(([, b], n) => b && op.pairs.some(([a], m) => m > n && replaceLoose(b, a, '') != null));
+        const atOnce = op.together || (chain && op.pairs.reduce((t, [a], n) => (t == null ? null : replaceLoose(t, a, `\u0002${n}\u0003`)), applied) != null);
         // “A” 및 “B”를 각각 “C” 및 “D”로(together) — 한꺼번에 바꾼다: 앞 쌍의 새 문구를 뒤 쌍이 다시 바꾸지 않게 자리표시자를 거침
         op.pairs.forEach(([a, b0], n) => {
-          const b = op.together ? `\u0002${n}\u0003` : b0;
-          const r = replaceLoose(applied, a, b);
+          const b = atOnce ? `\u0002${n}\u0003` : b0;
+          // 띄어쓰기만 다른 두 표기를 따로 바꾸는 지시(“주민참여예산”을, “주민참여 예산”을) — 적힌 그대로인 곳만 바꾼다
+          const twin = op.pairs.some(([x], m) => m !== n && x !== a && x.replace(/\s/g, '') === a.replace(/\s/g, '')) && applied.includes(a);
+          const swap = (t, f) => {
+            // “본문 중”ㆍ“단서 중”이라고 밝힌 지시는 그 문장에서만 바꾼다. 그 문장에 찾는 글이 없으면 글 전체에서(자리를 느슨하게 적은 개정문까지 틀렸다고 하지 않게)
+            const sp = t == null ? null : partSpan(t, op.part), inner = sp && f(t.slice(...sp));
+            return sp && inner != null && inner !== t.slice(...sp) ? t.slice(0, sp[0]) + inner + t.slice(sp[1]) : f(t);
+          };
+          const r = swap(applied, (t) => (twin ? t.split(a).join(b) : replaceLoose(t, a, b)));
           if (r == null) {
             failed = true;
             setOp(i, 'error', `“${a}”가 현행 문구에 없음`);
             add('error', `${k}: 개정문의 바꿀 문구가 대비표 현행에 없습니다`, { ops: [i], change: ci, detail: `찾는 문구: “${a}”`, context: oldU.text });
-          } else { applied = r; kept = kept == null ? null : replaceKeep(kept, a, b); }
+          } else { applied = r; kept = kept == null ? null : swap(kept, (t) => (twin ? t.split(a).join(b) : replaceKeep(t, a, b))); }
         });
-        if (op.together) {
+        if (atOnce) {
           applied = applied.replace(/\u0002(\d+)\u0003/g, (_, n) => op.pairs[n][1]);
           if (kept != null) kept = kept.replace(/\u0002(\d+)\u0003/g, (_, n) => op.pairs[n][1].replace(/[‘’']/g, ANYQ));
         }
@@ -171,20 +241,39 @@ export function verifyBill(amend, table) {
         if (op.part === '전단') applied = body + ' ' + applied; else applied = applied + ' ' + body;
         if (kept != null) kept = op.part === '전단' ? body + ' ' + kept : kept + ' ' + body;
         if (op.part === '단서' && !oldU.tails.some((t) => t.startsWith('단서'))) setOp(i, 'ok', '대비표 현행에 <단서 신설> 표시 없음 (관행상 표시함)');
+      } else if (op.type === 'rewrite') {
+        const next = rewriteTail(applied, op.part.slice(-2), op.body.join(' ').trim());
+        if (next == null) { failed = true; setOp(i, 'error', `현행에 ${op.part}이(가) 없음`); add('error', `${k}: 개정문은 ${op.part}${op.part.endsWith('단서') ? '를' : '을'} 고쳐 쓰는데 대비표 현행에 ${op.part}${op.part.endsWith('단서') ? '가' : '이'} 없습니다`, { ops: [i], change: ci, context: oldU.text }); continue; }
+        applied = next;
+        if (kept != null) kept = rewriteTail(kept, op.part.slice(-2), op.body.join(' ').trim());
       } else if (op.type === 'delete') {
         const ss = splitSentences(applied);
         if (ss.length < 2) { failed = true; setOp(i, 'error', `${op.part}을(를) 가를 문장 경계가 없음`); continue; }
         // “각 호 외의 부분 단서”도 단서처럼 (끝말로 가른다)
-        applied = /전단$/.test(op.part) ? ss.slice(1).join(' ') : /단서$/.test(op.part) ? ss.filter((s) => !/^다만/.test(s)).join(' ') : ss[0];
-        if (kept != null) { const ks = splitSentences(kept); kept = ks.length !== ss.length ? null : /전단$/.test(op.part) ? ks.slice(1).join(' ') : /단서$/.test(op.part) ? ks.filter((s) => !/^다만/.test(s)).join(' ') : ks[0]; }
+        const cut = (xs) => (/전단$/.test(op.part) ? xs.slice(1) : /단서$/.test(op.part) ? dropTail(xs, /^다만/) : xs.some((s) => /^이\s*경우/.test(s)) ? dropTail(xs, /^이\s*경우/) : xs.slice(0, 1)).join(' ');
+        applied = cut(ss);
+        if (kept != null) { const ks = splitSentences(kept); kept = ks.length !== ss.length ? null : cut(ks); }
       }
     }
     if (failed) continue;
+    // “같은 항에 단서를 다음과 같이 신설한다.”는 이미 있는 후단의 앞인지 뒤인지 말하지 않는다 — 앞에 들어간 대비표도 맞는 것이다
+    //   (전에는 늘 맨 끝에 붙여 견주어, 후단이 있는 항에 단서를 두고 앞 글자도 함께 바꾸면 “다릅니다”라고 했다)
+    const fits = (t) => (newU.kind === 'dash' ? matchDashPattern(t, newU.text).ok : cq(t) === cq(newU.text));
+    const newTail = idxs.map((i) => ops[i]).filter((o) => o.type === 'insert' && /(?:단서|후단)$/.test(o.part ?? '')).at(-1)?.body.join(' ').trim();
+    const moved = newTail && !fits(applied) ? tailBefore(applied, newTail) : null;
+    if (moved && fits(moved)) { applied = moved; kept = tailBefore(kept, newTail); }
     let ok;
     if (newU.kind === 'dash') {
       const r = matchDashPattern(applied, newU.text);
       ok = r.ok;
-      if (!ok) add('error', `${k}: 개정문을 적용한 결과가 대비표 개정안과 다릅니다`, { ops: idxs, change: ci, detail: `대비표 개정안의 “${r.missing}”가 적용 결과에 없음`, diff: diffChars(compact(applied), compact(newU.text.replace(/[-－‐‑–—―─]{3,}/g, '…'))) });
+      // 줄표는 사이 글자가 차례로 있는지만 본다 — 새 글이 대비표에 전혀 보이지 않는 지시는 대비표에 빠진 것이다(2026. 12. 22.)
+      const lits = dashLiterals(newU.text).map(cq).filter((x) => !/^[.,]*$/.test(x));
+      const seen = (b) => { const w = cq(b), n = Math.min(2, w.length); return !n || lits.some((x) => (x.length < n ? w.includes(x) : [...Array(w.length - n + 1).keys()].some((i) => x.includes(w.slice(i, i + n))))); };
+      const hidden = ok ? idxs.flatMap((i) => (ops[i].type === 'replace' ? ops[i].pairs.filter(([a, b]) => b && cq(a) !== cq(b) && !seen(b)).map(([, b]) => ({ i, b })) : [])) : [];
+      if (hidden.length) {
+        ok = false;
+        add('error', `${k}: 개정문이 바꾼 글이 대비표 개정안에 보이지 않습니다`, { ops: [...new Set(hidden.map((x) => x.i))], change: ci, detail: `보이지 않는 글: ${hidden.map((x) => `“${x.b}”`).join(', ')}`, context: newU.text });
+      } else if (!ok) add('error', `${k}: 개정문을 적용한 결과가 대비표 개정안과 다릅니다`, { ops: idxs, change: ci, detail: `대비표 개정안의 “${r.missing}”가 적용 결과에 없음`, diff: diffChars(compact(applied), compact(newU.text.replace(/[-－‐‑–—―─]{3,}/g, '…'))) });
     } else {
       ok = cq(applied) === cq(newU.text);
       if (!ok) add('error', `${k}: 개정문을 적용한 결과가 대비표 개정안과 다릅니다`, { ops: idxs, change: ci, diff: diffChars(applied, newU.text) });
@@ -198,24 +287,48 @@ export function verifyBill(amend, table) {
   ops.forEach((op, i) => {
     if (!(op.type === 'replace' && op.part === '제목')) return;
     const ci = changes.findIndex((c) => c.kind === 'title' && locKey(c.loc) === locKey(op.loc));
+    // 띄어쓰기만 고친 제목은 대비표 변경으로 잡히지 않는다 — 같은 행의 두 제목을 띄어쓰기까지 견준다(2026. 12. 22.)
+    const bareT = (s) => normSpace(String(s ?? '')).replace(/^\((.*)\)$/, '$1');
+    if (ci < 0 && op.pairs.length === 1 && compact(op.pairs[0][0]) === compact(op.pairs[0][1])) {
+      const row = table.rows.flatMap((r) => r.pairs ?? []).find((p) => p.o?.level === 'jo' && p.n?.level === 'jo' && sameJo(p.n.loc, op.loc) && p.n.title != null);
+      // “제34조의 제목 중 “유출 등”을 “유출등”으로” — 제목 일부의 띄어쓰기는 현행 제목에 적용해 견준다
+      const part = /제목(?:[^⟦“]*)중/.test(op.text ?? '') && row?.o.title != null && bareT(row.o.title).includes(op.pairs[0][0]) ? bareT(row.o.title).split(op.pairs[0][0]).join(op.pairs[0][1]) : null;
+      if (row && (bareT(row.n.title) === bareT(op.pairs[0][1]) || (part != null && part === bareT(row.n.title)))) { setOp(i, 'ok', '제목 띄어쓰기 일치'); return; }
+    }
     if (ci < 0) { setOp(i, 'error', '대비표에 제목 변경 없음'); add('error', `${locKey(op.loc)} 제목 변경이 대비표에 없습니다`, { ops: [i] }); return; }
     claimed.add(ci);
     const strip = (s) => compact(s).replace(/^\((.*)\)$/, '$1');
     const [a, b] = op.pairs[0];
     const c = changes[ci];
-    if (strip(a) === strip(c.from) && strip(b) === strip(c.to)) setOp(i, 'ok', '제목 일치');
+    // “…의 제목, 같은 조 제1항 … 중 “A”를 “B”로” — 제목의 일부만 바꾸는 지시는 현행 제목에 적용해 견준다(2026. 12. 22.)
+    const from = compact(c.from), some = /제목[^“]*중/.test(op.text ?? '') && op.pairs.some(([x]) => compact(x) && from.includes(compact(x)));
+    const applied = some ? op.pairs.reduce((t, [x, y]) => t.split(compact(x)).join(compact(y ?? '')), from) : null;
+    if ((strip(a) === strip(c.from) && strip(b) === strip(c.to)) || (some && applied === compact(c.to))) setOp(i, 'ok', '제목 일치');
     else { setOp(i, 'error', '제목 문구 불일치'); add('error', `${locKey(op.loc)} 제목이 개정문과 대비표에서 다릅니다`, { ops: [i], change: ci, diff: diffChars(`${a} → ${b}`, `(${c.from}) → (${c.to})`) }); }
   });
 
   // 3) 신설·전부개정·삭제·이동
   ops.forEach((op, i) => {
+    // “제1115조의 제목 및 제1항을 다음과 같이 한다.” — 제목 몫은 본문의 조 머리 줄과 대비표 제목을 견준다(2026. 12. 22.)
+    if (op.type === 'rewrite' && op.part === '제목') {
+      const ci = changes.findIndex((c) => c.kind === 'title' && locKey(c.loc) === locKey(op.loc));
+      const given = op.body.join(' ').match(/^제\d+조(?:의\d+)?\s*\((.*)\)\s*$/)?.[1];
+      if (ci < 0) { setOp(i, 'error', '대비표에 제목 변경 없음'); add('error', `${locKey(op.loc)} 제목 변경이 대비표에 없습니다`, { ops: [i] }); return; }
+      claimed.add(ci);
+      if (given == null) setOp(i, 'unverifiable', '새 제목 줄을 읽지 못함');
+      else if (compact(given) === compact(changes[ci].to)) setOp(i, 'ok', '제목 일치');
+      else { setOp(i, 'error', '제목 문구 불일치'); add('error', `${locKey(op.loc)} 제목이 개정문과 대비표에서 다릅니다`, { ops: [i], change: ci, diff: diffChars(given, changes[ci].to) }); }
+      return;
+    }
     if (op.type === 'insert' && !INLINE_PARTS.has(op.part)) {
       const target = op.loc;
       const hits = changes.map((c, ci) => ({ c, ci }))
-        .filter(({ c }) => c.kind === 'insert' && within(c.loc, target) && (op.part !== '각 호' || c.level === 'ho'));
+        .filter(({ c }) => c.kind === 'insert' && within(c.loc, target) && (op.part !== '각 호' || c.level === 'ho' || c.level === 'mok'));
       if (!hits.length) { setOp(i, 'error', '대비표에 신설 표시 없음'); add('error', `개정문은 ${locKey(target)}${op.part ? ' ' + op.part : ''}을(를) 신설하는데 대비표에 없습니다`, { ops: [i] }); return; }
       hits.forEach(({ ci }) => claimed.add(ci));
       compareBody(i, op, hits.map(({ c }) => c.newUnit), hits.map(({ ci }) => ci));
+    } else if (tailRewrites.has(i)) {
+      // 같은 자리의 다른 지시와 함께 1)에서 대조함
     } else if (op.type === 'rewrite' && !op.loc.hang && !op.loc.ho && !op.part) {
       // “제5조를 다음과 같이 한다.” — 조 전부개정: 항이 있는 조는 조 머리에 변경이 없으므로 조 안의 변경을 모두 이 지시 몫으로
       // 같은 조 안에서 자리만 바뀐 것(호만 있던 조를 항으로 나누며 제1호가 제1항제1호가 됨 — “현행 …와 같음” 없이 같은 행에 놓임)도 이 지시 몫(2026. 12. 15.)
@@ -231,12 +344,17 @@ export function verifyBill(amend, table) {
       claimed.add(ci);
       const u = changes[ci].newUnit;
       if (u.kind === 'dash') {
-        const r = matchDashPattern(op.body.join(' '), u.text);
+        // 단서ㆍ후단만 고쳐 쓴 것은 현행 글에 적용한 결과와 견준다 — 대비표의 “----. 다만, …”에서 마침표는 본문의 것이다(2026. 12. 22.)
+        const oldText = changes[ci].oldUnit?.kind === 'text' ? changes[ci].oldUnit.text : null;
+        const tail = /(?:단서|후단)$/.test(op.part ?? '') && oldText ? rewriteTail(oldText, op.part.slice(-2), op.body.join(' ').trim()) : null;
+        const r = matchDashPattern(tail ?? op.body.join(' '), u.text);
+        if (!r.ok) add('error', `${locKey(op.loc)}${op.part ? ' ' + op.part : ''}: 개정문 본문과 대비표 개정안 문구가 다릅니다`, { ops: [i], change: ci, detail: `대비표 개정안의 “${r.missing}”가 개정문 본문에 없음`, context: op.body.join('\n') });
         setOp(i, r.ok ? 'ok' : 'error', r.ok ? '본문이 대비표 개정안 패턴과 일치' : `대비표의 “${r.missing}”가 본문에 없음`);
-        if (r.ok && !quotesMatch(op.body.join(' '), u.text, true)) add('warn', `${locKey(op.loc)}: ${QUOTE_WARN}`, { ops: [i], change: ci, detail: `대비표 개정안: “${u.text}”` });
+        if (r.ok && !quotesMatch(tail ?? op.body.join(' '), u.text, true)) add('warn', `${locKey(op.loc)}: ${QUOTE_WARN}`, { ops: [i], change: ci, detail: `대비표 개정안: “${u.text}”` });
       } else compareBody(i, op, [u], [ci]);
     } else if (op.type === 'delete' && !INLINE_PARTS.has(op.part)) {
       const ci = changes.findIndex((c) => c.kind === 'delete' && locKey(c.loc) === locKey(op.loc));
+      if (ci < 0 && op.loc.implied) { setOp(i, 'ok', '범위 사이의 가지번호 — 대비표에 없어 이미 없는 조문으로 봄'); return; }
       if (ci < 0) { setOp(i, 'error', '대비표에 삭제 표시 없음'); add('error', `개정문은 ${locKey(op.loc)}을(를) 삭제하는데 대비표에 <삭 제> 표시가 없습니다`, { ops: [i] }); return; }
       claimed.add(ci);
       setOp(i, 'ok', '삭제 표시 일치');
@@ -304,9 +422,16 @@ export function verifyBill(amend, table) {
       }
       setOp(i, 'ok', '조 본문을 제1항으로 — 대비표 ① 일치');
     } else if (op.type === 'move') {
-      const ci = changes.findIndex((c) => c.kind === 'move' && locKey(c.from) === locKey(op.loc) && locKey(c.to) === locKey(op.to) && (c.fromPart ?? null) === (op.part ?? null));
+      // “제3항을 제4항으로 하고, 제4항(종전의 제3항)제2호를 제4호로” — 대비표는 옮기기 전 항(제3항제2호)을 현행 자리로 둔다(2026. 12. 22.)
+      const was = op.loc.ho && op.loc.hang ? ops.slice(0, i).find((m) => m.type === 'move' && !m.part && levelOf(m.loc) === 'hang' && sameJo(m.loc, op.loc) && m.to?.hang === op.loc.hang)?.loc : null;
+      const froms = new Set([locKey(op.loc), ...(was ? [locKey({ ...op.loc, hang: was.hang })] : [])]);
+      const ci = changes.findIndex((c) => c.kind === 'move' && froms.has(locKey(c.from)) && locKey(c.to) === locKey(op.to) && (c.fromPart ?? null) === (op.part ?? null));
       if (ci < 0) { setOp(i, 'error', '대비표에 대응하는 번호 이동 없음'); add('error', `개정문은 ${locKey(op.loc)}${op.part ? ' ' + op.part : ''}을(를) ${locKey(op.to)}(으)로 옮기는데 대비표에 “(현행 …와 같음)” 표시가 없습니다`, { ops: [i] }); return; }
       claimed.add(ci);
+      // 항이 옮겨지면 그 아래 호ㆍ목은 번호가 그대로 딸려 간다 — 대비표에서 같은 행에 놓여 생긴 이동은 이 지시 몫(2026. 12. 22.)
+      if (levelOf(op.loc) === 'hang' && !op.part) changes.forEach((c, k) => {
+        if (c.kind === 'move' && c.implicit && locKey({ ...c.from, hang: op.to.hang }) === locKey(c.to) && c.from.hang === op.loc.hang && sameJo(c.from, op.loc) && sameJo(c.to, op.to)) claimed.add(k);
+      });
       setOp(i, 'ok', '번호 이동 일치');
     } else if (op.type === 'rename' || op.type === 'heading') {
       // 대비표의 제명 행·장 머리 행과는 3-2)에서 짝짓는다
@@ -549,6 +674,10 @@ export function verifyBill(amend, table) {
   // 개정문이 삭제한 조·항·호 아래의 단위(대비표에 호마다 <삭 제>, 조 삭제 행의 현행 항·호)는 그 삭제에 들어 있다
   // (장·절 머리 행의 <삭 제>는 앞 조 위치에 붙어 읽히므로 조 삭제로 보지 않는다)
   const deletedByOp = changes.filter((c, ci) => claimed.has(ci) && c.kind === 'delete' && c.loc && !headName(c)).map((c) => c.loc);
+  const seq = (l) => (l.ho ? [l.ho, l.hoSub || 0] : [l.jo, l.joSub || 0]);
+  const upto = (x, y) => { const [a, b] = [seq(x), seq(y)]; return a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]); };
+  const inDeletedRange = (loc) => ops.some((o) => o.type === 'delete' && (o.ranges ?? []).some(([a, b]) => levelOf(a) === levelOf(loc) && ['jo', 'ho'].includes(levelOf(loc))
+    && (levelOf(loc) === 'jo' || (sameJo(a, loc) && (a.hang || 0) === (loc.hang || 0))) && upto(a, loc) && upto(loc, b)));
   const underDeleted = (c) => (c.kind === 'delete' || c.kind === 'orphan-old') && c.loc && deletedByOp.some((p) => locKey(p) !== locKey(c.loc) && within(c.loc, p));
   // 부칙 개정 지시가 가리키는 부칙 조 — “법률 제12345호 … 부칙 제2조 중 “A”를 “B”로 한다.”
   const addenda = ops.map((o, i) => ({ o, i })).filter(({ o }) => o.type === 'unknown' && /^부칙 개정 지시/.test(o.why ?? '')).map(({ o, i }) => {
@@ -568,6 +697,8 @@ export function verifyBill(amend, table) {
   changes.forEach((c, ci) => {
     if (claimed.has(ci)) return;
     if (underDeleted(c)) return;
+    // “제5조부터 제6조까지를 각각 삭제한다.” — 사이의 가지번호 조(제5조의2)ㆍ호도 그 범위에 들어 있다(2026. 12. 22.)
+    if (c.kind === 'delete' && c.loc && !headName(c) && inDeletedRange(c.loc)) return;
     // 별표·서식 행(조문 위치 없음)은 개정문의 별표·서식 지시 몫 — 첨부라 글자로는 대조하지 않는다
     if (!c.loc && ops.some((o) => o.type === 'annex') && /^\[?\s*별(?:표|지)/.test(describeChange(c))) return;
     // 부칙 머리 행 아래의 조(부칙 조) — 부칙 개정 지시가 가리키는 조만 그 지시 몫. 문구 개정(“… 중 “A”를 “B”로”)이면 적용해 대조,

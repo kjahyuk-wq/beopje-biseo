@@ -101,6 +101,10 @@ export function splitBill(blocks) {
 
   out.tables = blocks.filter((b) => b.type === 'table' && isCompareTable(b));
 
+  // 위원회 수정안에는 원안ㆍ수정안을 견준 “현행ㆍ개정안ㆍ수정안” 세 칸 표가 함께 붙는다. 개정문과 맞는 두 칸 대비표가 따로 있으면 그것만 본다(2026. 12. 22.)
+  const threeCol = (t) => /^수정안/.test(compact((t.rows[0] ?? [])[2]?.join('') ?? ''));
+  if (out.tables.some(threeCol) && out.tables.some((t) => !threeCol(t))) out.tables = out.tables.filter((t) => !threeCol(t));
+
   const headIdx = paras.findIndex((b) => b.type === 'para' && amendHead(b.text));
   if (headIdx >= 0) {
     const head = amendHead(paras[headIdx].text);

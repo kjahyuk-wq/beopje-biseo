@@ -1,6 +1,7 @@
 /**
  * 일상어로 조례 찾기 — “킥보드”를 치면 제명에 쓰는 “개인형 이동장치”로도 찾는다(2026. 12. 14.).
- * 낱말표는 config/everyday-words.json. 판정 규칙이 아니라 검색 도우미라 근거 자료가 필요 없다.
+ * 낱말 사전은 data/everyday-words.json(2026. 12. 17. config/에서 옮김). 판정 규칙이 아니라 검색 도우미지만,
+ * 낱말마다 근거 조문(basis)을 적고 근거가 없으면 “우리 판단”이라고 적는다 — 형식은 checkTable이 살핀다.
  * 보완(코덱스ㆍ안티그래비티 검토 2026. 12. 15.)
  *   - 원래 결과가 이미 가득 찼거나 제목이 똑같은 조례를 찾았으면 더 찾지 않는다(정확한 제목으로 부르는 곳이 느려지지 않게)
  *   - 확장 조회는 함께(병렬) 하고, 제목에 그 낱말이 든 것을 먼저 고른 뒤 개수를 자른다
@@ -9,8 +10,34 @@
  */
 import { readFileSync } from 'node:fs';
 
-const TABLE = JSON.parse(readFileSync(new URL('../../config/everyday-words.json', import.meta.url), 'utf8'));
-const WORDS = TABLE.words, SKIP = TABLE.skip ?? {};
+export const OUR_CALL = '우리 판단';
+// 「법령명」 제N조(의N) … 로 시작하는 근거 조문
+const CITE = /^「[^」]+」\s*제\d+조(?:의\d+)?/;
+
+/** 낱말 사전의 형식 문제 목록 — 빈 목록이면 이상 없음 (사람이 손으로 더하므로 시험에서 살핀다) */
+export function checkTable(table) {
+  const out = [];
+  const words = table?.words;
+  if (!Array.isArray(words)) return ['words 목록이 없습니다'];
+  const seen = new Set();
+  words.forEach((e, i) => {
+    const at = `${i + 1}번째(${e?.word ?? '?'})`;
+    if (typeof e?.word !== 'string' || !e.word.trim()) { out.push(`${at}: word가 비었습니다`); return; }
+    const key = e.word.replace(/\s+/g, '').toLowerCase();
+    if (seen.has(key)) out.push(`${at}: 같은 낱말이 두 번 있습니다`);
+    seen.add(key);
+    if (!Array.isArray(e.terms) || !e.terms.length || e.terms.some((t) => typeof t !== 'string' || !t.trim())) out.push(`${at}: terms(법령 용어)가 비었습니다`);
+    if (typeof e.basis !== 'string' || !(e.basis === OUR_CALL || CITE.test(e.basis))) out.push(`${at}: basis는 「법령명」 제N조… 또는 “${OUR_CALL}”이어야 합니다`);
+    if (e.skip != null && (!Array.isArray(e.skip) || e.skip.some((t) => typeof t !== 'string'))) out.push(`${at}: skip은 낱말 목록이어야 합니다`);
+  });
+  return out;
+}
+
+export const TABLE = JSON.parse(readFileSync(new URL('../../data/everyday-words.json', import.meta.url), 'utf8'));
+// 형식이 틀린 줄은 건너뛴다(사전 한 줄 실수로 검색 전체가 멈추지 않게)
+const GOOD = TABLE.words.filter((e) => typeof e?.word === 'string' && e.word.trim() && Array.isArray(e.terms) && e.terms.length);
+const WORDS = Object.fromEntries(GOOD.map((e) => [e.word, e.terms]));
+const SKIP = Object.fromEntries(GOOD.filter((e) => e.skip?.length).map((e) => [e.word, e.skip]));
 const norm = (s) => String(s ?? '').replace(/\s+/g, '').toLowerCase();
 const GENERIC = /^(?:조례|규칙|시행규칙|조례안|관련|관한|대한)$/;
 

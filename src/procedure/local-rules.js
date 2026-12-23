@@ -5,14 +5,15 @@
  * 지자체마다 조례 이름·조 번호·기준이 달라서 추측하지 않고 “찾은 조문에 실제로 있는 것”만 쓴다.
  * 못 찾으면 그 항목은 null — 절차 안내는 법률 근거만 적고 “우리 기관 조례 확인”으로 표시한다.
  */
-import { searchOrdinanceByTitle, getOrdinance } from '../law/api.js';
+import { searchOrdinanceByTitle, getOrdinance, listOrgOrdinances, snapshotOnlyDay } from '../law/api.js';
 import { resolveHome } from '../home.js';
 
 // 입법예고는 따로 조례가 있는 곳(대전·수원 등)과 「자치법규 입법에 관한 조례」 안에 두는 곳(경기·세종·전북 등)이 있다
 const RULES = {
-  notice: { queries: ['입법예고', '자치법규 입법', '자치법규의 입법'], name: /입법예고|자치법규의?\s*입법에\s*관한/ },
+  // 이름에 “자치법규”가 없는 곳도 있다 — 「충청북도 입법에 관한 조례」 제4조~제7조(2026. 12. 22.)
+  notice: { queries: ['입법예고', '자치법규 입법', '자치법규의 입법', '입법에 관한', '법제사무', '법제업무'], name: /입법예고|자치법규의?\s*입법에\s*관한|(?<![가-힣])(?:자치)?입법에\s*관한|법제\s*(?:사무|업무)/ },
   // 비용추계도 「자치법규 입법에 관한 조례」 안에 두는 곳이 있다(전남광주 제16조∼제19조)
-  cost: { queries: ['비용추계', '비용 추계', '자치법규 입법', '자치법규의 입법'], name: /비용\s*추계|자치법규의?\s*입법에\s*관한/ },
+  cost: { queries: ['비용추계', '비용 추계', '자치법규 입법', '자치법규의 입법', '입법에 관한'], name: /비용\s*추계|자치법규의?\s*입법에\s*관한|(?<![가-힣])(?:자치)?입법에\s*관한/ },
   gender: { queries: ['성별영향'], name: /성별영향/ },
   council: { queries: ['조례규칙심의회', '조례ㆍ규칙심의회', '조례·규칙심의회', '심의회 운영'], name: /조례\s*[ㆍ·]?\s*규칙\s*심의회/ },
   regulation: { queries: ['행정규제', '규제개혁', '규제 혁신'], name: /규제/ },
@@ -54,8 +55,8 @@ function facts(kind, ord) {
     const WON = '[\\d,.]+\\s*(?:억\\s*(?:[\\d,.]+\\s*천\\s*)?(?:만\\s*)?|천\\s*만\\s*|백\\s*만\\s*|만\\s*)?원';
     const ex = find(null, new RegExp(`연평균\\s*(${WON})\\s*미만`));
     if (ex) { f.annual = ex.m[1].replace(/\s+/g, ''); f.exemptArt = ex.a.label; f.oneOff = ex.a.text.match(new RegExp(`총\\s*(${WON})\\s*미만`))?.[1].replace(/\s+/g, '') ?? null; }
-    // “예산담당관과 사전 협의” “예산담당부서와 사전협의” “예산담당부서의 장과 협의”
-    const pre = find(null, /(예산[^,.()]{0,8}?(?:담당관|부서|과)(?:의\s*장)?)(?:과|와)\s*(?:사전\s*)?협의/);
+    // “예산담당관과 사전 협의” “예산담당부서와 사전협의” “예산담당부서의 장과 협의” “예산담당부서의 사전협의를 거쳐야”
+    const pre = find(null, /(예산[^,.()]{0,8}?(?:담당관|부서|과)(?:의\s*장)?)(?:(?:과|와)\s*(?:사전\s*)?|의\s*사전\s*)협의/);
     if (pre) { f.consult = tidy(pre.m[1]); f.consultArt = pre.a.label; }
   }
   if (kind === 'council') {
@@ -82,7 +83,7 @@ function facts(kind, ord) {
     const sec = find(null, /간사는\s*([^,.]+?)(?:이|가)\s*(?:된다|되고|되며)/);
     // 부서 이름이 아니라 “법무 업무담당 담당관ㆍ과장”처럼 직위를 풀어 쓴 곳은 “법무 업무 담당 부서”로
     if (sec) f.secretary = tidy(sec.m[1]).replace(/^(\S+)\s*업무\s*담당\s*(?:담당관|과장)(?:·(?:담당관|과장))?$/, '$1 업무 담당 부서');
-    f.submitArt = art(o, /의안\s*제출|제출/)?.label ?? null;
+    f.submitArt ??= art(o, /의안\s*제출|제출/)?.label ?? null;
     const review = o.articles.find((a) => /법제\s*심사/.test(a.text));
     if (review) f.reviewArt = review.label;
     const rv = find(null, REVIEWER);
@@ -102,7 +103,11 @@ export async function findLocalRule(org, kind) {
   if (!spec) return null;
   for (const q of spec.queries) {
     let found = [];
-    try { found = await searchOrdinanceByTitle(q, { region: home.sidoKey, only: home.org, limit: 30 }); } catch { continue; }
+    try { found = await searchOrdinanceByTitle(q, { region: home.sidoKey, only: home.org, limit: 30 }); } catch {
+      // 키 없는 저장본에 이 검색어가 없으면 저장본의 우리 기관 자치법규 목록에서 제명으로 찾는다
+      if (!snapshotOnlyDay()) continue;
+      found = await listOrgOrdinances(home.org, home.sidoKey).catch(() => null) ?? [];
+    }
     // 시행규칙보다 조례·규칙 본체, 이름이 짧은 것 먼저
     const pick = found.filter((f) => spec.name.test(f.name)).sort((a, b) => /시행규칙/.test(a.name) - /시행규칙/.test(b.name) || a.name.length - b.name.length)[0];
     if (!pick) continue;

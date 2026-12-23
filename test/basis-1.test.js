@@ -81,3 +81,8 @@ test('거부 문구의 조사는 받침에 맞게 — “제7조는”, “‘�
   assert.equal(msg({ type: 'replace', target: '제9조', find: '가', replace: '나' }), '제9조가 현행 조례에 없습니다');
   for (const e of [{ type: 'delete', target: '제8조' }, { type: 'insert', target: '제7조제3항', text: '가' }, { type: 'insert', target: '제7조의1', title: '가', text: '가' }]) assert.doesNotMatch(msg(e), /은\(는\)|이\(가\)|을\(를\)/);
 });
+
+test('관계법령 — 제목을 대괄호로 적은 조(변리사법 제6조의12), 제목 앞을 띄운 조(국가정보자료관리규정 제3조)도 인용한 항만 싣는다', () => {
+  assert.deepEqual(pickLines('제6조의12[특허법인(유한)의 설립]\n① 가\n② 나\n③ 다', [2]), ['제6조의12[특허법인(유한)의 설립] ① (생 략)', '  ② 나', '  ③ (생 략)']);
+  assert.deepEqual(pickLines('제3조 (협의회)\n①가\n②나', [1]), ['제3조 (협의회) ①가', '  ② (생 략)']);
+});

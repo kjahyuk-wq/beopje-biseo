@@ -8,10 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { billLawName, buildPre, readPre, preFile, compareBill, preForMcp, stageText, citedKeys } from '../src/prewatch.js';
+import { billLawName, buildPre, readPre, preFile, compareBill, preForMcp, stageText, citedKeys, cleanLawName, lawCore, lawGroups, matchLaw, addendaTargets, compareAddenda } from '../src/prewatch.js';
 import { readDocs, pickDocs, readRows, assemblyAge } from '../src/law/assembly.js';
 import { analyzeFile } from '../src/analyze.js';
-import { loadCases, runCase, runNames, GOLD_DIR } from './gold/prewatch-run.js';
+import { loadCases, loadNames, runCase, runNames, runAddenda, GOLD_DIR } from './gold/prewatch-run.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8').replace(/\r\n/g, '\n');
@@ -171,6 +171,135 @@ test('MCP recent_law_changes에 ‘예고_중’ 묶음을 붙인다(저장된 �
   const api = { batchResult: () => ({ date: '2026-12-17', lawVersions: {} }), today: () => '2026-12-17', buildIndex: async () => ({ idx: new Map() }), weeklyChanges: () => null, getOldAndNew: async () => null, readPre: () => w };
   const r = await recentLawChanges({ jurisdiction: '대전광역시' }, api);
   assert.equal(r.예고_중.법률.length, 3);
+});
+
+// ── 부칙 타법개정ㆍ비슷한 법령 이름(2026. 12. 17.) ──
+
+test('부칙ㆍ개정문 머리의 법령 이름 다듬기 — 항 번호ㆍ“법률 제○호”ㆍ낫표를 뗀다', () => {
+  assert.equal(cleanLawName('① 신용정보의 이용 및 보호에 관한 법률'), '신용정보의 이용 및 보호에 관한 법률');
+  assert.equal(cleanLawName('① 법률 제21446호 전남광주통합특별시 설치를 위한 특별법'), '전남광주통합특별시 설치를 위한 특별법');
+  assert.equal(cleanLawName('<25> 근로기준법'), '근로기준법');
+  assert.equal(cleanLawName('제3조(다른 법률의 개정) 「지방자치분권 및 지역균형발전에 관한 특별법」'), '지방자치분권 및 지역균형발전에 관한 특별법');
+  assert.equal(cleanLawName('법률 제8236호 한국주택금융공사법 일부개정법률'), '한국주택금융공사법');
+  assert.equal(lawCore('사회적기업 육성에 관한 법률'), lawCore('사회적기업 육성법'));
+  assert.notEqual(lawCore('건축기본법'), lawCore('건축법'));
+});
+
+test('정답지 — 부칙 타법개정 읽기(공포본으로 확인한 법ㆍ조) 모두 맞음', () => {
+  const r = runAddenda();
+  assert.ok(r.n >= 6, `정답지 ${r.n}건`);
+  assert.deepEqual(r.fails, []);
+});
+
+test('정답지 — 이름 맞추기(정확히 같음ㆍ비슷함ㆍ다름)가 모두 있다', () => {
+  const kinds = new Set(loadNames().filter((n) => n.cited).map((n) => n.match));
+  assert.deepEqual([...kinds].sort(), ['exact', 'none', 'similar']);
+  assert.deepEqual(runNames().fails, []);
+});
+
+test('이름 맞추기 — 꼭 같으면 exact, 꼬리말만 다르거나 같은 법령의 옛 이름이면 similar, 다른 법은 뺀다', () => {
+  const ctx = { cited: new Set(['도로교통법', '사회적기업육성에관한법률']), keys: ['대한민국재향경우회법'], groups: lawGroups({ 대한민국재향경찰회법: { v: 'm9', id: '7' }, 대한민국재향경우회법: { v: 'm9', id: '7' }, 도로교통법: { v: 'm1', id: '1' } }) };
+  assert.deepEqual(matchLaw('도로교통법', ctx).map((h) => h.match), ['exact']);
+  assert.deepEqual(matchLaw('도로법', ctx), []);
+  assert.deepEqual(matchLaw('사회적기업 육성법', ctx).map((h) => [h.key, h.match]), [['사회적기업육성에관한법률', 'similar']]);
+  const old = matchLaw('대한민국재향경찰회법', ctx);
+  assert.deepEqual(old.map((h) => [h.key, h.match]), [['대한민국재향경우회법', 'similar']]);
+  assert.match(old[0].why, /옛 이름/);
+});
+
+test('부칙 타법개정 — 실제 의안(지방자치법 2214884) 부칙이 고치는 법의 조를 인용한 곳을 높음으로, ‘부칙 타법개정’ 표시', () => {
+  const res = analyzeFile(path.join(GOLD_DIR, 'files', '2214884.hwp'));
+  assert.deepEqual(addendaTargets(res).map((t) => [t.law, t.jos]), [['지방자치분권 및 지역균형발전에 관한 특별법', ['제40조']]]);
+  // 가상 조례 — 제40조(주민자치회)를 인용했다고 치고
+  const entries = [{ ord: { name: '대전광역시 가 조례', link: 'u40' }, c: { article: { label: '제2조', title: '정의' }, locs: [{ doc: null, jo: 40, joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 }], context: '「지방자치분권 및 지역균형발전에 관한 특별법」 제40조에 따른 주민자치회' } }];
+  const { rows } = compareAddenda(res, '지방자치분권 및 지역균형발전에 관한 특별법', entries);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].level, '높음');
+  assert.equal(rows[0].via, '부칙 타법개정');
+  assert.match(rows[0].law, /^「지방자치분권 및 지역균형발전에 관한 특별법」 제40조 삭제$/);
+  assert.deepEqual(rows[0].jos, ['제40조']);
+  // 부칙에 없는 법은 빈 줄
+  assert.deepEqual(compareAddenda(res, '민법', entries).rows, []);
+});
+
+/** 부칙ㆍ이름 맞추기용 가짜 국회 — rows: [의안번호, 의안명], idx: Map, lawVersions */
+function fakeApi2({ rows, idx, lawVersions }) {
+  const api = fakeApi();
+  return {
+    ...api,
+    batchResult: () => ({ lawVersions }),
+    buildIndex: async () => ({ idx }),
+    passedBills: async () => ({ keyed: true, partial: false, total: rows.length, rows: rows.map(([no, nm]) => ({ BILL_NO: no, BILL_ID: `PRC_${no}`, BILL_NM: nm, PROC_RESULT_CD: '원안가결', RGS_PROC_DT: '2026-12-10', CURR_TRANS_DT: '2026-12-11', ANNOUNCE_DT: null, LINK_URL: `https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_${no}` })) }),
+    pendingBills: async () => ({ keyed: true, total: 0, rows: [] }),
+  };
+}
+
+test('본 법은 우리가 인용하지 않아도 부칙이 고치는 법을 인용했으면 항목으로 — ‘부칙 타법개정’, 원문을 못 읽은 안은 알림', async () => {
+  const entry = { ord: { name: '대전광역시 가 조례', link: 'u40' }, c: { article: { label: '제2조', title: '정의' }, locs: [{ doc: null, jo: 40, joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 }], context: '「지방자치분권 및 지역균형발전에 관한 특별법」 제40조에 따른 주민자치회' } };
+  const w = await buildPre('대전광역시', { dir: tmp(), api: fakeApi2({
+    rows: [['2214884', '지방자치법 일부개정법률안(대안)(행정안전위원장)'], ['6', '도로법 일부개정법률안(대안)']],
+    idx: new Map([['지방자치분권 및 지역균형발전에 관한 특별법', [entry]]]),
+    lawVersions: { 지방자치분권및지역균형발전에관한특별법: { v: 'm5', id: '5' } },
+  }) });
+  assert.deepEqual(w.items.map((x) => [x.name, x.kind, x.status]), [['지방자치분권 및 지역균형발전에 관한 특별법', '부칙 타법개정', 'fix']]);
+  const it = w.items[0];
+  assert.equal(it.carrier, '지방자치법');
+  assert.equal(it.billNo, '2214884');
+  assert.match(it.note, /「지방자치법」 개정안의 부칙이 이 법을 함께 고칩니다/);
+  assert.equal(it.rows[0].via, '부칙 타법개정');
+  assert.match(w.notes.join(' '), /원문을 읽지 못해 부칙에서 다른 법을 함께 고치는지 확인하지 못한 안이 1건/);
+  const m = preForMcp(w);
+  assert.equal(m.법률[0].경로, '「지방자치법」 개정안의 부칙 타법개정');
+  assert.equal(m.법률[0].판단, '고칠 곳 후보 1곳');
+});
+
+test('본 법과 부칙이 모두 우리 인용에 걸리면 항목이 둘 — 본 법 따로, 부칙이 고치는 법 따로', async () => {
+  const cases = loadCases();
+  const privacy = cases.find((c) => c.law === '개인정보 보호법');
+  const credit = { ord: { name: '대전광역시 나 조례', link: 'u20' }, c: { article: { label: '제5조', title: '' }, locs: [{ doc: null, jo: 20, joSub: 0, hang: 4, ho: 0, hoSub: 0, mok: 0 }], context: '「신용정보의 이용 및 보호에 관한 법률」 제20조제4항에 따른' } };
+  const w = await buildPre('대전광역시', { dir: tmp(), api: fakeApi2({
+    rows: [['2216765', '개인정보 보호법 일부개정법률안(대안)']],
+    idx: new Map([['개인정보 보호법', privacy.entries], ['신용정보의 이용 및 보호에 관한 법률', [credit]]]),
+    lawVersions: { 개인정보보호법: { v: 'm1' }, 신용정보의이용및보호에관한법률: { v: 'm2' } },
+  }) });
+  assert.deepEqual(w.items.map((x) => [x.name, x.kind]).sort(), [['개인정보 보호법', '일부개정'], ['신용정보의 이용 및 보호에 관한 법률', '부칙 타법개정']]);
+  assert.ok(w.items.every((x) => x.status === 'fix'));
+});
+
+test('의안 법령 이름이 비슷하기만 하면(같은 법령의 옛 이름) 빼지 않고 확인 필요로 낮춘다', async () => {
+  const police = loadCases().find((c) => c.alias);
+  const w = await buildPre('대전광역시', { dir: tmp(), api: fakeApi2({
+    // 이름이 바뀐 뒤 새 이름으로 온 개정안 — 원문은 정답지 파일(같은 법의 의안)로 흉내
+    rows: [['2218550', '대한민국재향경찰회법 일부개정법률안(대안)']],
+    idx: new Map([['대한민국재향경우회법', police.entries]]),
+    lawVersions: { 대한민국재향경찰회법: { v: 'm9', id: '7' }, 대한민국재향경우회법: { v: 'm9', id: '7' } },
+  }) });
+  assert.equal(w.items.length, 1);
+  const it = w.items[0];
+  assert.equal(it.match, 'similar');
+  assert.equal(it.status, 'check');
+  assert.ok(it.rows.length >= 1 && it.rows.every((r) => r.level !== '높음' && r.name === '확인 필요'));
+  assert.match(it.note, /꼭 같지 않습니다.*옛 이름.*같은 법인지 확인하세요/);
+  assert.match(preForMcp(w).법률[0].판단, /^확인 필요\(법령 이름이 비슷함, 고칠 곳 후보 \d+곳\)$/);
+});
+
+test('꼬리말만 다른 이름도 확인 필요 — 정확히 같은 이름의 인용은 판단 그대로', async () => {
+  const civil = loadCases().find((c) => c.law === '지방공무원법');
+  const tail = civil.entries.map((e) => ({ ...e, ord: { ...e.ord, link: e.ord.link + '#tail' } }));
+  const w = await buildPre('대전광역시', { dir: tmp(), api: fakeApi2({
+    rows: [['2218560', '지방공무원법 일부개정법률안(대안)(행정안전위원장)']],
+    idx: new Map([['지방공무원법', civil.entries], ['지방공무원에 관한 법률', tail]]),
+    lawVersions: { 지방공무원법: { v: 'm1' } },
+  }) });
+  const it = w.items[0];
+  assert.equal(it.match, 'exact');
+  assert.equal(it.status, 'fix');
+  const exact = it.rows.filter((r) => !r.link.endsWith('#tail')), similar = it.rows.filter((r) => r.link.endsWith('#tail'));
+  const direct = compareBill(analyzeFile(path.join(GOLD_DIR, 'files', '2218560.hwp')), civil.law, civil.entries).rows;
+  assert.deepEqual(exact.map((r) => [r.ord, r.level, r.why]), direct.map((r) => [r.ord, r.level, r.why]));
+  assert.ok(exact.every((r) => !r.name));
+  assert.equal(similar.length, exact.length);
+  assert.ok(similar.every((r) => r.level !== '높음' && r.name === '확인 필요' && /꼬리말만 다른 이름 「지방공무원에 관한 법률」/.test(r.why)));
 });
 
 test('화면ㆍ서버ㆍ새벽 작업에 자리가 있다', () => {

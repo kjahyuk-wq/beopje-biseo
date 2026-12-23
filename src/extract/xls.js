@@ -55,6 +55,7 @@ export function readXlsRows(buf) {
   const b = Buffer.from(wb.content);
   let sst = [], sstChunks = null, sheets = 0, inSheet = false, cells = 0;
   const rows = [];
+  let formula = null; // 결과가 글인 수식 칸 — 글은 바로 뒤 STRING 기록에 온다
   const put = (r, c, v) => { if (++cells > MAX_CELLS) throw new Error('엑셀 칸이 너무 많습니다.'); (rows[r] ??= [])[c] = v; };
   for (let p = 0; p + 4 <= b.length;) {
     const type = b.readUInt16LE(p), len = b.readUInt16LE(p + 2);
@@ -67,6 +68,11 @@ export function readXlsRows(buf) {
     if (type === 0x000a) { if (inSheet) break; continue; } // EOF
     if (!inSheet) continue;
     if (type === 0x00fd) put(d.readUInt16LE(0), d.readUInt16LE(2), sst[d.readUInt32LE(6)] ?? '');
+    else if (type === 0x0006 && len >= 14) { // 수식 칸: 저장된 결과만 읽는다
+      const r = d.readUInt16LE(0), c = d.readUInt16LE(2);
+      if (d.readUInt16LE(12) !== 0xffff) put(r, c, String(d.readDoubleLE(6)));
+      else if (d[6] === 0) formula = [r, c];
+    } else if (type === 0x0207 && formula) { put(...formula, shortStr(d, 0)); formula = null; }
     else if (type === 0x0204) put(d.readUInt16LE(0), d.readUInt16LE(2), shortStr(d, 6));
     else if (type === 0x0203) put(d.readUInt16LE(0), d.readUInt16LE(2), String(d.readDoubleLE(6)));
     else if (type === 0x027e) put(d.readUInt16LE(0), d.readUInt16LE(2), String(rk(d.readInt32LE(6))));

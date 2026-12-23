@@ -48,8 +48,12 @@ test('가. 규칙이 법 조문을 직접 끌어와 주민이 할 일을 정함 
 test('나. 규칙이 요금을 정함 — 받아 둔 법령에 그 요금을 조례로 정하라는 문장이 있으면 후보(주차장 규칙의 주차요금)', () => {
   const [g, ...rest] = list(PARKING);
   assert.equal(rest.length, 0);
-  assert.deepEqual([g.law, g.label, g.also, g.ruleOnly.where, g.ruleOnly.kind, g.ruleOnly.word], ['주차장법', '제9조', ['제14조'], '제5조, 제6조', 'fee', '주차요금']);
+  assert.deepEqual([g.law, g.label, g.also, g.ruleOnly.where, g.ruleOnly.kind, g.ruleOnly.word], ['주차장법', '제14조', ['제9조'], '제5조, 제6조', 'fee', '주차요금']);
+  // 이름이나 글에 종류가 없으면 전처럼 첫 조문, 노상이면 제9조
+  const named = (name) => list({ ...PARKING, name })[0].label;
+  assert.deepEqual([named('대전광역시 주차장 운영 규칙'), named('대전광역시 노상주차장 운영 규칙'), named('대전광역시 노외주차장 운영 규칙')], ['제9조', '제9조', '제14조']);
   // 법령에 그런 위임이 없으면 잡지 않는다 · 조례는 보지 않는다(규칙만)
+  // 공원 주차장은 길 위에 둔 노상주차장이 아니므로 노상(제9조)이 아니라 노외주차장 주차요금 조문(제14조)을 앞에 세운다(2026. 12. 22.)
   const c = ruleOnlyCollector(); c.add(PARKING, meta(PARKING));
   assert.deepEqual(c.list(new Map()), []);
   const asOrd = { ...PARKING, name: '대전광역시 주차장 조례', kind: '조례' };
@@ -68,7 +72,7 @@ test('보고서: ‘확인이 필요한 것’ 칸에 그 규칙 아래 항목�
   assert.match(a.prob, /법이 조례로 정하라고 한 일과 이어진 조문을 이 규칙이 직접 끌어와 주민이나 사업자가 할 일을 정했습니다/);
   assert.match(a.todo, /조례에 이 내용이 있는지, 조례가 규칙에 맡겼는지 원문에서 확인하세요/);
   assert.match(p.prob, /법이 조례로 정하라고 한 주차요금에 관한 내용을 이 규칙이 정하고 있습니다/);
-  assert.match(p.basis, /법 문장 「주차장법」 제9조: .*조례로 정한다\. \(같은 꼴의 조문: 제14조\)/);
+  assert.match(p.basis, /법 문장 「주차장법」 제14조: .*조례로 정한다\. \(같은 꼴의 조문: 제9조\)/);
   for (const x of [a, p]) assert.doesNotMatch(x.prob + x.todo, /위법|무효|틀렸|잘못/); // 단정 금지
   assert.match(a.more, /조례가 이 내용을 규칙에 맡겼다면 문제가 아닐 수 있습니다/);
   // 의견·해제 열쇠

@@ -10,6 +10,7 @@ import { eulReul, euroRo } from '../ordinance/josa.js';
 import { resolveHome } from '../home.js';
 import { orgSetting } from '../admin.js';
 import { kstYear } from '../config.js';
+import { unnumber } from '../bill/text.js';
 
 // 공고 번호 머리 — 확인된 곳만 (대전: “대전광역시 입법예고 제2026-52호”), 나머지는 “○○ 공고”
 const NUMBER_HEAD = { 대전광역시: '대전광역시 입법예고' };
@@ -191,7 +192,7 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   }
 
   // 머리 번호(“가.”·“1.”)가 붙어 오면 떼고 다시 붙인다 — “가. 가. …”가 되지 않게(전반검토3 페이블 25)
-  const points = mainPoints.map(tidy).filter(Boolean).map((p) => p.replace(/^(?:[가-하]|\d+)[.)]\s*/, ''));
+  const points = mainPoints.map(tidy).filter(Boolean).map(unnumber);
   // 대전광역시 본청(의회 소관 제외)은 본청 서식으로 — 아래 공통 틀은 그대로 둔다
   if (isDaejeonHq(home) && !council) {
     const blocks = daejeonBlocks({ lawName, kind, verb, verbStem, basis: rule ? basis : DJ_BASIS, reason: tidy(reason), points, head, ref, dept, phone, fax, email,
@@ -375,7 +376,7 @@ export function daejeonSheet({ mode = 'amend', kind = '조례', reason = '', mai
   if (paras.length) paras.forEach((p) => add('text', `  ${p}`)); else add('text', `  (${why})`);
   add('blank', '');
   add('head', '2. 주요내용');
-  const points = mainPoints.map(tidy).filter(Boolean).map((p) => p.replace(/^(?:[가-하]|\d+)[.)]\s*/, ''));
+  const points = mainPoints.map(tidy).filter(Boolean).map(unnumber);
   // 한 가지면 번호 없이 한 문단, 여럿이면 가. 나. … (실제 예고문과 같게)
   if (points.length === 1) add('text', `  ${points[0]}`);
   else if (points.length) points.forEach((p, k) => add('point', `${GA[k] ?? '-'}. ${p}`));

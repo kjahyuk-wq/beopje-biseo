@@ -17,7 +17,7 @@ import { resolveHome } from '../home.js';
 import { ToolError, str, clampInt, dot, homeOf, withLaw, noteOf } from './common.js';
 
 const pad = (n) => String(n).padStart(2, '0');
-const validDay = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d; };
+export const validDay = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d; };
 
 /**
  * 기준일 읽기 — 2024-03-15, 2024.3.15., 2024. 3. 15., 2024년 3월 15일, 20240315. 달까지만(2024-03, 2024년 3월)이면 그달 1일로 보고 monthOnly
@@ -109,14 +109,18 @@ function pickArticles(articles, wants) {
 /** 대상이 자치법규인지 — 지자체를 적었거나 “조례”로 끝나면 */
 function ordinanceHome(target, jurisdiction) {
   const j = str(jurisdiction);
+  // “주차장법”에 지자체를 습관처럼 함께 적어도 법령이다(2026. 12. 22.)
+  if (!/조례|규칙$/.test(target) && /(?:법|법률|시행령)$/.test(target.replace(/\s+/g, ''))) return null;
   if (j) return homeOf(j);
-  if (!/조례$/.test(target.replace(/\s+/g, ''))) return null;
+  const flatName = target.replace(/\s+/g, ''), rule = /규칙$/.test(flatName) && !/조례시행규칙$/.test(flatName); // “… 운영 규칙”은 머리에 지자체 이름이 있을 때만
+  if (!/(?:조례(?:시행규칙)?|규칙)$/.test(flatName)) return null;
   // 이름 머리의 지자체(“대전광역시 주차장 조례”, “대전광역시 서구 …”)
   const w = target.split(' ');
   for (const n of [2, 1]) {
     if (w.length <= n) continue;
     try { const h = resolveHome(w.slice(0, n).join(' ')); if (h && target.replace(/\s+/g, '').startsWith(h.org.replace(/\s+/g, ''))) return h; } catch { /* 다음 */ }
   }
+  if (rule) return null;
   throw new ToolError('자치법규면 지자체(jurisdiction)를 적어 주세요. 예) 대전광역시');
 }
 
@@ -138,7 +142,7 @@ export async function applicableVersion(args, api = DEFAULT_API) {
   if (failed) return { ...base, 결과: `연혁을 가져오지 못했습니다. ${failed}`, ...noteOf(notes) };
   if (result.message) return { ...base, ...result.fields, 결과: result.message, ...noteOf(notes) };
 
-  const { name, versions, historyKnown, chosenBody, chosen, next, prev, prevBody, nextBody, link, about, starts, annexes, ownAdd, nextAdd } = result;
+  const { name, versions, historyKnown, chosenBody, chosen, next, prev, prevBody, nextBody, link, about, starts, annexes, ownAdd, nextAdd, oldText } = result;
   // 달까지만 적었으면 그달 안에 바뀐 판이 있는지 알려 준다
   const ym = day.slice(0, 7);
   const inMonth = monthOnly ? versions.filter((v) => v.effective?.startsWith(ym) && v.effective > day) : [];
@@ -154,7 +158,7 @@ export async function applicableVersion(args, api = DEFAULT_API) {
     if (start && start !== chosen.effective) o.조별_시행일 = dot(start);
     if (start && start > day) {
       o.알림 = `이 조는 ${dot(start)}부터 시행 — 기준일에는 아직 시행 전이라 앞 판의 글이 적용됩니다.`;
-      const before = prevBody?.articles.find((x) => x.label === a.label);
+      const before = oldText?.has(a.label) ? oldText.get(a.label) : prevBody?.articles.find((x) => x.label === a.label);
       if (before) o.앞_판_글 = before.text;
       else if (!prevBody) o.앞_판_글 = historyKnown ? '앞 판 본문을 가져오지 못했습니다.' : NEED_KEY;
     }
@@ -181,7 +185,7 @@ export async function applicableVersion(args, api = DEFAULT_API) {
       ...(chosen.no ? { 공포번호: chosen.no } : {}),
       ...(chosen.kind ? { 제개정구분: chosen.kind } : {}),
       유효기간: next ? `${dot(chosen.effective)} ~ ${dot(dayBefore(next.effective))}` : `${dot(chosen.effective)} ~ ${historyKnown ? '현행' : '현행(저장본 기준)'}`,
-      다음_개정_시행일: next ? dot(next.effective) : (historyKnown ? '없음(기준일 판이 지금도 시행 중)' : '저장본에는 다음 판이 없습니다(현행 판).'),
+      다음_개정_시행일: next ? dot(next.effective) : (historyKnown ? (chosen.effective > today ? '없음(그 뒤로 공포된 개정 없음)' : '없음(기준일 판이 지금도 시행 중)') : '저장본에는 다음 판이 없습니다(현행 판).'),
       원문주소: link,
     },
     ...(inMonth.length ? { 같은_달_개정: `이 달 안에 ${inMonth.map((v) => dot(v.effective)).join(', ')} 시행 판이 있습니다. 날짜를 일까지 적어 다시 확인하세요.` } : {}),
@@ -197,6 +201,26 @@ export async function applicableVersion(args, api = DEFAULT_API) {
   };
 }
 
+/** 지난 판 목록에 옛 이름으로 찾은 판을 보탠다(같은 법령ID만) */
+export async function withOldNames(past, cur, names, load) {
+  const out = [...past], tried = new Set([lawKey(cur.name)]);
+  if (!cur.lawId) return out;
+  const todo = [...names, ...past.map((v) => v.name)].filter(Boolean);
+  while (todo.length && tried.size < 6) {
+    const n = todo.shift();
+    if (tried.has(lawKey(n))) continue;
+    tried.add(lawKey(n));
+    let more = [];
+    try { more = (await load({ ...cur, name: n })) ?? []; } catch { continue; }
+    for (const v of more) {
+      if (String(v.lawId) !== String(cur.lawId) || String(v.mst) === String(cur.mst) || out.some((x) => String(x.mst) === String(v.mst))) continue;
+      out.push(v);
+      if (v.name) todo.push(v.name);
+    }
+  }
+  return out.sort((a, b) => String(b.effective).localeCompare(String(a.effective)) || String(b.promulgated ?? '').localeCompare(String(a.promulgated ?? '')));
+}
+
 /** 법령 쪽 — 현행 + 지난 판 + (기준일이 앞날이면) 시행 예정 판 */
 async function lawSide(target, day, today, api) {
   const found = await api.findLaw(target);
@@ -206,13 +230,17 @@ async function lawSide(target, day, today, api) {
     : found.renamedFrom && lawKey(found.renamedFrom) !== lawKey(cur.name) ? `“${found.renamedFrom}”은(는) 옛 이름입니다. 지금 이름은 「${cur.name}」입니다.` : null;
   let past = null;
   try { past = await api.pastVersions(cur); } catch { past = null; }
+  // 법제처 연혁은 이름으로 찾아서 제명이 바뀐 법령은 옛 이름의 판이 빠진다 — 옛 이름으로도 받아 법령ID로 잇는다
+  if (past) past = await withOldNames(past, cur, [found.renamedFrom, cur.previousName], (l) => api.pastVersions(l));
   let upcoming = [];
-  if (day > cur.effective) { try { upcoming = await api.upcomingVersions(cur, today); } catch { upcoming = []; } }
+  if (day >= cur.effective) { try { upcoming = await api.upcomingVersions(cur, today); } catch { upcoming = []; } }
   const curV = { mst: String(cur.mst), name: cur.name, lawId: cur.lawId, effective: cur.effective, promulgated: cur.promulgated, kind: cur.kind, body: cur };
   const versions = [curV, ...(past ?? []), ...upcoming.map((b) => ({ mst: String(b.mst), name: b.name, lawId: b.lawId, effective: b.effective, promulgated: b.promulgated, kind: b.kind, body: b }))];
   const historyKnown = !!past;
   const { chosen, next, prev, first } = pickVersion(versions, day);
   if (!chosen) {
+    const oldest = versions.filter((v) => v.effective).sort((a, b) => a.effective.localeCompare(b.effective))[0];
+    if (historyKnown && oldest?.kind && oldest.kind !== '제정') return { message: `기준일 판을 찾지 못했습니다. 받은 연혁에서 가장 이른 판(시행일 ${dot(oldest.effective)})이 제정이 아니라 ‘${oldest.kind}’이라 그 앞 판이 더 있습니다. 제명이 바뀐 법령이면 옛 이름을 넣어 다시 찾아 주세요.`, fields: { 이름: cur.name } };
     return historyKnown
       ? { message: `기준일에는 이 법령이 아직 시행되지 않았습니다(가장 이른 판 시행일 ${dot(first?.effective)}).`, fields: { 이름: cur.name } }
       : { message: `기준일에 시행 중이던 판이 ${NEED_KEY} 저장본에는 현행 판(시행일 ${dot(cur.effective)})만 있습니다.`, fields: { 이름: cur.name, 현행_시행일: dot(cur.effective) } };
@@ -261,12 +289,21 @@ async function ordinanceSide(target, home, day, api) {
   const own = ownOrdAddendum(chosenBody.addenda, chosen.effective);
   // 조별 시행일 — 그 판의 부칙에서. 같은 조가 여러 번 나오면 가장 늦은 날
   const startMap = new Map();
-  for (const s of addendaStarts(own ? [own.seg] : [])) {
+  // 앞선 개정 부칙이 미룬 조도 이 판에 함께 실려 있다 — 이 판 시행일 뒤로 미룬 것만 본다(다른 자치법규를 고친 부칙은 뺌)
+  const earlier = splitOrdAddenda(chosenBody.addenda).filter((seg) => seg !== own?.seg && !/^부\s*칙\s*\([^)]*(?:조례|규칙)\)/.test(seg) && (addendumHead(seg)?.date ?? '') <= chosen.effective);
+  for (const s of [...addendaStarts(own ? [own.seg] : []), ...addendaStarts(earlier).filter((x) => x.date > chosen.effective)]) {
     if (!s.date) continue;
     for (const p of s.parts) { const l = `제${p.jo}조${p.joSub ? '의' + p.joSub : ''}`; if (!startMap.has(l) || startMap.get(l) < s.date) startMap.set(l, s.date); }
   }
   const starts = (label) => startMap.get(label) ?? null;
   const needPrev = [...startMap.values()].some((d) => d > day);
+  // 앞선 개정이 미룬 조는 바로 앞 판에도 새 글이 실려 있다 — 그 개정 전 판까지 거슬러 올라가 글을 찾는다
+  const oldText = new Map();
+  for (const seg of earlier) {
+    const at = addendumHead(seg)?.date;
+    const v = at && [...versions].filter((x) => x.effective && x.effective < at).sort((a, b) => b.effective.localeCompare(a.effective))[0];
+    for (const s of addendaStarts([seg])) for (const p of s.parts) { const l = `제${p.jo}조${p.joSub ? '의' + p.joSub : ''}`; if (s.date > day && startMap.get(l) === s.date) oldText.set(l, v ? (await load(v))?.articles.find((x) => x.label === l) ?? null : null); }
+  }
   const [prevBody, nextBody] = [needPrev ? await load(prev) : null, await load(next)];
   const nextOwn = nextBody ? ownOrdAddendum(nextBody.addenda, next.effective) : null;
   const headText = (o) => (o?.head ? `부칙 <${o.head.no}, ${dot(o.head.date)}>` : '부칙');
@@ -279,7 +316,7 @@ async function ordinanceSide(target, home, day, api) {
     kind: chosen.revision || null,
   };
   return {
-    name: chosenBody.name, versions, historyKnown, chosen: info, next, prev, chosenBody, prevBody, nextBody, about: null,
+    name: chosenBody.name, versions, historyKnown, chosen: info, next, prev, chosenBody, prevBody, nextBody, oldText, about: null,
     link: chosenBody.link, starts,
     annexes: (chosenBody.annexes ?? []).map((t) => ({ no: t.no || null, title: t.title, download: t.download })),
     ownAdd: own ? { head: headText(own), lines: transitLines(ordAddendumLines(own.seg)) } : null,

@@ -70,6 +70,8 @@ export function ruleOnlyCollector() {
     add(ord, meta) {
       try {
         if (!/규칙$/.test(meta?.name ?? ord?.name ?? '')) return;
+        // 의회 회의규칙은 의회 안의 일(「지방자치법」 제83조) — 의원이 발의할 때 적을 것 따위는 주민 의무가 아니다
+        if (/의회\s*회의\s*규칙$/.test(meta?.name ?? ord?.name ?? '')) return;
         const list = ruleSentences(ord);
         if (list.length) seen.push({ meta, list });
       } catch { /* 참고 묶음 — 건너뜀 */ }
@@ -97,7 +99,12 @@ export function ruleOnlyCollector() {
               }
             } else if (s.kind === 'fee' && s.word.length >= 4) {
               const ds = feeDelegs().filter((x) => x.c.includes(s.word));
-              const d = ds[0];
+              // 주차요금은 주차장 종류마다 맡긴 조가 다르다 — 노상은 「주차장법」 제9조, 노외는 제14조. 부설주차장은 맡긴 조가 없어 사용료 일반 근거(「지방자치법」 제156조)로 본다(2026. 12. 22.)
+              const kind = s.word !== '주차요금' ? null : /부설\s*주차장/.test(meta.name ?? '') ? '부설' : /노상\s*주차장/.test(`${meta.name ?? ''} ${s.text}`) ? '노상' : /노외\s*주차장|공원/.test(meta.name ?? '') ? '노외' : null;
+              const local = lawOf('지방자치법'), art = local?.articles?.find((x) => x.label === '제156조');
+              const line = art && linesOf(art.text).find((l) => /사용료/.test(l) && TO_ORDINANCE.test(l));
+              const general = line ? { law: local, a: art, line } : null;
+              const d = (kind === '부설' ? general : kind ? ds.find((x) => x.law.name === '주차장법' && (x.a.title ?? '').includes(kind)) : null) ?? ds[0];
               const key = d && `${d.law.name}|${d.a.label}|${s.where}`;
               if (!d || done.has(key)) continue;
               done.add(key);

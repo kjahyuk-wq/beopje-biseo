@@ -258,3 +258,17 @@ test('실제 도구 호출(저장본): 「주차장법」 맞는 인용·없는 
   const future = JSON.parse((await call({ text: '「주차장법」 제1조에 따른다.', as_of: '2099-01-01' })).text);
   assert.match(future.알림, /현행/);
 });
+
+test('한 줄에 인용이 아주 많아도 오래 붙잡지 않고, 자리마다 앞의 가장 가까운 이름으로 가린다', async () => {
+  const n = 8000;
+  const line = '「A법」 제3조(가나다) 및 「B법」 제3조(라마바), '.repeat(n);
+  const t = performance.now();
+  const near = nearLoc(line, { jo: 3, joSub: 0, hang: 0, ho: 0 }, 'B법');
+  assert.equal(near.length, n);
+  assert.ok(near.every((x) => x.title === '라마바'));
+  assert.ok(performance.now() - t < 3000, `${Math.round(performance.now() - t)}ms`);
+  // 같은 인용이 되풀이되면 한 번만 보고 횟수를 센다
+  const r = await run('「가상주차법」 제32조제1항제2호, '.repeat(800));
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].count, 800);
+});

@@ -16,7 +16,8 @@ export const circledNum = (ch) => CIRCLED.indexOf(ch) + 1;
 export const mokNum = (ch) => MOK.indexOf(ch) + 1;
 
 /** 대비표의 '현행과 같음' 표시 줄(-----). 하이픈 계열 문자를 모두 받는다. */
-export const DASH_RUN = /[-－‐‑–—―─]{3,}/g;
+// 글 끝의 “--.”처럼 두 개짜리도 끝자리에서는 줄표로 본다 — 실제 의안(2216765) 대비표의 끝 “--.”(2026. 12. 22.)
+export const DASH_RUN = /[-－‐‑–—―─]{3,}|(?<![-－‐‑–—―─])[-－‐‑–—―─]{2}(?=[.\s]*$)/g;
 export const hasDash = (s) => /[-－‐‑–—―─]{3,}/.test(s);
 
 export function normSpace(s) {
@@ -89,3 +90,6 @@ export const snippet = (text, at = 0, max = 160) => {
 export const blankBrackets = (s) => s.replace(/「[^」]*」/g, (m) => ' '.repeat(m.length));
 /** “제7조 삭제”·“제7조(…) 삭제”처럼 번호만 남은 조 */
 export const isDeletedArticle = (a) => /^제\s*\d+\s*조(?:\s*의\s*\d+)?\s*(?:\([^)]*\)\s*)?삭\s*제/.test(String(a.text ?? '').trim());
+
+// 주요내용의 머리 번호(“가.”, “1.”, “2)”)만 뗀다 — “1.5배”, “2027. 1. 1.부터”, “10. 1.부터”의 숫자는 번호가 아니다(떼면 예고문ㆍ의안 앞장의 수치ㆍ날짜가 바뀐다)
+export const unnumber = (p) => p.replace(/^(?:[가-하]|\d{1,2})[.)](?!\d)(?!\s*\d{1,2}\.\s*(?:부터|까지|이후|이전|자로|현재|기준|시행|에\s))\s*/, '');

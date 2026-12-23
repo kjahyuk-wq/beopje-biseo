@@ -46,6 +46,29 @@ export function ipAllowed(ip, allowText = process.env.ADMIN_ALLOW_IPS) {
   return items.some((it) => (it.ip ? it.ip === a : n !== null && ((n & it.mask) >>> 0) === it.net));
 }
 
+/**
+ * 이 요청이 온 곳에서 관리자 기능을 열어도 되는지 — 같은 PC의 중계 서버(nginx·Caddy 등)를 거치면 접속 주소가 모두 127.0.0.1이라
+ * 중계 서버가 적어 준 주소로 본다. X-Forwarded-For는 맨 끝 값(중계 서버가 붙인 것 — 앞 값은 보낸 쪽이 꾸밀 수 있다),
+ * 다른 머리말도 있으면 모두 허용된 주소여야 한다(중계 서버가 손대지 않는 머리말을 꾸며 넣어도 통하지 않게). 주소를 못 읽으면 막는다
+ */
+export function requestAllowed(req, allowText = process.env.ADMIN_ALLOW_IPS) {
+  return saidIps(req).every((ip) => ipAllowed(ip, allowText));
+}
+/** 접속한 곳 — 틀린 횟수·보낸 횟수를 사람마다 세는 열쇠. 중계 서버를 거치면 중계 서버가 적어 준 주소(모두 127.0.0.1로 묶이면 한 사람이 모두를 잠근다) */
+export const clientIp = (req) => [...new Set(saidIps(req))].map((ip) => plain(ip).slice(0, 60)).join(' ') || '?';
+function saidIps(req) {
+  const direct = plain(req.socket?.remoteAddress);
+  const h = req.headers ?? {};
+  const said = [];
+  if (LOOPBACK.has(direct)) {
+    const last = (v) => String(v).split(',').at(-1).trim();
+    if (h['x-forwarded-for'] !== undefined) said.push(last(h['x-forwarded-for']));
+    if (h['x-real-ip'] !== undefined) said.push(last(h['x-real-ip']));
+    if (h.forwarded !== undefined) said.push((/(?:^|;)\s*for=("[^"]*"|[^;]*)/i.exec(last(h.forwarded))?.[1] ?? '').replace(/"/g, '').replace(/^\[([^\]]*)\](?::\d+)?$/, '$1').replace(/^(\d+(?:\.\d+){3}):\d+$/, '$1'));
+  }
+  return said.length ? said : [direct];
+}
+
 /* ── 2. 2단계 인증(TOTP, RFC 6238) ───────────────── */
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 export function base32Encode(buf) {

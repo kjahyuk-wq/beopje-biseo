@@ -260,3 +260,15 @@ test('원격에서는 author.json·.env·AI 저장 답을 열지 않고 서버 A
   });
 });
 after(() => fs.rmSync(process.env.MCP_OUT_DIR, { recursive: true, force: true }));
+
+test('요청 묶음은 건수만큼 요청 제한에 센다', async () => {
+  const s = await start({ perMinute: 10 });
+  const { sid } = await session(s.port); // 1
+  const pings = (n) => Array.from({ length: n }, (_, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'ping' }));
+  const ok = await rpc(s.port, sid, pings(6)); // 7
+  assert.equal(ok.status, 200);
+  assert.equal(JSON.parse(ok.text).length, 6);
+  const over = await rpc(s.port, sid, pings(6));
+  assert.equal(over.status, 429);
+  assert.ok(Number(over.headers['retry-after']) > 0);
+});

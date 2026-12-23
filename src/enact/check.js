@@ -10,9 +10,10 @@
 import { CIRCLED, compact, escRe as esc } from '../bill/text.js';
 import { parseArticle } from '../ordinance/structure.js';
 import { REGIONS, getLaw } from '../law/api.js';
+import { kstToday } from '../config.js';
 import { resolveHome, getHome } from '../home.js';
 import { checkCitations } from '../ordinance/cite-check.js';
-import { eulReul, euroRo } from '../ordinance/josa.js';
+import { eulReul, euroRo, iGa } from '../ordinance/josa.js';
 import { billTextPlaces } from '../ordinance/place-check.js';
 import { draftDeptNotes } from '../ordinance/dept-name.js';
 import { draftDelegateNotes } from '../ordinance/delegate-head.js';
@@ -24,12 +25,12 @@ export const REGION_NAMES = new RegExp(`(?:${SIDO.join('|')})(?:\\s*[가-힣]{1,
 export const HEADS = /@?(?:도지사|시장|군수|구청장|장)(?![가-힣])|@(?:수|청장)/g;
 
 // 금액 표기: “1,000만원” “2천만원” “1천500만원” “1억5천만원” “500000원”
-const WON = /\d[\d,]*(?:\s*(?:억|천|백|만)\s*(?:\d[\d,]*)?)*\s*원/g;
+const WON = /\d[\d,]*(?:\.\d+)?(?:\s*(?:억|천|백|만)\s*(?:\d[\d,]*)?)*\s*원/g;
 
 /** 금액 글자 → 원. 천·백은 그 자리 안에서 더하고, 만·억에서 자리를 올린다 (“1천500만” = 1,500 × 1만) */
 export function parseWon(s) {
   let total = 0, section = 0, num = null;
-  for (const m of s.replace(/[,\s원]/g, '').matchAll(/(\d+)|([억만천백])/g)) {
+  for (const m of s.replace(/[,\s원]/g, '').matchAll(/(\d+(?:\.\d+)?)|([억만천백])/g)) {
     if (m[1]) { if (num != null) section += num; num = +m[1]; continue; }
     const u = m[2];
     if (u === '천' || u === '백') { section += (num ?? 1) * (u === '천' ? 1e3 : 1e2); num = null; continue; }
@@ -37,7 +38,7 @@ export function parseWon(s) {
     total += (section || 1) * (u === '억' ? 1e8 : 1e4);
     section = 0;
   }
-  return total + section + (num ?? 0);
+  return Math.round(total + section + (num ?? 0));
 }
 
 /** 한글 숫자로 쓴 금액(“일천오백만원”·“삼백만원”·“오십만 원”)을 아라비아 숫자 금액으로 — 천·백·십·만·억이 하나라도 있어야 금액으로 봄(“사원”은 아님) */
@@ -229,16 +230,33 @@ export function fineWon(text) {
 
 // 조문이 법률(시행령) 조항을 들어 과태료를 말하는가 — “「○○법」(이하 “법”이라 한다) 제50조제3항에 따른 과태료”, “법 제20조를 위반한 … 과태료”
 //   이때 과태료 한도는 그 법률의 상한이다(길라잡이 279~280쪽 마. — 지방자치법 제34조제1항의 1천만원은 조례 위반 과태료의 한도)
-export const fineByLaw = (text) => /(?:「[^」]+」\s*(?:\([^()]*\)\s*)?|(?<![가-힣])(?:법|영)\s*|같은\s*법\s*)제\d+조[^.\n]{0,60}?과태료/.test(text);
+//   「지방자치법」 제34조와 「질서위반행위규제법」은 조례 위반 과태료의 한도ㆍ절차를 정한 것이라 상한의 근거로 치지 않는다 — 적었다고 1천만원 초과가 확인으로 내려가지 않게(2026. 12. 22.)
+const FINE_FRAME = /「\s*(?:지방자치법\s*」\s*(?:\([^()]*\)\s*)?제34조|질서위반행위\s*규제법\s*」\s*(?:\([^()]*\)\s*)?제\d+조)(?:의\d+)?(?:제\d+항)?/g;
+export const fineByLaw = (text) => /(?:「[^」]+」\s*(?:\([^()]*\)\s*)?|(?<![가-힣])(?:법|영)\s*|같은\s*법\s*)제\d+조[^.\n]{0,60}?과태료/.test(String(text).replace(FINE_FRAME, ''));
 
 // 형벌인 금고만 — “시 금고”, “금고의 지정”은 공금 보관 기관이다
-const PENAL = /벌금|징역|금고에\s*처|이하의\s*(?:징역\s*(?:또는|이나)\s*)?금고/;
+const PENAL = /벌금|징역|금고에\s*처|이하의\s*(?:징역\s*(?:또는|이나)\s*)?금고|(?<![가-힣])구류|(?<![가-힣])과료(?![가-힣]{2})/;
+// 형벌을 새로 정하는 문장 — “… 벌금에 처한다”, “구류 또는 과료에 처한다”, “벌금을 부과한다”, “벌금은 100만원으로 한다”.
+//   “벌금 등을 체납한 자”, “벌금 이상의 형이 확정된 경우”, “징역형의 집행유예 기간 중”은 사유로 든 말이다(2026. 12. 22.)
+const IMPOSE_PENAL = /(?:벌금|징역|금고|구류|과료)(?:형)?(?:에|으로|로)\s*처벌?(?:한다|하고|하며|하되|하여야|할\s*수)|(?:벌금|과료)(?:형)?(?:\s*[\d,천백십만억]+\s*원)?(?:\s*이하)?(?:을|를)?\s*(?:부과|병과|징수|과|물)(?:ㆍ징수)?(?:한다|하고|하며|하되|하여야|할\s*수|린다|릴\s*수)|(?:벌금|과료)(?:액)?(?:은|의\s*금액은)\s[^.\n]{0,40}?원/;
+// 이미 받은 형벌ㆍ과징금을 결격ㆍ해촉 사유로 든 말(“벌금 이상의 형을 선고받고”, “벌금형을 선고받은”, “과징금을 부과받은 경우”) — 이 조례가 새로 정한 제재가 아니다
+const PAST_PENAL = /(?:벌금|징역|금고)(?:형)?(?:\s*[\d,천백십만억]+\s*원)?(?:\s*(?:이상|이하))?(?:의)?\s*(?:형벌|형사처벌|형)?(?:을|를)?\s*(?:선고\s*(?:를|을)?\s*)?받(?:은|고|아|았|거나|지|을|는|게|으면|으며)/g;
+// 다른 행정청이 법에 따라 벌금을 매기는 경우를 조건으로 든 말(“관계 행정청이 과태료 또는 벌금을 부과하는 경우” — 신고포상금)
+const OTHERS_PENAL = /관계\s*(?:행정청|행정기관|기관)[^.\n]{0,30}?(?:벌금|징역)[^.\n]{0,12}?(?:경우|때)/g;
+// 법률 조항을 들어 적은 과징금(“「식품위생법」 제82조에 따라 징수한 과징금” — 기금 재원)은 근거가 그 법률에 있다
+const SURCHARGE_BY_LAW = /(?:「[^」]+」\s*(?:\([^()]*\)\s*)?|(?<![가-힣])(?:법|영)\s*|같은\s*법\s*)제\d+조[^.\n]{0,60}?(?:과징금|이행강제금)/;
+// “과징금 또는 이행강제금을 체납하고 있는 자”도 사유로 든 말(2026. 12. 22.)
+const PAST_SURCHARGE = /(?:과징금|이행강제금)(?:\s*(?:또는|및|ㆍ|·|,|이나|과)\s*(?:과징금|이행강제금|과태료|벌금|지방세|부담금))*(?:\s*(?:처분|등))?(?:을|를)?\s*(?:(?:부과\s*)?받(?:은|고|아|았)|체납|미납|(?:납부하지|내지)\s*(?:아니|않))/g;
 
 // 이 조례 밖을 가리키는 조 인용 — 「법령」 제N조, 약칭(이하 “법”이라 한다) 제N조, 법·영·같은 법 시행령 제N조, “제N조부터 제M조까지”
-const ART = '제\\d+조(?:의\\d+)?(?:\\s*제\\d+항)?(?:\\s*제\\d+호(?:의\\d+)?)?';
+const ART = '제\\s*\\d+\\s*조(?:의\\d+)?(?:\\s*제\\d+항)?(?:\\s*제\\d+호(?:의\\d+)?)?';
 const SAME_LAW = '같은\\s*(?:법|영|규칙)(?:\\s*시행(?:령|규칙))?\\s*';
 const SAME = `(?:${SAME_LAW})?`;
+// 조 없이 이어 적은 항ㆍ호(“제35조제2항 및 제3항”)도 앞 조의 것
+const TAIL = '제\\d+(?:항(?:\\s*제\\d+호(?:의\\d+)?)?|호(?:의\\d+)?)';
 const CHAIN = `${ART}(?:\\s*(?:및|ㆍ|·|,|부터|와|과|또는)\\s*${SAME}${ART})*(?:\\s*까지)?`;
+const PART_OF = '(?:\\s*(?:본문|단서|전단|후단|각\\s*호(?:\\s*외의\\s*부분)?)(?=\\s*(?:및|ㆍ|·|,|와|과|또는)))?'; // “제5조제1항 후단 및 제3항”
+const CHAIN_TAIL = `${ART}${PART_OF}(?:\\s*(?:까지\\s*)?(?:및|ㆍ|·|,|부터|와|과|또는)\\s*(?:${SAME}${ART}|${TAIL})${PART_OF})*(?:\\s*까지)?`;
 /**
  * 「법령」(이하 “법”이라 한다) — 약칭 → 법령명
  * “같은 법 시행령(이하 “영”이라 한다)”은 바로 앞에 적은 법의 시행령 — 「분산에너지 활성화 특별법」(이하 “법”) 제38조제2항 및 같은 법 시행령(이하 “영”) 제50조제2항
@@ -246,17 +264,25 @@ const CHAIN = `${ART}(?:\\s*(?:및|ㆍ|·|,|부터|와|과|또는)\\s*${SAME}${A
 export function lawAbbrs(text) {
   const out = new Map();
   let last = null;
-  for (const m of text.matchAll(/「\s*([^」]+?)\s*」(?:\s*\(\s*이하\s*[“"‘']([^”"’']+)[”"’']\s*(?:이)?라\s*한다\s*\))?|(?:같은|동)\s*법\s*(시행령|시행규칙)\s*\(\s*이하\s*[“"‘']([^”"’']+)[”"’']\s*(?:이)?라\s*한다\s*\)/g)) {
+  // 반각 낫표ㆍ뒤집힌 따옴표도 같은 것으로, 낫표 없이 쓴 “건축법(이하 "법"이라 한다)”ㆍ“법 시행령(이하 "영"이라 한다)”도 읽는다(2026. 12. 22.)
+  text = String(text ?? '').replace(/｢/g, '「').replace(/｣/g, '」').replace(/(\(\s*이하\s*)[“”"‘’'″]([^“”"‘’'″()]{1,30})[“”"‘’'″]/g, '$1“$2”')
+    .replace(/「([^「」()]+)(\(\s*이하\s*“[^”]+”\s*(?:이)?라\s*한다\s*\))\s*」/g, '「$1」$2') // 「장애인복지법(이하 “법”이라 한다)」
+    .replace(/(?<![가-힣])동\s*법(?=\s*시행(?:령|규칙))/g, '같은 법')
+    .replace(/(?<![가-힣」「]|같은\s*|(?:관한|위한|및|등)\s+)([가-힣]+(?:법|법률))(\s*시행(?:령|규칙))?(?=\s*\(\s*이하\s*“(?:법|영|령|규칙|시행령|시행규칙)”)/g, '「$1$2」')
+    .replace(/(?<![가-힣]|같은\s*)법(\s*시행(?:령|규칙)\s*\(\s*이하)/g, '같은 법$1');
+  for (const m of text.matchAll(/「\s*([^」]+?)\s*」(?:\s*\(\s*이하\s*[“"‘'”]([^”"’']+)[”"’']\s*(?:이)?라\s*한다\s*\))?|(?:같은|동)\s*법\s*(시행령|시행규칙)\s*\(\s*이하\s*[“"‘'”]([^”"’']+)[”"’']\s*(?:이)?라\s*한다\s*\)/g)) {
     if (m[1]) { last = m[1].trim(); if (m[2]) out.set(m[2].trim(), last); }
     else if (last) out.set(m[4].trim(), `${last} ${m[3]}`);
   }
   return out;
 }
-export function externalCite(abbrs) {
+const OLD_ART = new RegExp(`종전(?:의)?\\s*(?:(?:규정|조례|규칙)(?:의|에\\s*따른)?\\s*)?${CHAIN_TAIL}`, 'g');
+/** chain: false면 이어 적은 조(“및 제29조”)는 빼고 바로 붙은 조까지만 */
+export function externalCite(abbrs, { chain = true } = {}) {
   const names = [...abbrs.keys()].map(esc);
-  const word = `(?<![가-힣])(?:${[...names, '[가-힣]*(?:법|령|영|규칙)'].join('|')})(?:\\s*시행(?:령|규칙))?\\s*`;
+  const word = `(?<![가-힣])(?!(?<=(?<![가-힣)」])[이본]\\s*)(?:(?:시행)?규칙|조례))(?:${[...names, '부칙', '[가-힣]*(?:(?<!(?<![예소])방)법|법률|령|영|규칙|정관|규약)', '[가-힣]+(?:규정|조례)', '(?<!\\d)[가-힣]{2,}(?:시|(?<=[북남기원치주])도|군|구)\\s(?:[가-힣ㆍ·]+\\s){1,8}(?:규정|조례|규칙)'].join('|')})(?:\\s*시행(?:령|규칙))?\\s*(?:\\(\\s*이하[^()]*\\)\\s*)?`; // 낫표 없이 “평생교육법(이하 “법”이라 한다) 제20조의2”, “수당규정 제17조의3”도(“대전광역시 주민참여예산 운영 조례 제12조”처럼 띄어 쓴 것도, “이 규정 제3조”는 이 훈령의 조, “지급 방법 제3조”의 방법은 법이 아니다)
   // “같은 법 시행령(이하 “영”이라 한다) 제50조”처럼 약칭을 정한 괄호가 사이에 와도
-  return new RegExp(`(?:「[^」]+」\\s*(?:\\([^()]*\\)\\s*)?|${SAME_LAW}(?:\\([^()]*\\)\\s*)?|${word})${CHAIN}`, 'g');
+  return new RegExp(`(?:[「『｢][^」』｣]+[」』｣]\\s*(?:\\([^()]*\\)\\s*)?|${SAME_LAW}(?:\\([^()]*\\)\\s*)?|${word})${chain ? CHAIN_TAIL : ART}`, 'g');
 }
 /**
  * 문장 s가 이 법의 시행령 조항을 인용하는가 — “영 제21조의4”, 「노후계획도시 정비 및 지원에 관한 특별법 시행령」·「노후계획도시특별법 시행령」 제N조,
@@ -284,7 +310,7 @@ export function citedArticles(text, lawName, abbrs) {
     parts.forEach((p, i) => {
       if (p[0] === '부터') {
         const a = parts[i - 1], b = parts[i + 1];
-        if (a?.[1] && b?.[1]) for (let k = +a[1]; k <= +b[1]; k++) out.add(`제${k}조`);
+        if (a?.[1] && b?.[1]) for (let k = +a[1]; k <= Math.min(+b[1], +a[1] + 2000); k++) out.add(`제${k}조`);
         return;
       }
       out.add(`제${p[1]}조${p[2] ? '의' + p[2] : ''}`);
@@ -294,6 +320,17 @@ export function citedArticles(text, lawName, abbrs) {
 }
 /** 「법령」 또는 그 약칭 바로 뒤에 이어 적은 조문 줄(“제28조제2항 및 제34조, 같은 법 제99조”) — 그 법령 몫만. 다른 법령 뒤의 조문은 들지 않는다 */
 export const citedChains = (text, lawName, abbrs) => citedChainSpans(text, lawName, abbrs).map((s) => s.chain);
+/** 글의 at 자리에 적은 “같은 법”이 이 법인가 — 그 앞에서 마지막으로 인용한 법(「○○법」, 또는 조문을 붙인 약칭 “법 제5조”). 앞에 인용한 법이 없으면 이 법으로 본다 */
+function sameLaw(text, at, lawName, abbrs) {
+  const parent = (n) => n.trim().replace(/\s*시행(?:령|규칙)$/, '');
+  let prev = null;
+  for (const m of text.slice(0, at).matchAll(/「([^「」]+)」|(?<![가-힣])([가-힣]*(?:법|영))\s*제\d+조/g)) {
+    if (m[2] && /(?:같은|(?<![가-힣])동)\s*$/.test(text.slice(0, m.index))) continue; // 앞의 “같은 법”은 새로 인용한 법이 아니다
+    const name = parent(m[1] ?? abbrs.get(m[2]) ?? m[2]);
+    if (/(?:법|법률)$/.test(name) && name !== '법') prev = name;
+  }
+  return prev === null || compact(prev) === compact(lawName);
+}
 /**
  * citedChains와 같되 글에서 그 줄이 끝난 자리(end)도 — 뒤에 이어진 “및 제3항”을 보려는 쪽(관계법령 발췌)이 쓴다.
  * 법을 볼 때 “… 및 같은 법 시행령 제13조제1항”의 시행령 조문은 그 법 몫이 아니다 — 거기서 끊는다(cut: true, 2차 검토 6).
@@ -304,6 +341,8 @@ export function citedChainSpans(text, lawName, abbrs) {
   // 「X법」 다음의 “같은 법 시행령(…)” — 시행령을 볼 때 (약칭을 정하지 않은 꼴도)
   const sub = lawName.match(/^(.+?)\s*(시행령|시행규칙)$/);
   if (sub && new RegExp(`「\\s*${sub[1].replace(/\s+/g, '\\s*')}\\s*」`).test(text)) keys.push(`(?:같은|동)\\s*법\\s*${sub[2]}\\s*(?:\\([^()]*\\)\\s*)?`);
+  // 법을 볼 때 「X법」 제8조의2에 따른 사람이 같은 법 제8조의3제1항 … — 말이 끼어 줄이 끊긴 “같은 법”도
+  if (/(?:법|법률)$/.test(lawName.trim())) keys.push('(?:같은|동)\\s*법');
   const re = new RegExp(`(?:「\\s*${lawName.replace(/\s+/g, '\\s*')}\\s*」\\s*(?:\\([^()]*\\)\\s*)?${keys.length ? '|' + keys.join('|') : ''})\\s*(${CHAIN})`, 'g');
   // 줄 안의 조문을 하나씩 보며 이 법 몫만 남긴다 (3차 검토 1)
   //   · “같은 법 시행령·시행규칙 제○조”는 그 시행령·시행규칙 몫 — 법(과 다른 영·규칙)을 볼 때는 거기서 끊는다
@@ -319,6 +358,8 @@ export function citedChainSpans(text, lawName, abbrs) {
   };
   const spans = [];
   for (const m of text.matchAll(re)) {
+    // “같은 법 (시행령) 제○조”는 바로 앞에서 인용한 법의 것 — 그 법이 이 법령(의 모법)일 때만. 약칭 “법”도 앞에 “같은”이 붙으면 마찬가지
+    if ((/^(?:같은|동)\s*법/.test(m[0]) || (/^법/.test(m[0]) && /(?:같은|(?<![가-힣])동)\s*$/.test(text.slice(0, m.index)))) && !sameLaw(text, m.index, sub ? sub[1] : lawName, abbrs)) continue;
     const base = m.index + m[0].length - m[1].length;
     let mine = true, run = null;
     const close = (cut) => { if (run) spans.push({ chain: m[1].slice(run.from, cut ? run.to : m[1].length), end: base + (cut ? run.to : m[1].length), cut }); run = null; };
@@ -337,12 +378,15 @@ export function citedChainSpans(text, lawName, abbrs) {
 // 의무·제한을 받는 쪽 — 주민·사업자·이용자·단체 등(“사업자”·“위탁받은 자”처럼 “…자”), 시장·위원장 같은 기관은 빼고
 const ACTOR = /(주민|시민|사업자|사용자|이용자|신청인|단체|법인|누구든지)[은는이가]/;
 // “…자”(사업자·소유자) 말고도 “…인”(임대인·임차인·대리인)·“…주”(건축주·사업주)도 주민 쪽 — “임대인은 … 거부하여서는 아니 된다”를 놓치던 것(34차 2-4)
-const ACTOR_TOPIC = /^(?:주민|시민|단체|법인|기관|[가-힣]*자|[가-힣]+인|[가-힣]+주)$/;
-const INSTITUTION = /^(?:[가-힣]*(?:시장|군수|구청장|도지사|교육감|위원장|센터장)|시|도|군|구|지방자치단체(?:의\s*장)?|[가-힣]*위원회)$/;
+// “이용하는 사람은”, 도민ㆍ군민ㆍ구민, 수탁기관, 관리주체, 업체ㆍ기업, “소유자등”도(2026. 12. 22.)
+const ACTOR_TOPIC = /^(?:[주시도군구]민|사람|단체|법인|기관|수탁(?:기관|단체|법인|업체)|[가-힣]*(?:관리주체|업체|기업)|[가-힣]*자등?|[가-힣]+인등?|[가-힣]+주)$/;
+const INSTITUTION = /^(?:[가-힣]*(?:시장|군수|구청장|도지사|교육감|위원장|센터장)|시|도|군|구|지방자치단체(?:의\s*장)?|[가-힣]*위원회|부(?:시장|군수|구청장|지사)|[가-힣]*(?:국장|과장|실장|팀장|담당관|공무원)|(?:당직|비상)(?:근무)?자|인계자|조사책임자|임[용명]권자)$/;
 // 문장·절의 첫 “○○은·는”이 주민·단체 쪽인가 — 기관이 먼저면 기관의 의무
 const actorFirst = (t) => {
-  for (const [, w] of t.matchAll(/([가-힣]+)(?:은|는)\s/g)) {
+  for (const { 1: w, index } of t.matchAll(/([가-힣]+)(?:은|는)\s/g)) {
     if (INSTITUTION.test(w)) return false;
+    if (w === '인수자' && /인계|사무|직무|출납/.test(t)) return false; // 사무 인계인수의 인수자 — 사업을 넘겨받은 민간 인수자는 주민 쪽(2026. 12. 22.)
+    if (w === '사람' && /위원|(?:위촉|임명|선임|채용|파견|공무원|직원)[^.]{0,15}$/.test(t.slice(0, index))) return false; // “위원으로 위촉된 사람은”, “위원, 간사와 그 밖에 위원회의 업무에 관여한 사람은” — 주민의 의무가 아니다
     if (ACTOR_TOPIC.test(w)) return true;
   }
   return false;
@@ -353,7 +397,8 @@ const actorFirst = (t) => {
  */
 export function otherUnit(lines, refs) {
   const level = resolveHome(refs.home ?? '대전광역시').level;
-  const t = lines.join(' ');
+  // “도시ㆍ군계획조례”의 “시ㆍ군”은 단위가 아니고, “교육감과 협의하여”는 교육청 몫이라는 말이 아니다(2026. 12. 22.)
+  const t = lines.join(' ').replace(/도시[ㆍ·]군(?=[가-힣]*계획)/g, '도시').replace(/교육감(?:과|의)\s*(?:미리\s*)?(?:협의|협력|의견)/g, '');
   const sido = /시ㆍ도|특별시|광역시|특별자치시|특별자치도|도(?:의)?\s*조례/.test(t);
   const sigungu = /시ㆍ군ㆍ구|시ㆍ군|군ㆍ구|자치구|읍ㆍ면ㆍ동|읍ㆍ면|시장ㆍ군수ㆍ구청장/.test(t);
   const edu = /교육감|교육청/.test(t);
@@ -407,7 +452,7 @@ function hoDetail(nums) {
   for (const k of nums) {
     if (k === 1) { prev = 1; continue; }
     if (k === prev) dup.push(k);
-    else if (k > prev + 1) for (let j = prev + 1; j < k; j++) miss.push(j);
+    else if (k > prev + 1) { if (k - prev > 50) return `제${prev}호 다음이 제${k}호`; for (let j = prev + 1; j < k; j++) miss.push(j); }
     prev = k;
   }
   if (miss.length) return `제${miss.join('·')}호가 빠짐`;
@@ -415,6 +460,9 @@ function hoDetail(nums) {
   return null;
 }
 const joName = (a) => `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}${a.title ? `(${a.title})` : ''}`;
+
+// 규칙안에서 “조례 제18조제2항”, “같은 조례 제95조 및 제96조”는 모(母)조례의 조 — 이 안의 조로 세지 않는다
+const PARENT_ORD = new RegExp(`(?<!(?<![가-힣])이\\s*|[가-힣])(?:같은\\s*|동\\s*)?조례\\s*${CHAIN_TAIL}`, 'g');
 
 export async function checkEnactment(draft, refs, { verifyCitations = true, citeLookups = {} } = {}) {
   const issues = [];
@@ -426,6 +474,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
   const all = draft.articles.map((a) => a.text).join('\n');
   const abbrs = lawAbbrs(all); // 목적 조 등에서 정한 약칭은 조례 전체에 쓴다
   const external = externalCite(abbrs);
+  const byRule = /규칙(?:\s*\(?\s*안\s*\)?)?$/.test(String(draft.title ?? '').trim());
 
   draft.articles.forEach((a, i) => {
     if (a.deleted) return;
@@ -438,7 +487,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     // 구조화는 번호 하나가 빠진 것(①·③)을 건너뛰고 읽으므로, 읽힌 번호가 1부터 빈틈없이 이어지는지도 본다
     const missing = hangs ? Array.from({ length: maxHang }, (_, i) => i + 1).filter((n) => !hangNums.includes(n)) : [];
     if (circled && (circled !== hangs || missing.length)) add('error', '항 번호가 이어지지 않습니다', missing.length ? `${missing.map((n) => CIRCLED[n - 1]).join('·')}${missing.length > 1 ? '가' : '이'} 빠짐 (본문의 원문자 ${circled}개)` : `①부터 차례로 ${hangs}개까지만 읽힘 (본문의 원문자 ${circled}개)`, label);
-    const hoNums = a.text.split('\n').map((l) => l.match(/^\s*(\d+)(?:의\d+)?\.(?:\s|$)/)?.[1]).filter(Boolean).map(Number);
+    const hoNums = a.text.split('\n').filter((l) => !/^\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\./.test(l)).map((l) => l.match(/^\s*(\d+)(?:의\d+)?\.(?:\s|$)/)?.[1]).filter(Boolean).map(Number);
     const hoLines = hoNums.length;
     const hos = units.filter((u) => u.level === 'ho').length;
     if (hoLines && hoLines !== hos) add('error', '호 번호가 이어지지 않습니다', hoDetail(hoNums) ?? `줄머리 번호 ${hoLines}개 중 ${Math.min(hos, hoLines)}개만 차례로 읽힘`, label);
@@ -467,10 +516,15 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     // (약칭 “법 제N조”·“같은 법 시행령 제N조”·“제5조부터 제12조까지”도 외부 인용)
     // “영 제24조제2항에 따라 … 같은 조 제3항”처럼 한 문장 안에서 앞서 인용한 조를 “같은 조”로 받으면 그 항은 이 조의 항이 아니다
     // (충청북도 노후계획도시 예시 제13조 — 시행령 제24조제3항을 이 조의 없는 제3항으로 읽었음)
-    const ownText = a.text.split(/(?<=다\.)/).map((s) => s.replace(/같은\s*조\s*제\d+항/g, (m, k) => (/제\d+조/.test(s.slice(0, k)) ? '' : m))).join('');
+    const ownText = (byRule ? a.text.replace(PARENT_ORD, '') : a.text).replace(/｢/g, '「').replace(/｣/g, '」').split(/(?<=다\.)/).map((s, i, all) => s.replace(/같은\s*조\s*제\d+항(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*제\d+항)*/g, (m, k) => (/제\d+조/.test((/^\s*(?:이\s*경우|다만)/.test(s) ? all[i - 1] ?? '' : '') + s.slice(0, k)) ? '' : m))).join(''); // “이 경우 같은 조 제4항”은 앞 문장에서 인용한 조
     const internal = ownText.replace(external, '').replace(/「[^」]+」\s*(?:제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?(?:\s*(?:및|ㆍ|,)\s*(?:같은\s*(?:법|영)\s*)?제\d+조(?:의\d+)?(?:제\d+항)?)*)?/g, '').replace(/같은\s*(?:법|영|규칙)\s*제\d+조/g, '');
+    // 바깥 법령을 인용한 문장에서 뒤이어 조 번호만 적은 것 — “법 제35조에 따른 열람, 제36조에 따른 정정”의 제36조는 그 법의 조일 수 있어 오류로 단정하지 않는다
+    const carried = new Set(ownText.split(/\n|(?<=다\.)/).flatMap((s) => { const at = s.search(external); return at < 0 ? [] : [...s.slice(at).replace(external, '').matchAll(/제(\d+)조/g)].map((m) => m[1]); }));
     for (const m of internal.matchAll(/제(\d+)조(?:의(\d+))?/g)) {
-      if (+m[1] > n || +m[1] < 1) add('error', `없는 조(제${m[1]}조)를 가리킵니다`, `이 안은 제${n}조까지`, label);
+      if (+m[1] > n && carried.has(m[1])) add('warn', `제${m[1]}조가 어느 법령의 조인지 확인하세요 — 이 안에는 없는 조입니다`, `이 안은 제${n}조까지. 같은 문장 앞에 적은 법령의 조이면 그대로 두고, 이 안의 조를 가리킨 것이면 번호를 고치세요`, label);
+      else if (+m[1] > n || +m[1] < 1) add('error', `없는 조(제${m[1]}조)를 가리킵니다`, `이 안은 제${n}조까지`, label);
+      // 본조는 있는데 그 가지조(제2조의2)가 없음
+      else if (m[2] && !draft.articles.some((x) => x.jo === +m[1] && (x.joSub || 0) === +m[2])) add(carried.has(m[1]) ? 'warn' : 'error', carried.has(m[1]) ? `${m[0]}${iGa(m[0])} 어느 법령의 조인지 확인하세요 — 이 안에는 없는 조입니다` : `없는 조(${m[0]})를 가리킵니다`, `이 안에는 ${m[0]}${iGa(m[0])} 없음`, label);
       // 삭제한 조를 가리키면 확인(36차 1-4) — “제33조부터 제44조까지”의 끝 번호는 범위라 뺀다
       else if (deleted.has(`${m[1]}-${m[2] ?? 0}`) && !/^\s*(?:부터|까지)/.test(internal.slice(m.index + m[0].length))) add('warn', `삭제한 조(${m[0]})를 가리킵니다`, '삭제된 조이니 인용을 고치거나 빼세요', label);
     }
@@ -482,7 +536,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       if (+m[3] > Math.max(hangsThere, 1)) add('warn', `제${m[1]}조${m[2] ? `의${m[2]}` : ''}에 없는 제${m[3]}항을 가리킵니다`, `제${m[1]}조${m[2] ? `의${m[2]}` : ''}는 ${hangsThere ? `제${hangsThere}항까지` : '항이 없음'}`, label);
     }
     // “법 제55조제2항부터 제4항까지”의 끝 항은 앞 조의 항 — 앞 조를 외부 인용으로 지운 뒤 남은 “부터 제4항”은 보지 않는다
-    for (const m of internal.replace(/(?<!제\d+항)부터\s*제\d+항/g, '').matchAll(/(?<!조)제(\d+)항/g)) if (+m[1] > Math.max(maxHang, 1)) add('warn', `이 조에 없는 제${m[1]}항을 가리킵니다`, '다른 조의 항이면 “제N조제M항”으로 쓰세요', label);
+    for (const m of internal.replace(new RegExp(CHAIN_TAIL, 'g'), '').replace(/(?<!제\d+항)부터\s*제\d+항/g, '').matchAll(/(?<!조|의\d{1,3})제(\d+)항/g)) if (+m[1] > Math.max(maxHang, 1)) add('warn', `이 조에 없는 제${m[1]}항을 가리킵니다`, '다른 조의 항이면 “제N조제M항”으로 쓰세요', label);
 
     // 위원회를 “둔다”면서 같은 조에서 “다른 위원회가 대신한다”고 함 — 둘 것인지 갈음할 것인지 정해야 한다(38차 1-1)
     // “다만, … 대신할 수 있다”처럼 조건부·임의로 대체하는 단서는 위원회 정비 지침의 흔한 꼴이라 뺀다 — 단정(“대신한다”)일 때만(39차 1-1)
@@ -499,11 +553,18 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     const quote = (re) => a.text.match(new RegExp(`.{0,30}(${re.source}).{0,20}`))[0];
     const inLaw = (re) => refs.laws.some((l) => l.provisions.some((p) => re.test(p.text)));
     if (PENAL.test(a.text)) {
-      const ok = inLaw(/벌칙|벌금|징역|금고/);
-      add(ok ? 'warn' : 'error', ok ? '형벌 조항 — 상위법 위임 범위인지 확인 (지방자치법 제28조)' : '벌금·징역 등 형벌은 법률의 위임이 있어야 합니다 (지방자치법 제28조제1항)', quote(PENAL), label);
+      const ok = inLaw(/벌칙|벌금|징역|금고|구류|과료/);
+      const own = a.text.replace(PAST_PENAL, '').replace(OTHERS_PENAL, '');
+      if (!PENAL.test(own) || !(IMPOSE_PENAL.test(own) || /벌칙|벌금|징역/.test(a.title ?? ''))) add('warn', '형벌을 받은 사실을 사유로 든 문장인지 확인하세요 — 이 조례로 벌금ㆍ징역을 정하는 것이면 법률의 위임이 있어야 합니다 (지방자치법 제28조제1항)', quote(PENAL), label);
+      else add(ok ? 'warn' : 'error', ok ? '형벌 조항 — 상위법 위임 범위인지 확인 (지방자치법 제28조)' : '벌금·징역 등 형벌은 법률의 위임이 있어야 합니다 (지방자치법 제28조제1항)', quote(PENAL), label);
     }
     if (/과징금|이행강제금/.test(a.text)) {
-      const ok = inLaw(/과징금|이행강제금/);
+      // 기구규칙의 분장사무(“12. 과징금 부과ㆍ징수에 관한 사항”)는 맡은 일을 적은 것이지 새로 정한 제재가 아니다 — 각 호에만 나오고 부과한다는 문장이 없을 때 확인으로
+      const duties = /(?:사무|업무)[^.]{0,20}(?:분장|관장|처리|담당)|분장/.test(`${a.title ?? ''} ${a.text}`)
+        && a.text.split(/\n|(?=(?<![\d제])\d{1,3}\.\s)/).filter((s) => /과징금|이행강제금/.test(s)).every((s) => /^\s*(?:\d{1,3}(?:의\d+)?\.|[가-하]\.)\s/.test(s) && !/다\.?\s*$/.test(s));
+      const named = duties || inLaw(/과징금|이행강제금/) || SURCHARGE_BY_LAW.test(a.text) || !/과징금|이행강제금/.test(a.text.replace(PAST_SURCHARGE, ''));
+      // 매기는 문장이 아니면(재원ㆍ보상 사유ㆍ납부 사실로 든 말) 확인으로만(2026. 12. 22.)
+      const ok = named || !(/과징금|이행강제금/.test(a.title ?? '') || /(?:과징금|이행강제금)(?:\s*처분)?(?:을|를|이|가)?\s*(?:[^.\n]{0,30}?\s)?(?:(?:부과|징수|납부|처분)(?:\s*(?:[ㆍ·,]|및|또는)\s*(?:부과|징수|납부))*(?:을|를)?\s*(?:한다|할\s*수|하여야|하고|하며|하되|된다)|(?:물|매)(?:린다|릴\s*수|긴다|길\s*수)|내야\s*한다)|(?:과징금|이행강제금)(?:의)?\s*(?:부과\s*)?(?:금액|액수|요율|부과기준)?(?:은|는)\s[^.\n]{0,60}?(?:원|퍼센트|%|비율|배)/.test(a.text));
       add(ok ? 'warn' : 'error', ok ? '과징금·이행강제금 — 상위법 근거 범위인지 확인' : '과징금·이행강제금은 법률에 근거가 있어야 합니다', quote(/과징금|이행강제금/), label);
     }
     // 제목만 과태료인 조는 벌금 문장을 빼고도 금액이 남을 때 — 벌금 조항에 과태료 확인이 붙지 않게
@@ -535,18 +596,23 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       const body = sen.replace(/^\s*(?:[①-⑳]|\d+(?:의\d+)?\.|[가-하]\.)\s*/, '');
       // 이용·출입·사용을 막는 말은 주민이라는 낱말이 없어도 주민의 권리를 줄인다(“1년 동안 이용을 제한할 수 있다”, 전반검토3 페이블 23 — 우리 판단, 확인으로만)
       if (/(?:이용|출입|사용|입장)(?:을|를)?\s*(?:[가-힣]+\s*)?(?:제한|금지|정지)(?:할\s*수\s*있다|한다|하여야\s*한다)/.test(body)) return true;
-      if (/금지한다|제한할\s*수\s*있다/.test(body)) return ACTOR.test(body);
+      if (/금지한다|제한(?:할\s*수\s*있다|한다|하여야\s*한다)/.test(body)) return ACTOR.test(body) || /(?:자|업체|기업|사람|단체|법인)(?:등)?(?:에\s*대하여|에\s*대해|에게)\s/.test(body);
+      // 장소에서의 금지 — “금연구역에서는 흡연할 수 없다”
+      if (/(?:구역|장소|시설|공원|광장|도로|하천)(?:\s*[안내])?에서는?\s[^.]{0,60}?수\s*없다/.test(body)) return true;
       // 처분 명령 — “…한 자에게 원상복구를 명할 수 있다”는 주어가 시장이어도 주민 등에게 의무를 지운다
       //   (지방자치법 제28조제1항 단서, 길라잡이 49쪽 — 명령을 의무 부과로 보는 것은 우리 판단, 확인으로만)
-      if (/(?<![가-힣])명(?:할\s*수\s*있다|하여야\s*한다|한다)/.test(body) && [...body.matchAll(/([가-힣]+)에게/g)].some(([, w]) => !INSTITUTION.test(w) && !/공무원|직원|소속|기관장|부서/.test(w))) return true;
+      if (/(?<![가-힣])명(?:령)?(?:할\s*수\s*있다|하여야\s*한다|한다)/.test(body) && [...body.matchAll(/([가-힣]+)에게/g)].some(([, w]) => !INSTITUTION.test(w) && !/공무원|직원|소속|기관장|부서/.test(w))) return true;
       // 금지는 “하여서는 아니 된다”뿐 아니라 알기 쉬운 문체 “버려서는 안 된다”도 같은 뜻(우리 판단)
       if (!/서는\s*(?:아니|안)\s*된다|[가-힣]야\s*한다/.test(body)) return false;
       // “○○은·는”을 앞에서부터 — 기관(시장·위원회 …)이 먼저면 기관의 의무, 주민·단체·“…자”가 먼저면 그쪽 의무
       //   (“설치ㆍ운영하는 사업자는”의 “운영하는”, “위탁받은 기관 또는 단체는”의 “위탁받은”처럼 꾸미는 말은 어느 쪽도 아니라 건너뛴다)
       if (/누구든지/.test(body)) return true;
-      if (actorFirst(body)) return true;
+      // “당사자는 기피 신청을 할 수 있고, 위원회는 의결로 결정하여야 한다” — 의무를 진 절의 주어로 본다(2026. 12. 22.)
+      const rest = body.match(/^(?:(?!야\s*한다|서는\s*(?:아니|안)\s*된다)[^.])*?수\s*있(?:고|으며|으나|지만),?\s+(.+)$/s)?.[1];
+      const lead = rest?.match(/([가-힣]+)(?:은|는)\s/)?.[1];
+      if (!(lead && INSTITUTION.test(lead)) && actorFirst(body)) return true;
       // 앞 절의 주어가 시장이어도 뒤 절이 주민의 의무일 수 있다 — “시장은 …하여야 하며, 사업자는 …에 협조하여야 한다”(새 눈 4회 3)
-      return body.split(/(?<=[가-힣][며고]),?\s+/).slice(1).some((c) => /서는\s*(?:아니|안)\s*된다|[가-힣]야\s*한다/.test(c) && actorFirst(c));
+      return body.split(/(?<=[가-힣][며고]),?\s+(?!있)/).slice(1).some((c) => /서는\s*(?:아니|안)\s*된다|[가-힣]야\s*한다/.test(c) && actorFirst(c));
     });
     if (duty) add('warn', '주민 등에게 의무를 지우거나 권리를 제한하는 문장 — 법률 위임 여부 확인 (지방자치법 제28조)', duty.trim().slice(-80), label);
     // 오기
@@ -559,8 +625,14 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     const mains = draft.articles.map((a) => a.jo);
     const seen = new Set(), dup = new Set();
     for (const a of draft.articles) { const k = `${a.jo}-${a.joSub || 0}`; if (seen.has(k)) dup.add(`제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`); seen.add(k); }
-    const gap = Array.from({ length: Math.max(0, ...mains) }, (_, k) => k + 1).filter((j) => !mains.includes(j));
-    if (gap.length) add('error', '조 번호가 이어지지 않습니다', `${gap.map((j) => `제${j}조`).join('·')}가 없음`, null);
+    const gap = []; // 빈 번호 — 길게 비면 “제2조~제99조”로 줄인다(번호를 하나씩 세면 큰 번호에서 멈춘다)
+    let last = 0;
+    for (const j of [...new Set(mains)].sort((x, y) => x - y)) { if (j - last > 4) gap.push(`제${last + 1}조~제${j - 1}조`); else for (let k = last + 1; k < j; k++) gap.push(`제${k}조`); last = j; }
+    if (gap.length) add('error', '조 번호가 이어지지 않습니다', `${gap.length > 20 ? `${gap.slice(0, 20).join('·')} 등` : gap.join('·')}가 없음`, null);
+    const back = draft.articles.find((a, i) => { const p = draft.articles[i - 1]; return p && (a.jo < p.jo || (a.jo === p.jo && (a.joSub || 0) < (p.joSub || 0))); });
+    if (back) add('error', '조 번호 차례가 맞지 않습니다', `${joName(back)}가 더 큰 번호의 조 뒤에 있음`, joName(back));
+    const subs = draft.articles.filter((a) => a.joSub > 2 && !draft.articles.some((x) => x.jo === a.jo && x.joSub === a.joSub - 1));
+    if (subs.length) add('warn', '가지조 번호가 이어지지 않습니다', subs.map((a) => `제${a.jo}조의${a.joSub} 앞에 제${a.jo}조의${a.joSub - 1}${iGa(a.joSub - 1)} 없음`).slice(0, 10).join(', '), null);
     if (dup.size) add('error', '같은 조 번호가 두 번 나옵니다', [...dup].join('·'), null);
     // 올린 초안의 제목 없는 옛 꼴 조(37차 1-1)
     const untitled = draft.source === 'file' ? draft.articles.filter((a) => !a.deleted && !a.title) : [];
@@ -572,8 +644,12 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     const text = draft.addenda.join('\n');
     // “…시행하되, …”·“… 부터 시행” 꼴도 시행일이 있는 것(35차 1-2)
     if (!/시행(?:한다|하되|합니다)|부터\s*시행/.test(text)) add('error', '시행일이 없습니다', '“이 조례는 공포한 날부터 시행한다.”처럼 시행일을 정하세요', '부칙');
-    const d = text.match(/(\d{4})(?:년\s*|\.\s*)(\d{1,2})(?:월\s*|\.\s*)(\d{1,2})(?:일|\.)\s*부터\s*시행/); // “2026. 1. 1.부터”도
-    if (d && new Date(+d[1], d[2] - 1, +d[3]) < new Date(new Date().toDateString())) add('warn', '시행일이 이미 지났습니다', d[0], '부칙');
+    // “2026. 1. 1.부터”도, 단서에 적은 조별 시행일도 모두 본다
+    for (const d of text.matchAll(/(\d{4})(?:년\s*|\.\s*)(\d{1,2})(?:월\s*|\.\s*)(\d{1,2})(?:일|\.)\s*부터\s*시행/g)) {
+      const iso = `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`, t = new Date(`${iso}T00:00:00Z`);
+      if (Number.isNaN(+t) || t.toISOString().slice(0, 10) !== iso) add('error', '시행일이 달력에 없는 날짜입니다', d[0], '부칙');
+      else if (iso < kstToday()) add('warn', '시행일이 이미 지났습니다', d[0], '부칙');
+    }
   }
   // 규칙안(“… 조례 시행규칙”·“… 규칙”)은 다시 하위 시행규칙을 두지 않는다 — 안내를 내지 않는다(전반검토3 안티그래비티 21, 지방자치법 제29조: 규칙은 단체장이 정함)
   if (!/규칙$/.test(String(draft.title ?? '').trim()) && !draft.articles.some((a) => /규칙으로\s*정한다/.test(a.text))) add('info', '시행규칙 위임 조항이 없습니다', '세부 사항을 규칙으로 정할 필요가 있으면 마지막에 “시행규칙” 조를 두세요');
@@ -592,7 +668,8 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     for (const part of parts) {
       const body = part.replace(/^\s*제\d+조(?:의\d+)?\s*\([^)\n]*\)\s*/, '');
       const otherAmend = /개정한다|다음과\s*같이/.test(body);
-      const own = body.replace(external, '')
+      // “종전의 제15조”(전부개정 부칙)는 고치기 전 조례의 조다
+      const own = body.replace(OLD_ART, '').replace(external, '')
         .replace(/「[^」]+」\s*(?:제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?(?:\s*(?:및|ㆍ|,)\s*제\d+조(?:의\d+)?(?:제\d+항)?)*)?/g, '')
         .replace(/같은\s*(?:법|영|규칙|조례)\s*제\d+조/g, '')
         .replace(/부칙\s*제\d+조(?:의\d+)?/g, '');
@@ -642,7 +719,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
   {
     const t = String(draft.title ?? '').trim();
     let homeNames = [];
-    try { const h = resolveHome(refs.home ?? '대전광역시'); homeNames = [h.org, h.ordPrefix, h.sigungu].filter(Boolean); } catch { /* 기관을 모르면 시·도 이름만 */ }
+    try { const h = resolveHome(refs.home ?? '대전광역시'); homeNames = [h.org, h.ordPrefix, h.sigungu, h.short].filter(Boolean); } catch { /* 기관을 모르면 시·도 이름만 */ }
     const named = SIDO.some((x) => t.includes(x)) || homeNames.some((x) => t.includes(x)) || /^(?!도시\s)[가-힣]{1,4}[시군구]\s/.test(t);
     if (t && !named) add('warn', `제명에 지방자치단체 이름이 없습니다 — “${homeNames[1] ?? '○○시'} ${t.replace(/(?:안|\(안\))$/, '')}”처럼 쓰세요(길라잡이 341~342쪽)`, t, null);
   }
@@ -662,7 +739,9 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       const no = +(String(ax.label ?? '').match(/별표\s*(\d+)/)?.[1] ?? 0);
       const linked = (no && fineAnnex.has(no)) || (!no && anyFineRef);
       if (!linked && !/과태료/.test(ax.text)) continue;
-      const big = fineSafetyWon('과태료', ax.text);
+      // “(단위: 만원)” 표는 숫자만 적는다 — 단위를 붙여 읽는다
+      const unit = String(ax.text).match(/단위\s*[:：]?\s*(백만|만|천)\s*원/)?.[1];
+      const big = fineSafetyWon('과태료', unit ? String(ax.text).replace(/(?<![\d.,제])(\d{1,3}(?:,\d{3})+|\d+)(?![\d,]|\s*(?:원|만|천|억|차|호|조|항|목|개|일|년|월|회|명|배|분|퍼|%|\.|미터|제곱|㎡|톤|kg))/g, `$1${unit}원`) : ax.text);
       if (big.length) add(linked && !byLaw ? 'error' : 'warn', `별표에 1천만원을 넘는 과태료 금액(${big.join('·')})이 있습니다 — 조례로 정하는 과태료는 1천만원 이하여야 합니다 (지방자치법 제34조제1항)${!linked ? ' — 과태료 금액인지 확인' : byLaw ? ' — 법률이 위임한 과태료면 그 법률의 상한 안인지 확인' : ''}`, String(ax.text).slice(0, 80), ax.label ?? '별표');
     }
   }

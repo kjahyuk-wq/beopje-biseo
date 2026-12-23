@@ -238,3 +238,13 @@ test('조례 안 인용 읽기(17차 검토 7): “제2항의 … 제1호”는 
   const t3 = '「공공감사에 관한 법률」 제20조에 따르되, 제29조의 절차를 거친다.';
   assert.deepEqual(internalCites(maskExternal(t3, externalCite(lawAbbrs(t3))), at).map((c) => c.text), ['제29조']);
 });
+
+test('법령 조항에 이어 적은 조항이 이 조례의 삭제되는 조항일 수 있으면 확인으로 알린다 (충청북도 자연유산 보존 및 활용에 관한 조례 제30조의 꼴)', () => {
+  const mk = (cite) => run(ord('시험 자연유산 조례', [
+    [1, '제1조(목적) 이 조례는 「자연유산의 보존 및 활용에 관한 법률」(이하 “법”이라 한다)에서 위임한 사항을 정한다.'],
+    [29, '제29조(허가) 다음 각 호의 행위는 허가를 받아야 한다.\n1. 현상을 바꾸는 행위\n2. 촬영하는 행위'],
+    [30, `제30조(고시) ${cite}`]]), [{ type: 'delete', target: '제29조제1호' }]).items;
+  const hit = mk('도지사는 법 제17조제1항제1호 및 제29조제1호의 행위를 고시한다.').filter((x) => x.where === '제30조');
+  assert.deepEqual(hit.map((x) => [x.verdict, x.target]), [['check', '제29조제1호']]);
+  assert.deepEqual(mk('도지사는 법 제17조제1항제1호 및 제45조제1호의 행위를 고시한다.').filter((x) => x.where === '제30조'), []);
+});

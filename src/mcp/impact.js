@@ -11,6 +11,7 @@
  * 내보내지 않는 것: 담당 부서(자치법규 담당부서명·위임 공백의 인용 부서), 작업 기록, 설정 파일 값.
  */
 import { lawKey, findLaw, listOrgOrdinances, getOrdinance, searchOrdinanceCandidates, lawOc, REGIONS } from '../law/api.js';
+import { currentRemote } from '../context.js';
 import { citedLaws } from '../impact/citations.js';
 import { locText } from '../checkup/index.js';
 import { batchResult } from '../checkup/stats.js';
@@ -38,7 +39,15 @@ const hits = (loc, want) => !loc.annex && loc.jo === want.jo && (loc.joSub || 0)
 
 /* 역방향 색인 — 지자체마다 { 법령 이름(띄어쓰기 지움) → [{ ord, c }] } 와 근거(목적 조) 표시. 프로세스 안에만 둔다 */
 const INDEX = new Map();
-export const clearImpactIndex = () => INDEX.clear();
+const BUILDING = new Map(); // 지금 만드는 중인 색인 — 같은 지자체를 잇달아 부르면 처음부터 다시 받지 않고 함께 기다린다
+export const clearImpactIndex = () => { INDEX.clear(); BUILDING.clear(); };
+// 법제처 키가 다르면(원격 MCP에서 자기 키를 넣은 사람) 따로 만든다 — 남의 키가 막혀 못 읽은 색인을 받지 않게
+const buildKey = (home) => `${home.org}|${currentRemote()?.oc ?? ''}`;
+/** 만드는 중인 색인의 지금까지 — { idx, total(목록을 아직 못 받았으면 null), failed, left(아직 안 읽은 이름들) } | null */
+export function indexProgress(home) {
+  const b = BUILDING.get(buildKey(home));
+  return b ? { idx: new Map([...b.idx].map(([k, v]) => [k, [...v]])), total: b.list?.length ?? null, failed: [...b.failed], left: (b.list ?? []).slice(b.read).map((x) => x.name) } : null;
+}
 
 /** 자치법규 하나 → 색인에 넣기 */
 function addOrdinance(idx, ord) {
@@ -53,14 +62,24 @@ function addOrdinance(idx, ord) {
 }
 
 /** 지자체 전체 색인 (저장본·지난 조회 원문으로) — api는 시험에서 바꿔 넣는다 */
-export async function buildIndex(home, api = { listOrgOrdinances, getOrdinance }) {
+export async function buildIndex(home, api = null) {
   const cached = INDEX.get(home.org);
   if (cached) return cached;
-  const list = await api.listOrgOrdinances(home.org, home.sidoKey);
-  const idx = new Map();
-  const failed = [];
+  if (api) return readAll(home, api, { idx: new Map(), failed: [], read: 0, list: null });
+  const key = buildKey(home);
+  const now = BUILDING.get(key);
+  if (now) return now.done;
+  const b = { idx: new Map(), failed: [], read: 0, list: null };
+  BUILDING.set(key, b);
+  b.done = readAll(home, { listOrgOrdinances, getOrdinance }, b).finally(() => { if (BUILDING.get(key) === b) BUILDING.delete(key); });
+  return b.done;
+}
+async function readAll(home, api, b) {
+  const { idx, failed } = b;
+  const list = b.list = await api.listOrgOrdinances(home.org, home.sidoKey);
   for (const [i, item] of list.entries()) {
     try { addOrdinance(idx, await api.getOrdinance(item.mst)); } catch { failed.push(item.name); }
+    b.read = i + 1;
     if ((i + 1) % 50 === 0) await new Promise((r) => setImmediate(r));
   }
   const out = { idx, total: list.length, failed, via: 'index' };
@@ -98,11 +117,14 @@ export function impactOf(idx, names, want) {
           if (!locs.length) continue;
           where = locs;
         } else where = c.locs;
-        const key = `${c.article.label}|${c.context}`;
-        if (g.cites.some((x) => x.key === key)) continue;
+        // 같은 문장이라도 본법ㆍ시행령은 따로, 같은 법의 다른 조는 한 줄에 모은다 — 전에는 둘째 인용이 빠졌다(대전 427곳, 2026. 12. 22.)
+        const key = `${kind}|${c.article.label}|${c.context}`;
+        const at = where.map((l) => (l.annex ? l.annex : locText(l)));
+        const had = g.cites.find((x) => x.key === key);
+        if (had) { had.where = [...new Set([...had.where, ...at])]; continue; }
         g.cites.push({
           key, article: c.article, kind, old: t !== norm(now) ? c.display ?? c.name : null, guessed: !!c.sameRef?.guessed,
-          where: [...new Set(where.map((l) => (l.annex ? l.annex : locText(l))))],
+          where: [...new Set(at)],
           line: oneLine(c.context),
         });
       }

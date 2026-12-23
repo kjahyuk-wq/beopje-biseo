@@ -249,7 +249,8 @@ async function ordinanceText(args) {
   const want = str(args.ordinance);
   if (!want) throw new ToolError('자치법규 이름(일부만 적어도 됨)을 적어 주세요. 예) 건축 조례');
   const maxChars = clampInt(args.max_chars, 20000, 500, 60000);
-  const only = (Array.isArray(args.articles) ? args.articles : []).map((a) => String(a).replace(/\s+/g, '')).filter(Boolean);
+  const only = (Array.isArray(args.articles) ? args.articles : []).map((a) => String(a).replace(/\s+/g, '')).filter(Boolean)
+    .map((a) => { const m = a.match(/^제?(\d+)(?:조(?:의(\d+))?.*)?$/); return m ? `제${+m[1]}조${m[2] ? `의${+m[2]}` : ''}` : a; }); // “3”ㆍ“3조”ㆍ“제3조제1항”도 제3조로
   const base = { 지자체: home.org, ...(home.note ? { 이름_읽은_방법: home.note } : {}), 찾은_말: want };
   const { result, notes, failed, keyless } = await withLaw(async () => {
     const found = (await searchOwnOrdinances(want, home, { limit: 30 })).filter((f) => f.org === home.org);
@@ -314,8 +315,7 @@ async function delegationClauses(args) {
   const list = word ? all.filter((x) => `${x.title} ${x.show} ${x.line}`.includes(word)) : all;
   return {
     법령: law.name,
-    ...(result.renamedFrom && lawKey(result.renamedFrom) !== lawKey(law.name) ? { 알림: `“${result.renamedFrom}”은(는) 옛 이름입니다. 지금 이름은 「${law.name}」입니다.` } : {}),
-    ...(result.abbrev ? { 알림: `“${result.abbrev}”은(는) 약칭입니다. 정식 이름은 「${law.name}」입니다.` } : {}),
+    ...(result.renamedFrom && lawKey(result.renamedFrom) !== lawKey(law.name) ? { 알림: `“${result.renamedFrom}”은(는) 옛 이름입니다. 지금 이름은 「${law.name}」입니다.` } : result.abbrev ? { 알림: `“${result.abbrev}”은(는) 약칭입니다. 정식 이름은 「${law.name}」입니다.` } : {}),
     시행일: dot(law.effective), 원문주소: law.link ?? null,
     ...(word ? { 거른_말: word } : {}),
     위임_조항수: list.length,

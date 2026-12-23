@@ -11,7 +11,7 @@ export const NO_KEY = '법제처 키가 없어 저장본만 봤습니다';
 /** 도구가 사용자에게 그대로 알릴 오류(이름을 못 읽음 등) — 서버가 isError 응답으로 바꾼다 */
 export class ToolError extends Error {}
 
-export const str = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+export const str = (v) => (typeof v === 'string' ? v.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim() : '');
 export const clampInt = (v, d, lo, hi) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 export const dot = (d) => (d ? dotDate(d) : null);
 

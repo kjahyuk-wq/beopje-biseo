@@ -262,6 +262,65 @@ test('검토 17 — 시행규칙만 읽고 시행령을 못 읽었으면 ‘시�
   assert.ok(!/시행령도 확인했습니다/.test(r.note) && /시행령은 따로 확인하세요/.test(r.note), r.note);
 });
 
+test('맡은 단계 — 시ㆍ도와 시ㆍ군ㆍ구를 나란히 적은 문장은 시ㆍ도에서 숨기지 않고, 특별자치시ㆍ특별자치도ㆍ시ㆍ군ㆍ구만 적은 것은 광역시 몫으로 보지 않음', async () => {
+  const { mandates } = await import('../src/delegate/mandate.js');
+  const kind = async (text, org) => mandates([law('생활시설 관리법', [['제4조', '시설', text]])], await home(org)).items[0].kind;
+  // 건축법 제43조제3항, 어촌ㆍ어항법 제36조, 주거기본법 시행령 제14조제3항의 꼴
+  const both = '③ 시ㆍ도지사 또는 시장ㆍ군수ㆍ구청장은 관할 구역 내 공개공지등에 대한 점검 등 유지ㆍ관리에 관한 사항을 해당 지방자치단체의 조례로 정할 수 있다.';
+  for (const org of ['대전광역시', '대전광역시 중구']) assert.equal(await kind(both, org), 'may', org);
+  assert.equal(await kind('광역시ㆍ특별자치도 또는 시ㆍ군ㆍ구는 어항관리규정을 조례로 정하여야 한다.', '대전광역시'), 'must');
+  assert.notEqual(await kind('③ 센터의 운영을 한국토지주택공사 또는 해당 시ㆍ도, 시ㆍ군ㆍ구의 조례로 정하는 기관에 위탁할 수 있다.', '대전광역시'), 'notOurs');
+  assert.equal(await kind('1. 특별시, 광역시, 특별자치시, 도, 특별자치도 및 대도시의 조례로 정하는 비율 이상', '대전광역시'), 'cond', '쉼표로 여럿을 나란히 적은 것도 모두 본다');
+  // 식품위생법 제43조제2항, 폐기물관리법 제14조제7항의 꼴 — 광역시ㆍ도는 아니고 자치구와 단층제는 맞다
+  for (const t of ['② 제1항에 따른 제한 사항은 대통령령으로 정하는 범위에서 해당 특별자치시ㆍ특별자치도ㆍ시ㆍ군ㆍ구의 조례로 정한다.', '⑦ 특별자치시장, 특별자치도지사, 시장ㆍ군수ㆍ구청장은 조례로 정하는 바에 따라 종량제 봉투등의 판매를 대행하게 할 수 있다.']) {
+    assert.equal(await kind(t, '대전광역시'), 'notOurs', t);
+    assert.equal(await kind(t, '충청북도'), 'notOurs', t);
+    assert.notEqual(await kind(t, '대전광역시 중구'), 'notOurs', t);
+    assert.notEqual(await kind(t, '세종특별자치시'), 'notOurs', t);
+  }
+});
+
+test('문장 나누기 — 괄호 안의 “다.”에서 자르지 않음(주어 없는 토막이 되고 맡은 단계와 담을 것을 잃음)', async () => {
+  const { mandates } = await import('../src/delegate/mandate.js');
+  const one = async (text, org) => { const r = mandates([law('생활시설 관리법', [['제4조', '시설', text]])], await home(org)).items; assert.equal(r.length, 1); return r[0]; };
+  // 관광진흥법 시행규칙 제69조제2항의 꼴
+  const fee = '② 법 제79조제3호에 따른 테마파크업의 허가에 관한 수수료는 해당 시ㆍ군ㆍ구(자치구를 말한다. 이하 같다)의 조례로 정한다.';
+  assert.deepEqual([(await one(fee, '대전광역시')).kind, (await one(fee, '대전광역시')).sentence], ['notOurs', fee]);
+  assert.equal((await one(fee, '대전광역시 중구')).kind, 'must');
+  // 괄호 밖의 “다.”에서는 그대로 나눈다
+  assert.equal((await one('① 시장은 시설을 둔다. 다만, 시설(공원을 제외한다. 이하 같다)의 운영은 조례로 정한다.', '대전광역시')).sentence, '다만, 시설(공원을 제외한다. 이하 같다)의 운영은 조례로 정한다.');
+});
+
+test('놓침 금지 — “조례로”와 “정한다” 사이에 할 일을 적은 위임도 맡긴 것으로 봄(맡긴 조문이 없다고 하지 않음)', async () => {
+  const { mandates } = await import('../src/delegate/mandate.js');
+  const one = async (text, org = '대전광역시') => mandates([law('생활시설 관리법', [['제4조', '시설', text]])], await home(org)).items[0];
+  const kind = async (t, o) => (await one(t, o)).kind;
+  // 지방자치법 제127조, 국민건강증진법 제8조의4제1항, 주택법 제35조제2항, 문화유산법 제13조제1항, 산업입지법 제39조의17제2항, 내수면어업법 제10조제2항의 꼴
+  assert.equal(await kind('제127조(사업소) 지방자치단체는 대통령령으로 정하는 범위에서 그 지방자치단체의 조례로 사업소를 설치할 수 있다.'), 'may');
+  assert.equal(await kind('① 지방자치단체는 필요하다고 인정하는 경우 조례로 다수인이 모이거나 오고가는 일정한 장소를 금주구역으로 지정할 수 있다.'), 'may');
+  assert.equal(await kind('② 지방자치단체는 그 지역의 특성을 고려하여 조례로 구체적인 기준을 정할 수 있다.'), 'may');
+  assert.equal(await kind('① 시ㆍ도지사는 국가유산청장과 협의하여 조례로 역사문화환경 보존지역을 정하여야 한다.'), 'must');
+  assert.equal(await kind('② 녹지율은 100분의 50을 초과하는 범위에서 해당 시ㆍ도의 조례로 따로 정할 수 있다.'), 'may');
+  assert.equal(await kind('② 우선순위를 시ㆍ도의 조례(한강의 경우에는 서울특별시의 조례를 말한다. 이하 같다)로 정할 수 있다.'), 'may');
+  const r = mandates([law('생활시설 관리법', [['제4조', '시설', '② 지방자치단체는 조례로 시설을 설치할 수 있다.']])], await home());
+  assert.deepEqual([r.count, r.note], [1, null]);
+  // 이름을 댄 조례, 다른 단계 몫, 가리키기만 한 것은 예전과 같다
+  assert.deepEqual([await kind('다만, 군의 도시ㆍ군계획조례로 따로 정할 수 있다.'), (await one('다만, 건축조례로 구체적인 기준을 정할 수 있다.')).named], ['named', '건축']);
+  assert.equal(await kind('④ 시ㆍ군ㆍ구는 조례로 관리대상을 강화하여 정할 수 있다.'), 'notOurs');
+  for (const t of ['② 특별회계는 법률이나 지방자치단체의 조례로 설치할 수 있다.', '① 법령이나 조례에 따라 심의를 거쳐야 하는 경우에는 이를 생략할 수 있다.', '② 조례로 용도지역별 건폐율을 정함에 있어서 필요한 경우에는 이를 세분할 수 있다.', '⑤ 조례로 설치 제한의 기준을 정할 때에는 그 의견을 들을 수 있다.']) assert.equal(await kind(t), 'ref', t);
+});
+
+test('세부 담을 것 — “또는”, “두는ㆍ있는”에서 끊어 “또”, “두”를 담을 것으로 적지 않고, 주어도 넣지 않음', () => {
+  // 옥외광고물법 시행령 제20조제2항, 지방자치법 제103조제1항, 동물위생시험소법 제6조제4항, 건축법 제43조제3항, 도시정비법 제100조제2항
+  assert.deepEqual(splitParts('② 광고물등의 표시방법 또는 배부방법은 시ㆍ도 조례로 정한다.').parts, ['표시방법', '배부방법']);
+  assert.deepEqual(splitParts('① 지방의회에 두는 사무직원의 수는 인건비 등 대통령령으로 정하는 기준에 따라 조례로 정한다.').heads, [{ head: '사무직원', parts: ['수'] }]);
+  assert.deepEqual(splitParts('④ 시험소 또는 지소에 두는 공무원의 직급과 정원은 해당 시ㆍ도의 조례로 정한다.').parts, ['직급', '정원']);
+  assert.deepEqual(splitParts('③ 시ㆍ도지사 또는 시장ㆍ군수ㆍ구청장은 시설의 유지ㆍ관리에 관한 사항을 해당 지방자치단체의 조례로 정할 수 있다.').heads, [{ head: '시설', parts: ['유지', '관리'] }]);
+  const etc = splitParts('② 제1항에 따른 공익 목적의 기준, 사용료 면제 대상 및 그 밖에 필요한 사항은 시ㆍ도조례로 정한다.');
+  assert.deepEqual([etc.parts, etc.more], [['기준', '사용료 면제 대상'], true]);
+  assert.deepEqual(splitParts('다만, 부시장을 복수로 두는 경우에는 그 자격기준을 조례로 정한다.').parts, []);
+});
+
 // ── 7단계: 한데 묶기(src/delegate/index.js), 화면 조각(src/report/delegate-html.js) ──
 const FAKE_LAW = law('생활시설 관리법', [
   ['제3조', '생활시설의 관리', '① 시ㆍ도지사는 생활시설을 관리한다.'],

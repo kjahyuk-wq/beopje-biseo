@@ -61,14 +61,41 @@ export function linesOf(article) {
   return out;
 }
 
+/** “다.” 뒤에서 문장을 나눈다. 괄호 안의 “다.”(“시(…를 제외한다. 이하 같다)의 조례로”)에서는 나누지 않는다 — 주어 없는 토막이 된다. 괄호 짝이 맞지 않는 줄은 예전처럼 나눈다 */
+function splitSentences(line) {
+  const cuts = [];
+  let depth = 0, odd = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (/[([「『]/.test(c)) depth++;
+    else if (/[)\]」』]/.test(c)) { if (--depth < 0) odd = true; }
+    else if (!depth && c === '.' && line[i - 1] === '다' && /\s/.test(line[i + 1] ?? '')) cuts.push(i + 1);
+  }
+  if (depth || odd) return line.split(/(?<=다\.)\s+/);
+  return [...cuts, line.length].map((at, i) => line.slice(i ? cuts[i - 1] : 0, at).trim()).filter(Boolean);
+}
+
 /** 한 줄을 문장으로 — 조례가 든 문장만 (“이 경우 …”는 앞 문장을 함께 둔다) */
 const sentencesWithOrdinance = (line) => {
-  const ss = line.split(/(?<=다\.)\s+/);
+  const ss = splitSentences(line);
   return ss.map((s, i) => ({ s: s.trim(), prev: i ? ss[i - 1] : '' })).filter((x) => /조례/.test(x.s));
 };
 
 // 조례에 맡기는 말 — 이것이 없이 “조례”만 든 문장은 맡긴 것이 아니다(“법령이나 조례에 따라”, 「○○ 조례」)
 const DELEG_WORD = /조례로\s*(?:정|달리|[가-힣]+(?:을|를)\s*정)|조례에서\s*정|조례가\s*정하는|조례에\s*따라|조례에\s*의하여|조례로\s*정하는\s*바/;
+// “조례(…를 말한다)로 정한다”, “조례로 따로ㆍ달리ㆍ각각 정한다”는 “조례로 정한다”와 같은 말이다 — 꼴 판정 전에 맞춘다(보이는 문장은 그대로)
+const plainForm = (s) => s.replace(/조례\s*\((?:[^()]|\([^()]*\))*\)\s*(?=로|에서|에|가)/g, '조례').replace(/조례로써/g, '조례로').replace(/조례로\s+(?:따로|달리|각각|별도로|다르게)\s+(?=정)/g, '조례로 ');
+/**
+ * “조례로”와 “정한다” 사이에 할 일을 적은 꼴 — “조례로 보존지역을 정하여야 한다”, “조례로 사업소를 설치할 수 있다”
+ * 문장이 그 말로 끝날 때만 본다. 사이에 “…경우”, “…때”, “…바에”가 끼면 조례는 조건 쪽 말이라 보지 않는다(우리 판단)
+ * @returns 'must' | 'may' | null
+ */
+function openForm(s) {
+  const m = s.match(/조례로\s+((?:(?!조례|경우|때|바에)[^.])+)(?:\.|$)/);
+  if (!m || /(?:법령|법률)\s*(?:이나|또는|및|ㆍ)\s*(?:해당\s*|그\s*)?(?:지방자치단체의\s*)?조례로/.test(s)) return null;
+  if (/수\s*있(?:다|으며|되|고)/.test(m[1])) return 'may';
+  return /정(?:한다|하여야\s*한다|해야\s*한다)$/.test(m[1].trim()) ? 'must' : null;
+}
 const MUST_FORM = /조례로\s*(?:정한다|정하여야\s*한다|정하되)/;
 const REF_ONLY = /(?:법령|법률|자치법규)\s*(?:이나|또는|및|ㆍ|,)\s*(?:자치법규|조례)|다른\s*법령\s*또는\s*조례/;
 const CAN = /할\s*수\s*있(?:다|으며|고|는)/;
@@ -81,21 +108,55 @@ const GOV_SUBJ = /(?:지방자치단체(?:의\s*장)?|시ㆍ도지사|도지사|
 
 /** 위임 문구가 이름을 댄 조례: “건축조례로 정하는” → 건축 (src/delegation/index.js namedOrdinance와 같은 판단 — 그쪽은 내보내지 않아 같은 꼴로 둔다) */
 export function namedOrdinance(text) {
-  const m = String(text).match(/(?<![가-힣])([가-힣ㆍ]{2,10})조례로\s*정/);
+  const m = String(text).match(/(?<![가-힣])([가-힣ㆍ]{2,10})조례(?:로\s*정|가\s*정하는)/);
   if (!m) return null;
   const w = m[1].replace(/ㆍ/g, 'ㆍ');
   return !/^(해당|시ㆍ도의|시ㆍ도|지방자치단체의|자치단체의|도의|시의|군의|구의|각)$/.test(w) && !/의$/.test(w) && !/(?:시|도|군|구|자치구|지방자치단체)$/.test(w) ? w : null;
 }
 
+/** 단위 말 바로 앞에 “시ㆍ도지사와 ”, “광역시ㆍ특별자치도 또는 ”, “시ㆍ도, ”처럼 나란히 적은 시ㆍ도 단위가 있으면 함께 본다 — 뒤엣것만 보면 시ㆍ도 몫이 숨는다.
+ *  “시ㆍ도지사나 시장ㆍ군수ㆍ구청장은”, “특별시ㆍ광역시ㆍ…ㆍ시ㆍ군 또는 자치구는”, “특별시ㆍ광역시 또는 …에 위치하는 시ㆍ군은”도(2026. 12. 22.) */
+const LISTED = /(?:[가-힣ㆍ]*(?:특별시|광역시|특별자치시|특별자치도|시ㆍ도|ㆍ도|(?<![가-힣])도)(?:지사|장)?(?:ㆍ(?:시장?|군수?|구(?:청장)?))*\s*(?:와|과|및|또는|,|이나|나)\s*(?:[가-힣]+에\s*(?:위치|소재)하는\s*)?)+$/;
+const withListed = (pre, at, seg) => { const m = pre.slice(0, at).match(LISTED); return m ? m[0] + seg : seg; };
+
 /** 조례 앞에 적은 단계 — { sido, basic } (적지 않았으면 둘 다 false) */
 export function unitsBefore(sentence) {
+  // “도시ㆍ군관리계획에 관한 … 조례”의 ‘시ㆍ군’은 단계가 아니다 — 광역시도 도시계획 조례를 둔다(2026. 12. 22.)
+  sentence = sentence.replace(/도시[ㆍ·]군(?=\s*(?:관리|기본)?\s*계획)/g, '도시_군')
+    .replace(/시[ㆍ·]군등(?=의\s*조례)/g, '시_군등'); // 노후계획도시법 시행령의 “시ㆍ군등”은 특별시ㆍ광역시까지 든 줄임말이라 글자로 단계를 알 수 없다
   const i = sentence.search(/조례/);
   const pre = unparen(sentence.slice(0, i)).replace(/·/g, 'ㆍ');
-  const seg = pre.split(/[,.]|(?:은|(?<!또)는|을|를|에게|에서|이|가|에는|로서)\s/).at(-1) ?? '';
+  // “시ㆍ도 조례 또는 시ㆍ군ㆍ구 조례로 정한다” — 조례마다 적은 단계를 모두 센다(첫 조례만 보면 시ㆍ군ㆍ구 몫이 숨는다)
+  const second = sentence.slice(i).match(/^조례\s*(?:또는|및|ㆍ|,|이나|와)\s*((?:해당\s*)?[가-힣ㆍ]{1,40}?)(?:의)?\s*조례/)?.[1];
+  const last = pre.split(/[,.]|(?:은|(?<!또)는|을|를|에게|에서|이|가|에는|로서)\s/).at(-1) ?? '';
+  const seg = withListed(pre, pre.length - last.length, last); // “해당 시ㆍ도, 시ㆍ군ㆍ구의 조례”
   const sido = /시ㆍ도|특별시|광역시|특별자치시|특별자치도|(?:^|ㆍ|\s)도(?=ㆍ|\s|의|$)/.test(seg);
   const rest = seg.replace(/시ㆍ도|특별시|광역시|특별자치시|특별자치도/g, ' ');
   const basic = /시ㆍ군|자치구|군ㆍ구|(?:^|ㆍ|\s)(?:시|군|구)(?=ㆍ|\s|의|$)/.test(rest);
-  return { sido, basic, seg: seg.trim() };
+  // “특별자치시ㆍ특별자치도ㆍ시ㆍ군ㆍ구의 조례”는 기초(와 단층제) 몫이라 특별시ㆍ광역시ㆍ도는 들지 않는다
+  const wide = /시ㆍ도|특별시|광역시|(?:^|ㆍ|\s)도(?=ㆍ|\s|의|$)/.test(seg.replace(/특별자치[시도]/g, ' '));
+  // “시ㆍ도 또는 대도시의 조례”(인구 50만 이상 시, 「지방자치법」 제198조) — 시면 드는지 확인하게 한다
+  const big = /대도시|특례시|인구\s*\d+\s*만/.test(seg);
+  const one = { sido, basic, wide, big, seg: seg.trim(), kinds: kindsOf(seg) };
+  if (!second) return one;
+  const two = unitsBefore(`${second}의 조례`);
+  if (!two.sido && !two.basic) return one;
+  return { sido: sido || two.sido, basic: basic || two.basic, wide: wide || two.wide, seg: `${one.seg} 조례, ${second} 조례`, kinds: new Set([...one.kinds, ...two.kinds]) };
+}
+/** 단계 말에 실제로 든 기관 종류 — “특별시ㆍ광역시ㆍ특별자치시ㆍ특별자치도ㆍ시 또는 군”에는 도와 구가 없다 */
+function kindsOf(seg) {
+  const t = seg.trim().replace(/(?:의|에서)$/, '').split(/ㆍ|,|\s+/).map((x) => x.replace(/의$/, '')).filter((x) => /^(?:통합특별시|특별시|광역시|특별자치시|특별자치도|도|시|군|구|자치구)$/.test(x));
+  const out = new Set(t.map((x) => (x === '자치구' ? '구' : x)));
+  // “시ㆍ도”(맨 앞의 시 바로 뒤가 도)는 시ㆍ도 전부
+  if (t[0] === '시' && t[1] === '도') { for (const x of ['특별시', '광역시', '특별자치시', '특별자치도', '도']) out.add(x); if (!t.slice(2).includes('시')) out.delete('시'); }
+  return out;
+}
+/** 단계는 맞지만 우리 기관 종류(도ㆍ광역시ㆍ시ㆍ군ㆍ구)가 문언에 없는가 — 지우지 않고 확인으로 */
+function kindMissing(u, home) {
+  if (!u.kinds?.size) return false;
+  const nm = home.level === 'sido' ? home.org : home.sigungu;
+  const k = home.level === 'sido' ? nm.match(/(통합특별시|특별시|광역시|특별자치시|특별자치도|도)$/)?.[1] : nm?.match(/([시군구])$/)?.[1];
+  return !!k && !u.kinds.has(k) && !(k === '통합특별시' && u.kinds.has('특별시'));
 }
 /**
  * 조례 바로 앞에 단계가 없을 때 문장 주어에서 — “…가 소재하는 특별시ㆍ광역시ㆍ…ㆍ특별자치도는 … 조례로 정할 수 있다”(Codex 검토 8)
@@ -107,9 +168,15 @@ export function unitsOfSubject(sentence) {
   // 조례 앞에서 단위 말로 끝나는 주제어(“…특별자치도는”) — 맨 앞의 것
   const m = pre.match(/([가-힣ㆍ]*(?:특별시|광역시|특별자치시|특별자치도|(?<![가-힣])도|ㆍ도|시ㆍ도|시ㆍ군ㆍ구|시ㆍ군|군ㆍ구|자치구|시ㆍ도지사|시장ㆍ군수ㆍ구청장|시장ㆍ군수))(?:은|는)\s/);
   if (!m) return { sido: false, basic: false, seg: '' };
-  const t = m[1].replace(/시ㆍ도지사$/, '시ㆍ도').replace(/시장ㆍ군수ㆍ구청장$/, '시ㆍ군ㆍ구').replace(/시장ㆍ군수$/, '시ㆍ군');
+  const whole = withListed(pre, m.index, m[1]);
+  const t = whole.replace(/시ㆍ도지사/g, '시ㆍ도').replace(/시장ㆍ군수ㆍ구청장$/, '시ㆍ군ㆍ구').replace(/시장ㆍ군수$/, '시ㆍ군').replace(/,/g, 'ㆍ');
   const u = unitsBefore(`${t} 조례`);
-  return { ...u, seg: m[1] };
+  return { ...u, seg: whole };
+}
+/** 화면에 보일 단계 말 — 앞에 딸려 온 말(“바에 따라 시ㆍ군ㆍ구의”)과 끝 조사를 뗀다 */
+function segName(seg) {
+  const at = seg.search(/[가-힣ㆍ]*(?:특별시|광역시|특별자치|시ㆍ|군ㆍ|자치구|도지사|시장|군수)/);
+  return seg.slice(Math.max(0, at)).trim().replace(/(?<=[시도군구])(?:의|에서)$/, '').replace(/_/g, 'ㆍ');
 }
 /** 단계가 우리 기관에 맞는가 — 적지 않았으면 null */
 function unitFits(u, home) {
@@ -117,8 +184,12 @@ function unitFits(u, home) {
   // 단층제(세종특별자치시·제주특별자치도)는 두 단계 일을 함께 맡는다
   const single = home.level === 'sido' && /(?:세종특별자치시|제주특별자치도)$/.test(home.org);
   if (single) return true;
-  return home.level === 'sido' ? u.sido : u.basic;
+  return home.level === 'sido' ? u.sido && (u.wide || /특별자치[시도]$/.test(home.org)) : u.basic || (!!u.big && /시$/.test(home.sigungu ?? ''));
 }
+
+// 주제 표시 앞까지 — “또는”, “두는ㆍ있는”(꾸미는 말)의 ‘는’에서 끊으면 “또”, “두”가 담을 것이 된다
+const TOPIC = /^(.*?)(?:은|(?<!또|하|있|없|되|두|받|않)는)\s/;
+const ACTOR = /^\s*(?:제\d+조(?:의\d+)?\([^)]*\)\s*)?(?:[가-힣ㆍ]*(?:지사|시장|군수|구청장|지방자치단체|시ㆍ도|시ㆍ군ㆍ구)(?:\([^()]*\))?\s*(?:,|또는|및|와|과)?\s*)+(?:은|는)\s+/;
 
 /**
  * 맡긴 문장에서 세부 담을 것 — “기금의 조성ㆍ용도 및 운용에 필요한 사항” → 조성, 용도, 운용 (설계 2.3. 나누는 글자 규칙은 우리 판단)
@@ -130,12 +201,13 @@ export function splitParts(sentence) {
   if (at < 0) return { parts: [], heads: [], more: false };
   const pre = s.slice(0, at);
   let more = false, clause = null;
-  let m = pre.match(/^(.*?)(?:,\s*|\s*(?:과|와)\s+)그\s*밖에\s*필요한\s*사항(?:은|을)\s/);
+  let m = pre.match(/^(.*?)(?:,\s*|\s*(?:과|와)\s+|\s+및\s+)그\s*밖에\s*필요한\s*사항(?:은|을)\s/);
   if (m) { clause = m[1]; more = true; }
   if (clause == null) { m = pre.match(/^(.*?)\s*(?:에\s*관하여|에)\s*(?:필요한|관한)\s*(?:세부적인\s*|세부\s*)?사항(?:은|을)\s/); if (m) clause = m[1]; }
   // “조정의 기준과 절차는 … 조례로 정한다” — 맡긴 사항을 주어로 바로 적은 꼴(“조례로 정한다”꼴에서만)
-  if (clause == null && (MUST_FORM.test(s) || /조례로\s*정할\s*수\s*있다/.test(s))) { m = pre.match(/^(.*?)(?:은|는)\s/); if (m && !/(?:장|자|지사|시장|군수|구청장|지방자치단체)$/.test(m[1].trim())) clause = m[1]; }
+  if (clause == null && (MUST_FORM.test(s) || /조례로\s*정할\s*수\s*있다/.test(s))) { m = pre.match(TOPIC); if (m && !/(?:장|자|지사|시장|군수|구청장|지방자치단체|경우에|때에)$/.test(m[1].trim())) clause = m[1]; }
   if (clause == null) return { parts: [], heads: [], more };
+  clause = clause.replace(ACTOR, ''); // “시ㆍ도지사 또는 시장ㆍ군수ㆍ구청장은 …에 관한 사항을”의 주어는 담을 것이 아니다
   clause = clause.replace(/^\s*제\d+항(?:\s*(?:부터|및)\s*제\d+항(?:까지)?)*(?:에서\s*(?:규정|정)한\s*사항\s*외에|에\s*따른)\s*/, '').replace(/^\s*그\s*밖에\s*/, '').replace(/\s*등\s*$/, '').trim();
   const heads = [];
   for (let seg of clause.split(/(?<=[가-힣])(?:과|와)\s+(?![^()]*\))/)) {
@@ -191,22 +263,25 @@ const narrowOf = (narrow, article, sentence) => {
  * @returns { kind, why, basis, duty?, named?, unsure? }
  */
 function classify({ sentence, line, ho, article, narrow, home, narrowFailed = false, clause = false }) {
-  const s = sentence.replace(/·/g, 'ㆍ');
-  if (!DELEG_WORD.test(s) || (REF_ONLY.test(s) && !/조례로\s*정(?:한다|하여야|하되|할\s*수|하는\s*바)/.test(s))) {
+  const s = plainForm(sentence.replace(/·/g, 'ㆍ'));
+  const open = DELEG_WORD.test(s) ? null : openForm(s);
+  if ((!open && !DELEG_WORD.test(s)) || (REF_ONLY.test(s) && !/조례로\s*정(?:한다|하여야|하되|할\s*수|하는\s*바)/.test(s))) {
     return { kind: 'ref', why: '조례를 가리키기만 하고 무엇을 정하라고 맡기지는 않았습니다.', basis: BASIS.ref };
   }
-  const named = namedOrdinance(s);
+  const named = namedOrdinance(open ? s.replace(/조례로\s/, '조례로 정하는 ') : s);
   if (named) return { kind: 'named', named, why: `“${named}조례”처럼 조례 이름을 댔습니다 — 새 조례가 아니라 그 조례에서 정할 일입니다.`, basis: BASIS.named };
   let u = unitsBefore(s);
   if (!u.sido && !u.basic) u = unitsOfSubject(s);
   const fits = unitFits(u, home);
-  if (fits === false) return { kind: 'notOurs', why: `조례를 맡은 단계가 “${u.seg}”라 ${home.org} 몫이 아닌 것으로 보입니다.`, basis: BASIS.notOurs };
+  if (fits === false) return { kind: 'notOurs', why: `조례를 맡은 단계가 “${segName(u.seg)}”라 ${home.org} 몫이 아닌 것으로 보입니다.`, basis: BASIS.notOurs };
+  if (open === 'may') return { kind: 'may', why: '“조례로 … 할 수 있다”입니다 — 하려면 조례에 적어야 합니다.', basis: BASIS.may };
+  if (open === 'must') return { kind: 'must', ...(fits ? {} : { unsure: true }), why: `“조례로 … 정한다”고 맡겼습니다.${fits ? '' : ' 맡은 단계를 적지 않았으니 우리 몫인지 확인하세요.'}`, basis: BASIS.must };
   // 한 문장을 “정하되, … 정할 수 있다”로 나눈 마디는 마디마다 제 꼴로 가른다(Codex 검토 5)
   if (clause) {
     if (/조례로\s*정할\s*수\s*있/.test(s)) return { kind: 'may', why: '한 문장 안의 “조례로 정할 수 있다” 마디입니다.', basis: BASIS.may };
     if (MUST_FORM.test(s)) return { kind: 'must', why: '한 문장 안의 “조례로 정하되” 마디 — 조건 없이 맡겼습니다.', basis: BASIS.must };
   }
-  const n = narrowOf(narrow, article, s);
+  const n = narrowOf(narrow, article, sentence);
   if (n) {
     if (/조례로\s*정할\s*수\s*있/.test(s)) return { kind: 'may', why: '“조례로 정할 수 있다”입니다.', basis: BASIS.may };
     if (!n.optional) return { kind: 'must', why: '조건 없이 “조례로 정한다”고 맡겼습니다.', basis: BASIS.must };
@@ -266,6 +341,8 @@ export function mandates(laws, home, { delegationsFn = delegations } = {}) {
         for (const { s: whole } of sentencesWithOrdinance(line)) for (const s of clausesOf(whole)) {
           const clause = s !== whole;
           const c = classify({ sentence: s, line, ho, article: a, narrow, home, narrowFailed, clause });
+          const lu = unitsBefore(plainForm(s.replace(/·/g, 'ㆍ')));
+          if (['must', 'cond', 'may'].includes(c.kind) && !c.unsure && kindMissing(lu, home)) Object.assign(c, { unsure: true, why: `${c.why} 다만 법령에 적은 기관이 “${lu.seg}”라 ${home.org}도 드는지 확인하세요.` });
           const sp = ['must', 'cond', 'may'].includes(c.kind) ? splitParts(s) : { parts: [], heads: [], more: false };
           const via = VIA_DECREE.test(s.replace(/·/g, 'ㆍ'));
           items.push({

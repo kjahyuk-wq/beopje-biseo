@@ -15,7 +15,8 @@ const labelNum = (l) => { const m = l.match(/제(\d+)조(?:의(\d+))?/); return 
 export function pickLines(text, hangs = []) {
   const lines = String(text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return [];
-  const headOnly = /^제\d+조(?:의\d+)?(?:\([^)]*\))?$/.test(lines[0]);
+  const headOnly = /^제\d+조(?:의\d+)?\s*(?:\([^)]*\)|\[.*\])?$/.test(lines[0]);
+  // 제목에 괄호가 든 조는 법제처가 대괄호로 적는다 — “제6조의12[특허법인(유한)의 설립]”
   // 항이 없는 조(첫 줄에 본문이 이어짐)는 통째로
   if (!headOnly) return [lines[0], ...lines.slice(1).map((l) => `  ${l}`)];
   const body = lines.slice(1);
@@ -40,7 +41,7 @@ export function pickLines(text, hangs = []) {
 }
 
 // 조문 줄 바로 뒤에 조 없이 이어 적은 항 — “제13조제1항 및 제3항”, “제13조제1항부터 제3항까지”, 그 뒤의 조(“…, 제28조”)까지
-const TAIL = /^(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*(?:제\d+조(?:의\d+)?(?:\s*제\d+항)?(?:\s*제\d+호(?:의\d+)?)?|제\d+항(?:\s*제\d+호(?:의\d+)?)?|제\d+호(?:의\d+)?))*(?:\s*까지)?/;
+const TAIL = /^(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*(?:제\d+조(?:의\d+)?(?:\s*제\d+항)?(?:\s*제\d+호(?:의\d+)?)?|(?:같은\s*조\s*)?제\d+항(?:\s*제\d+호(?:의\d+)?)?|제\d+호(?:의\d+)?))*(?:\s*까지)?/;
 const labelOf = (p) => `제${p[1]}조${p[2] ? '의' + p[2] : ''}`;
 /**
  * 이 법령을 인용한 조와 항 — { labels: 조 label들, hangs: Map(조 label → 항 번호들) }. 그 법령 뒤에 이어 적은 조문 줄에서만 본다:
@@ -76,6 +77,8 @@ export function citedParts(text, lawName, abbrs) {
       else add(cur, n);
       last = n;
     });
+    // “제20조제2항에 따라 …하고 같은 조 제3항에 …” — 떨어져 적은 “같은 조”도 그 조의 항이다(사이에 다른 조·법령이 없을 때)
+    if (cur && !span.cut) for (const h of String(text).slice(span.end + run.length - span.chain.length).match(/^[^「」.\n]{0,120}/)[0].split(/제\d+조/)[0].matchAll(/같은\s*조\s*제(\d+)항/g)) add(cur, +h[1]);
     // “제1항부터”로 끝나 뒤 끝을 읽지 못함 — 조 전체
     if (parts.at(-1)?.[0] === '부터' && cur) whole.add(cur);
   }

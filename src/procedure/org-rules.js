@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, kstToday } from '../config.js';
+import { isHoliday } from '../notice/index.js';
 import { orgSetting } from '../admin.js';
 
 const DIR = path.join(ROOT, 'config', 'procedure');
@@ -49,6 +50,8 @@ export function planSchedule(rules, today = kstToday() /* 한국 시각 */) {
 }
 
 const addDays = (iso, n) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+/** 마감이 토ㆍ일ㆍ공휴일이면 앞선 근무일로 — 그날 받는 곳이 없으니 늦추지 않는다(우리 판단) */
+const backToWorkday = (iso) => { let x = iso; const off = (s) => { const d = new Date(`${s}T00:00:00`); return d.getDay() === 0 || d.getDay() === 6 || isHoliday(d); }; while (off(x)) x = addDays(x, -1); return x; };
 /**
  * 시의회 회기 일정(회기운영 기본계획) — 아직 열리지 않은 회기마다 단계별 ‘의회 ○일 전’ 마감을 셈한다.
  * 심의회 일정표가 아직 없는 회기도 볼 수 있게 한 것으로, 법무담당관 일정표가 나오면 그 날짜가 우선한다.
@@ -59,7 +62,7 @@ export function planSessions(rules, today = kstToday()) {
   if (!list.length) return null;
   const stages = (rules.stages ?? []).filter((s) => Number.isInteger(s.council));
   const rows = list.filter((s) => s.start && s.start >= today).map((s) => {
-    const steps = stages.map((st) => { const due = addDays(s.start, -st.council); return { title: st.title, council: st.council, due, passed: due < today }; });
+    const steps = stages.map((st) => { const due = backToWorkday(addDays(s.start, -st.council)); return { title: st.title, council: st.council, due, passed: due < today }; });
     return { ...s, steps };
   });
   return { source: rules.schedule.sessions.source ?? '', rows, next: rows.find((r) => r.steps.length && !r.steps[0].passed) ?? null };

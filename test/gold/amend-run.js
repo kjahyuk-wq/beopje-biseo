@@ -50,7 +50,8 @@ const { loadFormTexts, existingFormLabels, hasFormSource, checkForms } = await i
 const { toEdit, asksFormEdit, asksFormInsert } = await import('../../src/ordinance/draft.js');
 const { structureOrdinance } = await import('../../src/ordinance/structure.js');
 const { validateAll } = await import('../../src/ordinance/draft.js');
-const { loadAnnexTables } = await import('../../src/ordinance/annex.js');
+const { loadAnnexTables, attachmentsOf } = await import('../../src/ordinance/annex.js');
+const { getAnnex } = await import('../../src/law/api.js');
 const { resolveOrdinance } = await import('../../src/amend-cli.js');
 const { extractBlocks } = await import('../../src/extract/index.js');
 const { readHwpx } = await import('../../src/hwpx/package.js');
@@ -180,11 +181,34 @@ async function checkHwpx(c, pkg, fails) {
   }
 }
 
+/** 별표나 별지 서식을 고치는 사례인가 — 지시(녹화한 AI 답 포함)에 annex_·form_ 갈래가 있다 */
+const usesFiles = (c) => [...(c.edits ?? []), ...(c.turns ?? []).flatMap((t) => t.ai?.edits ?? [])].some((e) => /^(?:annex|form)_/.test(e.type ?? ''));
+
 /**
- * 사례 하나 채점
+ * 이 자치법규의 별표·서식 파일 가운데 저장본에 없어 받지 못한 것 — 엔진의 읽기(loadAnnexTables, directiveAttachments)는
+ * 받지 못한 파일과 첨부 목록을 말없이 지나가므로 여기서 따로 살핀다. 받았는데 읽지 못한 것(unreadable)은 엔진 몫이라 세지 않는다
+ */
+async function missingFiles(query) {
+  const ord = await resolveOrdinance(query);
+  const list = await attachmentsOf(ord);
+  if (!list.length) return ['첨부 목록'];
+  const out = [];
+  for (const a of list) if (a.download) { try { await getAnnex(a.download); } catch (e) { if (!e.unreadable) out.push(a.title || '첨부'); } }
+  return out;
+}
+
+/**
+ * 사례 하나 채점 — 실패했는데 별표·서식 파일이 저장본에 없으면 엔진 잘못이 아니므로 ‘건너뜀’(파일이 있는 PC에서는 그대로 실패)
  * @returns { id, status: '통과' | '실패' | '건너뜀', fails: [{ kind, detail }], got }
  */
 export async function runCase(c) {
+  const r = await gradeCase(c);
+  if (r.status !== '실패' || !c.base.query || !usesFiles(c)) return r;
+  const miss = await missingFiles(c.base.query);
+  return miss.length ? { ...r, status: '건너뜀', fails: [{ kind: '저장본 없음', detail: short(`별표ㆍ서식 파일: ${miss.join(', ')}`) }] } : r;
+}
+
+async function gradeCase(c) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gold-amend-'));
   const fails = [];
   const ex = c.expect ?? {};

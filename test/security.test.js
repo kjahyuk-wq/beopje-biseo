@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseAllow, ipAllowed, base32Encode, base32Decode, totp, totpOk, newOtpSecret, accessLine, shouldLog, writeAccess, pruneAccess } from '../src/security.js';
+import { parseAllow, ipAllowed, base32Encode, base32Decode, totp, totpOk, newOtpSecret, accessLine, shouldLog, writeAccess, pruneAccess, requestAllowed } from '../src/security.js';
 import { login, adminOf } from '../src/admin.js';
 
 test('IP 제한: 목록이 비면 어디서나, 적으면 그 주소·대역과 이 PC만', () => {
@@ -80,4 +80,20 @@ test('접속 기록: 검색어·본문은 남기지 않고, 13개월 지난 달 
     assert.ok(fs.existsSync(path.join(dir, 'access-2026-01.log')));
     assert.ok(fs.existsSync(path.join(dir, '다른파일.txt')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('관리용 PC 제한은 같은 PC의 중계 서버를 거친 요청에도 듣는다 — 중계 서버가 적어 준 주소로 본다', () => {
+  const ok = (headers, ip = '127.0.0.1') => requestAllowed({ headers, socket: { remoteAddress: ip } }, '10.0.0.5');
+  assert.equal(ok({}), true, '이 PC에서 바로');
+  assert.equal(ok({ 'x-forwarded-for': '10.0.0.9' }), false);
+  assert.equal(ok({ 'x-forwarded-for': '10.0.0.9' }, '::ffff:127.0.0.1'), false);
+  assert.equal(ok({ 'x-forwarded-for': '10.0.0.5' }), true);
+  assert.equal(ok({ 'x-forwarded-for': '10.0.0.5, 10.0.0.9' }), false, '앞 값은 보낸 쪽이 꾸밀 수 있다');
+  assert.equal(ok({ 'x-real-ip': '10.0.0.9' }), false);
+  assert.equal(ok({ 'x-forwarded-for': '10.0.0.5', 'x-real-ip': '10.0.0.9' }), false);
+  assert.equal(ok({ forwarded: 'for=10.0.0.9;proto=https' }), false);
+  assert.equal(ok({ forwarded: 'for="10.0.0.5:4711";proto=https' }), true);
+  assert.equal(ok({ 'x-forwarded-for': '' }), false, '주소를 못 읽으면 막는다');
+  assert.equal(ok({ 'x-forwarded-for': '10.0.0.5' }, '10.0.0.9'), false, '다른 PC가 머리말을 꾸며도 접속 주소로 본다');
+  assert.equal(requestAllowed({ headers: { 'x-forwarded-for': '10.0.0.9' }, socket: { remoteAddress: '127.0.0.1' } }, ''), true, '목록이 비면 어디서나');
 });
