@@ -38,3 +38,17 @@ test('짐작한 이름의 지난 판이 있으면 뒷부분만 같은 현행 법
   await resolveBareNames([b], new Map([['옛생활시설관리법', null]]), [], new Set(), { find: async (n) => { if (n.startsWith('옛')) throw new Error('끊김'); return find(n); }, status: async () => ({ past: [] }) });
   assert.equal(b.c.name, '옛생활시설관리법');
 });
+
+test('띄어 쓴 가지조(“제10조의 2에 따라”)는 그 가지조로 읽는다 — 수를 센 말은 아니다', () => {
+  const at = (text) => citedLaws(ord(text)).flatMap((c) => c.locs.map((l) => `${l.jo}-${l.joSub}-${l.hang}`));
+  assert.deepEqual(at('「시장법」 제10조의 2에 따라 인정을 취소한다.'), ['10-2-0']);
+  assert.deepEqual(at('「시장법」 제31조, 제32조의 4 및 제46조의 2제3항에 따른'), ['31-0-0', '32-4-0', '46-2-3']);
+  assert.deepEqual(at('「시장법」 제10조의 12에 따른'), ['10-12-0']);
+  for (const t of ['제10조의 2배', '제10조의 2분의 1', '제10조의 12개 시설', '제10조의 2. 삭제']) assert.deepEqual(at(`「시장법」 ${t}`), ['10-0-0'], t);
+});
+
+test('앞말을 붙여 쓴 법 이름에서 앞말을 뗀다', () => {
+  const second = (...t) => citedLaws(ord(...t)).filter((c) => c.article.label === '제2조').map((c) => c.name);
+  assert.deepEqual(second('정수를 공급하기 위하여지방공기업법(이하 “법”이라 한다) 제5조에 따라', '법 제48조의 규정'), ['지방공기업법']);
+  assert.deepEqual(second('완화에 대하여 법ㆍ영ㆍ건축법시행규칙(이하 “규칙”이라 한다)에 따른다', '규칙 제11조에 따라'), ['건축법시행규칙']);
+});

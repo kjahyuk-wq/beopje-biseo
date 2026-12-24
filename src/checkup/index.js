@@ -2114,8 +2114,8 @@ export function readFailureError(total, errors) {
 export const authorityOwnOrdinance = (sentence, texts = []) => AUTHORITY_ORD.test(String(sentence ?? '')) && texts.some((t) => /구청장/.test(t));
 // 그 조의 그 항을 집어 인용했나 — “제47조부터 제58조까지”처럼 범위 속 조는 아니다
 export const citesHang = (locs, d, hang) => locs.some((l) => !l.inRange && l.jo === d.jo && (l.joSub || 0) === (d.joSub || 0) && l.hang === hang);
-// “제6조의 2”처럼 띄어 쓴 가지 조 — 인용 위치는 제6조로 읽히므로 그 인용 문맥에서 가지 번호를 다시 본다 (청도군 옥외광고정비기금 조례 제1조)
-export const spacedSubJos = (context, locs) => locs.filter((l) => l.jo && !l.joSub)
+// “제6조의 2”처럼 띄어 쓴 가지 조 — 인용 위치가 제6조로만 읽힌 것도 있어 그 인용 문맥에서 가지 번호를 다시 본다 (청도군 옥외광고정비기금 조례 제1조)
+export const spacedSubJos = (context, locs) => locs.filter((l) => l.jo)
   .flatMap((l) => [...String(context ?? '').matchAll(new RegExp(`제\\s*${l.jo}\\s*조의\\s+(\\d+)(?![\\d.])`, 'g'))].map((m) => `${l.jo}-${m[1]}`));
 
 /** 종류별 건수 — { 조례: 397, 규칙: 68, 의회규칙: 15 } (법제처 목록의 자치법규종류, 조례·규칙·의회규칙 차례로) */
