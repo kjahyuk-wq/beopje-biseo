@@ -24,6 +24,51 @@ const loadBundle = () => {
   try { bundle = JSON.parse(zlib.gunzipSync(fs.readFileSync(STATS_SNAPSHOT)).toString('utf8')); } catch { bundle = { results: [] }; }
   return bundle;
 };
+/**
+ * 저장본을 지자체마다 따로 압축해 이어 붙인다 — 이어 붙인 gzip은 통째로 풀면 예전과 똑같은 JSON이고(결과 사이트ㆍ비교 도구는 그대로),
+ * 자리표(at)로 한 지자체 조각만 읽을 수도 있다. 한 곳을 물어도 243곳(푼 글 219MB)을 메모리에 올려
+ * 1GB 원격 서버가 50초 멈췄다가 꺼지던 것을 고침(2026. 12. 24.)
+ * @returns { buf, at: { 기관: [시작, 길이] } } — 조각 끝에는 쉼표가 붙는다(마지막 것만 빼고)
+ */
+export function packStats(head, results) {
+  const gz = (s) => zlib.gzipSync(s, { level: 9 }), at = {};
+  const parts = [gz(`${JSON.stringify(head).slice(0, -1)},"results":[`)];
+  let pos = parts[0].length;
+  results.forEach((r, i) => {
+    const b = gz(JSON.stringify(r) + (i < results.length - 1 ? ',' : ''));
+    at[r.home.org] = [pos, b.length];
+    pos += b.length; parts.push(b);
+  });
+  parts.push(gz(']}'));
+  return { buf: Buffer.concat(parts), at };
+}
+// 자리표 — 저장본 파일 크기가 적어 둔 것과 다르면(다른 판) 쓰지 않고 통째로 푼다
+let places;
+const snapPlaces = () => {
+  if (places !== undefined) return places;
+  const m = readJson(STATS_SNAPSHOT_META);
+  places = m?.at && m.size === fs.statSync(STATS_SNAPSHOT, { throwIfNoEntry: false })?.size ? m.at : null;
+  return places;
+};
+const onePart = new Map(); // 최근에 읽은 몇 곳만 기억한다
+/** 저장본에서 한 지자체 것만 */
+export function snapshotResult(org) {
+  const at = snapPlaces();
+  if (!at) return (loadBundle().results ?? []).find((r) => r?.home?.org === org) ?? null;
+  if (!Object.hasOwn(at, org)) return null;
+  if (onePart.has(org)) return onePart.get(org);
+  let r, fd;
+  try {
+    fd = fs.openSync(STATS_SNAPSHOT, 'r');
+    const b = Buffer.alloc(at[org][1]);
+    fs.readSync(fd, b, 0, b.length, at[org][0]);
+    r = JSON.parse(zlib.gunzipSync(b).toString('utf8').replace(/,$/, ''));
+    if (r?.home?.org !== org) throw new Error('자리표가 맞지 않음');
+  } catch { places = null; return snapshotResult(org); } finally { if (fd !== undefined) fs.closeSync(fd); }
+  if (onePart.size >= 4) onePart.delete(onePart.keys().next().value);
+  onePart.set(org, r);
+  return r;
+}
 // 서버가 쓰는 작업 폴더와 같은 곳(server.js) — .env를 읽은 뒤에 정한다
 const jobsDir = () => (process.env.JOBS_DIR ? path.resolve(process.env.JOBS_DIR) : path.join(ROOT, 'out', 'jobs'));
 const SIDO = /^(서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|전남광주통합특별시|경상북도|경상남도|제주특별자치도)/;
@@ -52,11 +97,12 @@ const files = () => {
   return out;
 };
 
-/** 기관마다 가장 최근 검진 결과 → [{ result, source: { kind: 'job'|'batch'|'snapshot', id?, report? } }] */
-function collectCheckups() {
+/** 이 PC에서 돌린 검진(화면ㆍ일괄) — 전국 저장본은 읽지 않는다 */
+let mine = { sig: null };
+function fileCheckups() {
   const fl = files();
   const sig = fl.map((x) => `${x.f}|${x.at}|${x.size}`).join('\n');
-  if (last.sig === sig) return last.list;
+  if (mine.sig === sig) return mine;
   const found = [];
   const offline = new Set(); // 저장본으로 검진한 기관 — 같은 기관을 여러 번 해도 하나로 (화면 안내)
   for (const { f, id, at } of fl) {
@@ -72,16 +118,26 @@ function collectCheckups() {
       found.push({ result: r, at, source: { kind: 'job', id, report: html ? `/jobs/${id}/${encodeURIComponent(html)}` : null } });
     } else found.push({ result: r, at, source: { kind: 'batch', report: `/stats/report/${encodeURIComponent(r.home.org)}` } });
   }
+  mine = { sig, found, offline: [...offline].sort() };
+  return mine;
+}
+// 자료 날짜(판정만 다시 한 결과는 검진일보다 늦을 수 있다)가 더 최근인 것, 같으면 나중에 쓴 파일 — 새 규칙으로 다시 판정한 결과가 그 전에 화면에서 돌린 옛 결과에 밀리지 않게
+const when = (r) => r.dataTo ?? r.date;
+const newer = (cur, x) => (!cur || when(x.result) > when(cur.result) || (when(x.result) === when(cur.result) && x.at > cur.at) ? x : cur);
+
+/** 기관마다 가장 최근 검진 결과 → [{ result, source: { kind: 'job'|'batch'|'snapshot', id?, report? } }] */
+function collectCheckups() {
+  const { sig, found: own, offline } = fileCheckups();
+  if (last.sig === sig) return last.list;
+  const found = [...own];
   // 저장본은 늘 밑바탕으로 — 이 PC에서 한두 곳만 검진해도 나머지 지자체는 저장본으로 보이고, 같은 기관은 더 최근 검진이 덮는다
   for (const r of loadBundle().results) found.push({ result: r, at: 0, source: { kind: 'snapshot', report: `/stats/report/${encodeURIComponent(r.home.org)}` } });
   const latest = new Map();
   for (const x of found) {
-    const k = x.result.home.org, cur = latest.get(k);
-    // 자료 날짜(판정만 다시 한 결과는 검진일보다 늦을 수 있다)가 더 최근인 것, 같으면 나중에 쓴 파일 — 새 규칙으로 다시 판정한 결과가 그 전에 화면에서 돌린 옛 결과에 밀리지 않게
-    const when = (r) => r.dataTo ?? r.date;
-    if (!cur || when(x.result) > when(cur.result) || (when(x.result) === when(cur.result) && x.at > cur.at)) latest.set(k, x);
+    const k = x.result.home.org;
+    latest.set(k, newer(latest.get(k), x));
   }
-  last = { sig, list: [...latest.values()], offline: [...offline].sort() };
+  last = { sig, list: [...latest.values()], offline };
   return last.list;
 }
 
@@ -115,8 +171,8 @@ export function localCoverage(r) {
  */
 export function snapshotSigungu(sidoName) {
   const names = new Set();
-  for (const r of loadBundle().results ?? []) {
-    const org = String(r?.home?.org ?? '');
+  for (const o of Object.keys(snapPlaces() ?? {}).length ? Object.keys(snapPlaces()) : (loadBundle().results ?? []).map((r) => r?.home?.org)) {
+    const org = String(o ?? '');
     if (org.startsWith(sidoName + ' ') && !/교육청$/.test(org)) names.add(org);
   }
   return [...names].sort((a, b) => a.localeCompare(b, 'ko'));
@@ -140,9 +196,10 @@ export function judgedOn(file) {
   return readJson(file)?.date ?? null;
 }
 
-/** 한 기관의 저장된 검진 결과 (화면 보고서가 없는 일괄 검진용) */
+/** 한 기관의 저장된 검진 결과 (화면 보고서가 없는 일괄 검진용) — 전국을 모으지 않고 그 기관 것만 읽는다 */
 export function batchResult(org) {
-  return collectCheckups().find((x) => x.result.home.org === org)?.result ?? null;
+  const snap = snapshotResult(org);
+  return [...fileCheckups().found.filter((x) => x.result.home.org === org), ...(snap ? [{ result: snap, at: 0 }] : [])].reduce(newer, null)?.result ?? null;
 }
 
 const per100 = (n, d) => (d ? Math.round((n / d) * 1000) / 10 : 0);

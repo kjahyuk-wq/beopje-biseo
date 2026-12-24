@@ -52,7 +52,7 @@ export { CAUTION, NO_KEY, ToolError };
 function checkupOf(home) {
   const r = batchResult(home.org);
   if (r) return withAnnexFees(home, r);
-  const around = [home.sidoName, ...snapshotSigungu(home.sidoName)].filter((o) => batchResult(o));
+  const around = [...(batchResult(home.sidoName) ? [home.sidoName] : []), ...snapshotSigungu(home.sidoName)];
   throw new ToolError(`“${home.org}”의 검진 결과가 저장본에 없습니다.`
     + (around.length ? ` ${home.sidoName}에서 결과가 있는 곳: ${around.slice(0, 40).join(', ')}${around.length > 40 ? ' 등' : ''}` : ' 시·군·구 이름을 다시 확인해 주세요.'));
 }
