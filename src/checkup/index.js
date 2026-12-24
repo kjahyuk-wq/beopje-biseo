@@ -972,6 +972,9 @@ export function baseMayFor(articles, lawRefs, terms, home, sentence = '') {
     if (!art) continue;
     const text = hang ? (art.text.split(/(?=[①-⑳])/).find((p) => p.startsWith(String.fromCharCode(0x2460 + Number(hang) - 1))) ?? art.text) : art.text;
     if (canOwn(text, terms, shorts, home)) return true;
+    // 기금의 재원ㆍ비율을 넘긴 위임이고 같은 조가 그 기금을 “설치할 수 있다”고 했으면 조건부 (공유재산법 시행령 제10조의4 ← 법 제18조의2②3호, ①이 “설치할 수 있다”, 2026. 12. 24.)
+    const funds = terms.filter((w) => /[가-힣]{3,}기금$/.test(w));
+    if (hang && funds.length && canOwn(art.text, funds, shorts.filter((w) => /기금$/.test(w)), home) && !mustOwn(art.text, funds, home)) return true;
     if (relief && hang && reliefMay(text)) return true;
   }
   // 시행령이 근거 조항을 적지 않았으면(“지방자치단체에 설치하는 과학기술전문 자문기구 … 의 구성 및 운영에 관한 사항은 … 조례로”, 과학기술기본법 시행령 제9조)
@@ -1101,6 +1104,8 @@ export function delegations(law, home) {
       // 교육감·교육청 사무는 교육청 조례 몫 (조례 문장에 “교육감”이 없어도 그 일을 맡은 항의 주어로 가린다)
       if (eduOnly(a.text, sentence)) continue;
       if (sidoOnlyWork(law.name, sentence, home)) continue;
+      const merged = mergedCity(sentence);
+      if (merged && !(home.level === 'sigungu' ? /시$/.test(home.org) : /통합/.test(home.org))) continue;
       // 가리킨 항의 주어로 나열한 기관장에 도지사가 없고 특별시장·광역시장만 있으면 시·군을 둔 도 본청 몫이 아니고,
       // 구청장(자치구)이 없고 시장·군수만 있으면 자치구 몫이 아니다
       // (주차장법 제9조① “… 특별시장ㆍ광역시장, 시장ㆍ군수 또는 구청장이나 … 수탁자는” — 도지사 없음,
@@ -1113,6 +1118,19 @@ export function delegations(law, home) {
         if (autonomousGu(home) && /(?:^|[ㆍ\s])(?:시장|군수)(?=[ㆍ\s]|$)/.test(refHeads) && !/구청장|자치구/.test(refHeads)
           && !wide.gu.some((w) => refHeads.includes(w))) continue;
       }
+      // 위임 문장의 주어가 기관장을 나열했으면 거기 없는 기관의 몫이 아니다 — 국토계획법 제70조①(구청장 없음, 자치구 63곳에 떴다), 수도법 제55조③(구청장 없음ㆍ광역시의 군수 제외),
+      // 주차장법 제15조① “특별시장ㆍ광역시장, 시장ㆍ군수 또는 구청장이 설치한 노외주차장의 관리ㆍ운영”(도지사 없음) (2026. 12. 24.)
+      const heads = headList(sentence, defs);
+      if (heads && !wide.do.concat(wide.gu).some((w) => heads.names.includes(w))) {
+        if ((generalDo(home) || siGunSpecialDo(home)) && !/도지사/.test(heads.names)) continue;
+        if (generalDo(home) && /특별자치도지사/.test(heads.names) && !/(?<!특별자치)도지사/.test(heads.names)) continue;
+        if (autonomousGu(home) && /시장|군수/.test(heads.names) && !/구청장/.test(heads.names)) continue;
+        if (metroGun(home) && heads.noMetroGun) continue;
+      }
+      // “문화관광형시장의 신청절차, 지정대상 및 지정절차 … 조례로”(전통시장법 제13조④) — 같은 조가 시장ㆍ군수ㆍ구청장만 지정하게 했으면 시ㆍ군을 둔 도 몫이 아니다
+      const picked = sentence.match(/^[①-⑳]?\s*([가-힣]{4,})의\s[^.]{0,40}?지정절차/)?.[1];
+      if (picked && home.level === 'sido' && !singleTier(home) && !/(?:특별시|광역시)$/.test(home.org)
+        && new RegExp(`(?:^|[①-⑳]\\s*)시장ㆍ군수ㆍ구청장은\\s[^.]{0,120}?${escRe(picked)}을\\s*지정할\\s*수\\s*있`).test(a.text.replace(/·/g, 'ㆍ'))) continue;
       // 자치구는 도시·군계획조례·건축조례를 두지 않고(광역시·특별시 조례가 정함), “…시 또는 군의 조례”처럼 구를 뺀 위임도 자치구 몫이 아니다
       // (전국 실측: 국토계획법 시행령 제82조·건축법 시행령 제24조·제81조·도시공원법 제12조가 자치구 65곳에 거의 모두 걸림)
       if (autonomousGu(home) && notForGu(sentence)) continue;
@@ -1194,7 +1212,8 @@ export function delegations(law, home) {
       const ownMay = !fixed && (canPara || hangCan || others.some((x) => canOwn(x, words, shorts, home)));
       // 임의 제도 — 같은 조가 그 제도 자체를 “설치할 수 있다”·“둘 수 있다”·“지정·운영·지원·조성할 수 있다”로 정한 것 (2026. 12. 2. 사용자 판단)
       // 그 제도를 두지 않았으면 조례가 없어도 된다. 보여 줄 이름은 위임 문장·조 제목에서 잡은 주제어 (옥외광고물법 제6조의2 옥외광고발전기금 꼴)
-      const instName = [...terms, ...named].find(topicOk) ?? null;
+      const firstName = [...terms, ...named].find(topicOk) ?? null;
+      const instName = (firstName && NAMED_BODY.test(firstName) ? null : mayBody(terms, sentence, a.text)) ?? firstName;
       // 주제어에 조사 “의”가 붙어 잡힌 것(“주민자치회의 구성” → 주민자치회의)은 떼어 보여 준다 — 본문에 뗀 이름이 따로 나올 때만
       const mayInst = !residualClause && ownMay && instName && MAY_INST.test(unparen(a.text))
         ? (/의$/.test(instName) && new RegExp(escRe(instName.slice(0, -1)) + '(?:을|를|은|는|이|가|에|\\()').test(a.text) ? instName.slice(0, -1) : instName) : null;
@@ -1239,7 +1258,7 @@ export function delegations(law, home) {
             ? '우리 관할에 그 구역이 지정·설정돼 있는지 확인하세요 (장관·도지사가 정하는 것이라 해마다 바뀔 수 있습니다)'
             //   “해당 ○○관리청이 속해 있는 지방자치단체의 조례”: 군·자치구는 그 대상의 관리청인지 확인 (ownerAsk)
             //   “제N항 단서에 규정된 ○○의 범위는 조례로”이고 그 단서가 예외: 예외에 드는 사람·대상이 있는지 확인 (exceptionAsk)
-            : ownerAsk(sentence, home) ?? exceptionAsk(a.text, sentence)
+            : merged ?? noSchoolAsk(a.text, sentence, home) ?? ownerAsk(sentence, home) ?? exceptionAsk(a.text, sentence)
               // “제2항에 따라 지정된 지질공원은 … 조례로 정하는 바에 따라 관리ㆍ운영한다”(자연공원법 제36조의3③) — 지정된 것이 있는 곳만
               ?? (!MUST.test(sentence) && /에\s*따라\s*(?:지정|인증|선정|고시)된\s/.test(unparen(lead)) ? '이 위임은 그 대상이 우리 관할에 지정·인증돼 있을 때 필요합니다 — 있는지 확인하세요' : null);
       // 시행령이 근거로 든 본법 조항 (“법 제66조의11제6항에 따라 … 지역안전협의회를 둔다”) — 본법이 “할 수 있다”면 조건부 (runCheckup에서 본다)
@@ -1294,7 +1313,43 @@ function ownerAsk(sentence, home) {
   const name = m[0].match(/(?:해당|그)\s*([가-힣ㆍ]{1,15}(?:청|권자|기관))/)?.[1] ?? '관리청';
   return `우리 기관이 이 위임 대상의 ${name}인지 확인하세요 — 법령은 그 ${name}이 속한 지방자치단체에만 조례를 맡깁니다. 우리가 맡은 것이 법령(시행령 등)이 정한 대상에 들면 조례로 정해야 합니다`;
 }
+const HEAD_WORD = '(?:특별시장|광역시장|통합특별시장|특별자치시장|특별자치도지사|도지사|시장|군수|(?:자치구의\\s*)?구청장)';
+const HEAD_LIST = new RegExp(`^(${HEAD_WORD}(?:\\s*(?:ㆍ|,|및|또는)\\s*${HEAD_WORD})+)\\s*(?:은|는|(?:이|가)\\s*설치한)\\s`);
+/** 위임 문장이 기관장 나열로 시작하면 { names, noMetroGun: “광역시의 군수는 제외한다” } — 하나만 적었거나 다른 말이 섞이면 null */
+function headList(sentence, defs) {
+  const raw = String(sentence).replace(/[·‧]/g, 'ㆍ').replace(/^\s*[①-⑳]?\s*/, '');
+  const m = unparen(expandHeads(raw, defs)).match(HEAD_LIST);
+  return m ? { names: m[1], noMetroGun: /^[^.]{0,120}?군수\(광역시의\s*군수는\s*제외한다\)/.test(raw) } : null;
+}
+/** “제2항에 따른 통합교육훈련의 방법 … 관계 시ㆍ도의 조례로”(지방공무원 교육훈련법 제8조④) — 가리킨 항이 “○○을 설치하지 아니한 시ㆍ도의 경우”로 시작하면 그런 곳인지 묻는다 */
+function noSchoolAsk(text, sentence, home) {
+  if (home?.level !== 'sido') return null;
+  const m = refParas(text, sentence).map((p) => String(p).match(/^\s*[①-⑳]?\s*([가-힣]{3,20})(?:을|를)\s*설치하지\s*아니한\s*시[ㆍ·]도의\s*경우/)).find(Boolean);
+  return m ? `${m[1]}${josa(m[1], '을', '를')} 두지 않은 시·도나 다른 시·도의 교육을 함께 맡은 시·도에 필요한 위임입니다 — 우리가 해당하는지 확인하세요` : null;
+}
+/**
+ * 통합ㆍ구 폐지로 생긴 시에만 맡긴 위임 — “도농 복합형태의 시, 자치구가 아닌 구를 폐지한 시 또는 2개 이상의 지방자치단체가 하나로 합쳐져 … 된 시에 설치하는 한시기구”
+ * (행정기구 정원기준 규정 제32조①). 도ㆍ군ㆍ자치구에는 해당이 없고, 시도 대부분 해당하지 않아 물어본다. 전국 208곳에 떴다(2026. 12. 24. 재검진)
+ */
+function mergedCity(sentence) {
+  return /합쳐져[^.]{0,40}?된\s*시에\s*(?:설치|두)/.test(String(sentence ?? ''))
+    ? '통합으로 생긴 시이거나 자치구가 아닌 구를 폐지한 시에만 필요합니다 — 우리 시가 해당하고 그 특례에 따른 한시기구나 한시정원을 두었는지 확인하세요' : null;
+}
 /** 그 제도 자체를 두는 일을 고를 수 있게 한 말 — 임의 제도 (설치·둘·지정·운영·지원·조성할 수 있다) */
+/**
+ * “○○위원회를 둘 수 있다”의 그 기관 이름 — 조 제목의 앞 낱말(“지방자치단체에 가장 유리하게 입찰한 자 …”, “아동학대의 예방과 …”)을 제도 이름으로 잡으면
+ * 어느 조례에나 나오는 말이라 전국 모두에 ‘확인할 것’으로 떴다(지방계약법 시행령 제42조의3⑤ 243곳, 아동복지법 제22조⑥ 241곳, 2026. 12. 24. 재검진).
+ * 위임 문장에 나온 기관 이름 가운데 같은 조가 둘 수 있다고 한 것만. “청소년육성 전담기구”처럼 띄어 쓴 이름은 앞 낱말까지
+ */
+function mayBody(terms, sentence, text) {
+  for (const w of terms) {
+    if (w.length < 4 || !NAMED_BODY.test(w) || !sentence.includes(w)) continue;
+    const front = sentence.match(new RegExp(`([가-힣]{2,})\\s+${escRe(w)}`))?.[1];
+    const name = front && terms.includes(front) ? `${front} ${w}` : w;
+    if (new RegExp(`${escRe(name)}(?:\\([^)]*\\))?(?:을|를)\\s[^.]{0,40}?(?:둘|설치|운영|지정|구성)[^.]{0,8}수\\s*있`).test(text)) return name;
+  }
+  return null;
+}
 const MAY_INST = /(?:설치|둘|두거나|지정|운영|지원|조성|설립)\S{0,6}\s*수\s*있(?:다|으며|고)/;
 /**
  * 위임 대상을 특정 대상으로 좁힌 위임에서 그 대상 이름 — 도로법 제52조
@@ -1983,7 +2038,15 @@ export async function resolveBareNames(allCites, laws, names = [], mainNames = n
   const flat = (s) => compact(s).replace(/[·‧∙•]/g, 'ㆍ');
   const resolve = async (raw, guess) => {
     const cands = bareNameCandidates(raw);
-    for (const n of cands) { const hit = await find(n).catch(() => null); if (hit) return { name: hit.renamedFrom || hit.abbrev ? n : hit.law.name, hit }; }
+    // 짐작한 이름 그대로 지난 판이 있으면(폐지ㆍ이름 바뀜) 그 이름이다 — 뒷부분만 같은 현행 법으로 넘어가지 않는다. 조회를 못 하면 짐작한 대로 둔다(2026. 12. 24.)
+    for (const n of cands) {
+      let hit;
+      try {
+        hit = await find(n);
+        if (!hit && flat(n) === flat(guess)) { const st = await status(n); if (st && (st.past.length || st.upcoming)) return { name: n, hit: null }; }
+      } catch { return null; }
+      if (hit) return { name: hit.renamedFrom || hit.abbrev ? n : hit.law.name, hit };
+    }
     // 현행에 없으면 지난 판이 있는 이름으로 — 폐지된 「토지구획정리사업법」, 「도시저소득주민의 주거환경개선을 위한 임시조치법」
     for (const n of cands) { const st = await status(n).catch(() => null); if (st && (st.past.length || st.upcoming)) return { name: n, hit: null }; }
     // 끝내 없으면 조례가 적은 글자대로 — “운영에관한법률”처럼 잘라 보이지 않게(“공무원직장협의회설립·운영에관한법률”: “의”를 빠뜨린 것)
@@ -2491,6 +2554,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   const isPurpose = (a) => a?.label === '제1조' || /^목적$/.test(a?.title ?? '');
   const famOf = (x) => [x.c.name, laws.get(x.c.name)?.law?.name].filter(Boolean).map(family);
   // 기관·시설 이름이 아니라 그 사무의 내용(기준·범위·정원 …)을 가리키는 주제어
+  const FEE_WORD = /과태료|사용료|수수료|점용료|대부료|이용료/;
   const ABSTRACT = /(기준|범위|정원|사항|방법|절차|요건|대상|종류|비율|한도|기간|분장사무)$/;
   // 법령 묶음(본법·시행령)의 조문 — 나머지 위임의 기관을 법령이 “둔다”고 못 박았는지 볼 때
   // 묶음마다 한 번만 모은다 (위임 조항마다 법령 전체를 다시 거르지 않게)
@@ -2585,6 +2649,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         continue;
       }
       if (gaps.some((g) => g.law === r.law.name && g.label === d.label)) continue;
+      // “이 법 시행에 필요한 사항은 … 조례로 정한다” — 무엇을 정하라는 위임이 아니라, 그 법을 목적 조에서 근거로 삼은 조례가 있으면 정한 것이다(공직자윤리법 제21조, 2026. 12. 24.)
+      if (/이\s*(?:법|영)(?:의)?\s*시행에\s*(?:관하여\s*)?필요한\s*사항은/.test(d.sentence) && purposeOrds.get(family(r.law.name))?.size) { covered.add(ck); continue; }
       // 주제어가 우리 자치법규(제명·조문 어디든)에 이미 나오면 조 번호만 안 적었을 가능성이 커서 공백으로 보지 않는다
       // (자치법규 목록을 시험으로 일부만 읽었으면 판단하지 않는다)
       if (limit) continue;
@@ -2626,8 +2692,16 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         if (ref) {
           // 조 제목과 위임한 항의 대상이 다를 수 있다(119구조대와 119시민수상구조대).
           const subject = d.sentence.match(/([가-힣0-9]{4,})의\s*(?:운영|설치|구성|관리)/)?.[1];
-          const found = articleCites.some(({ ord }) => {
+          // “연간 회의 총일수와 … 회기는 … 조례로” ← 「○○시의회 회기운영 등에 관한 조례」 — 정하라는 대상이 그 조를 인용한 조례의 제명에 있다(지방자치법 제56조②)
+          const given = d.sentence.match(/([가-힣]{2,})(?:은|는)\s*(?:해당\s*|그\s*)?(?:지방자치단체의\s*)?조례로\s*정/)?.[1];
+          const found = articleCites.some(({ ord, c }) => {
             const title = nameKey(ord.name);
+            if (given && !GENERIC.test(given) && !ABSTRACT.test(given) && title.includes(given)) return true;
+            // 조 제목이 흔한 말뿐이면(“과태료의 부과”, “사용료”) 그 조를 인용한 우리 조의 제목이 같은 말인지로 (옥외광고물법 시행령 제55조, 공유재산법 시행령 제14조)
+            if (!d.hang && !keys.length && FEE_WORD.test(d.title)) {
+              const head = nameKey((artHeads.get(ord.mst) ?? []).find(([l]) => l === c.article?.label)?.[1] ?? '');
+              if (head.includes(d.title.match(FEE_WORD)[0])) return true;
+            }
             if (plan?.bare) return title.includes(plan.bare) && title.includes(plan.act);
             // 찾을 낱말이 없는 위임은 문장의 대상(“공무원의 복무에 필요한 사항” → 복무)이 인용한 조례 제명에 들었는지로 본다
             // (지방공무원법 제59조 “위임규정” ← 「대전광역시의회 지방공무원 복무 조례」 오탐, 2026. 12. 12. 리더 검토)
