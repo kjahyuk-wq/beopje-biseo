@@ -19,6 +19,8 @@ const law = { name: '가짜법', articles: [
   article(9, '과태료의 부과', '과태료의 부과기준은 별표 8의 범위에서 해당 지방자치단체의 조례로 정한다.'),
   article(10, '사용료', '연간 사용료는 평정가격의 1천분의 10 이상의 범위에서 지방자치단체의 조례로 정한다.'),
   article(11, '개회와 회의일수', '② 연간 회의 총일수와 정례회 및 임시회의 회기는 해당 지방자치단체의 조례로 정한다.'),
+  article(12, '정원의 관리', '① 정원을 책정하여야 한다. 이 경우 공무원종류별 정원책정기준은 해당 지방자치단체의 조례로 정한다.'),
+  article(13, '정원의 관리', '① 정원을 책정하여야 한다. 이 경우 공무원종류별 한시정원기준은 해당 지방자치단체의 조례로 정한다.'),
   article(21, '위임규정', '이 법 시행에 필요한 사항은 대통령령 또는 지방자치단체의 조례로 정한다.'),
 ] };
 const clauses = [
@@ -26,8 +28,9 @@ const clauses = [
   '「가짜법」 제9조에 따른 부과기준은 별표와 같다.',
   '「가짜법」 제10조에 따라 시장은 필요한 조치를 한다.',
   '「가짜법」 제11조에 따른 사항은 다음과 같다.',
+  '「가짜법」 제12조 및 제13조에 따라 별표와 같다.',
 ];
-const titles = ['목적', '과태료의 부과기준', '위원', '회의'];
+const titles = ['목적', '과태료의 부과기준', '위원', '회의', '정원책정기준'];
 // 전체 검진은 조례가 100건 미만이면 멈추므로 나머지는 인용이 없는 조례로 채운다.
 const list = Array.from({ length: 100 }, (_, i) => ({
   자치법규ID: String(i + 1), 자치법규일련번호: String(i + 1), 지자체기관명: org,
@@ -132,6 +135,7 @@ test('재난안전법 제11조의 지역위원회는 안전관리위원회 조�
   assert.ok(localNamed(law, d, '철원군 재난 및 안전관리 기본 조례', '안전관리위원회의 구성'));
   assert.ok(!localNamed(law, d, '태백시 안전관리민관협력위원회 구성 및 운영 조례', '목적'));
   assert.ok(!localNamed(law, { jo: 12, joSub: 2 }, '태백시 안전관리위원회 운영 조례', '목적'));
+  assert.ok(localNamed('옥외광고물 등의 관리와 옥외광고산업 진흥에 관한 법률', { jo: 6, joSub: 2 }, '강릉시 옥외광고정비기금 설치 및 운용 조례', '목적'));
   assert.ok(!localNamed('자연재해대책법', d, '태백시 안전관리위원회 운영 조례', '목적'));
 });
 
@@ -144,4 +148,17 @@ test('여비 가산징수 절차: 여비 조례에 절차까지 있으면 정한
   assert.equal(travelPenalty(law, d, [ord('춘천시 공무원 여비 조례', amount), ord('대전광역시 지방공무원 여비 조례', full)]).done, true);
   assert.equal(travelPenalty(law, d, [ord('고성군 공무국외출장 규칙', full)]), null);
   assert.equal(travelPenalty(law, { jo: 18, joSub: 5 }, [ord('춘천시 공무원 여비 조례', full)]), null);
+});
+
+test('인용한 조례에 위임한 대상을 제목으로 단 조가 있으면 정한 것 — 없으면 공백으로 남긴다 (정원책정기준)', () => {
+  assert.equal(gap(12), undefined);
+  assert.ok(gap(13));
+});
+
+test('“인구 50만명 이상의 시의 조례”는 일반 시에만 조건을 붙인다 (자동차관리법 제53조③)', async () => {
+  const { bigCityOnly } = await import('../src/checkup/index.js');
+  const s = '필요한 사항은 특별시ㆍ광역시ㆍ특별자치시ㆍ도(특별자치도를 포함한다) 또는 인구 50만명 이상의 시의 조례로 정한다.';
+  for (const org of ['강원특별자치도 태백시', '경기도 수원시']) assert.ok(bigCityOnly(s, org), org);
+  for (const org of ['대전광역시', '세종특별자치시', '전남광주통합특별시', '충청북도', '충청북도 단양군', '대전광역시 서구']) assert.ok(!bigCityOnly(s, org), org);
+  assert.ok(!bigCityOnly('필요한 사항은 시의 조례로 정한다.', '경기도 수원시'));
 });

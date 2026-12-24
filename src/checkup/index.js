@@ -1705,7 +1705,10 @@ export function bestCiting(citing, lawName) {
 }
 // 법이 붙인 두루 이름(“지역위원회”)을 조례는 제 이름으로 둔다 — 「재난 및 안전관리 기본법」 제11조⑤의 지역위원회는 안전관리위원회(①)이고, 실무조정위원회(③)는 “둘 수 있다”
 // (태백시·고양시 「안전관리위원회 운영 조례」 제1조가 제11조를 들고 실무위원회까지 정했는데 공백이라 하던 것, 전국 약 100곳, 2026. 12. 24.)
-const LOCAL_NAME = { 재난및안전관리기본법: { '11-0': '안전관리위원회' } };
+// 옥외광고발전기금(옥외광고물법 제6조의2)은 옛 이름 옥외광고정비기금 조례로 남아 있는 곳이 많다
+const LOCAL_NAME = { 재난및안전관리기본법: { '11-0': '안전관리위원회' }, 옥외광고물등의관리와옥외광고산업진흥에관한법률: { '6-2': '옥외광고정비기금' } };
+/** “인구 50만명 이상의 시의 조례로 정한다”(자동차관리법 제53조③) — 인구 자료가 없어 빼지 않고 조건을 적는다. 도·광역시·군·자치구에는 붙이지 않는다 (삼척시·태백시 등 32곳, 2026. 12. 24.) */
+export const bigCityOnly = (sentence, org) => /시$/.test(org ?? '') && !/(?:특별|광역|특별자치|통합특별)시$/.test(org) && /인구\s*50만\s*명?\s*이상(?:인|의)\s*시의\s*조례/.test(sentence ?? '');
 /** 위임을 정한 조례인가 — 그 조를 인용한 조례의 제명이나 인용한 조의 제목에 제 이름의 기관이 든 것 (민관협력위원회는 다른 기관이다) */
 export function localNamed(lawName, d, ordName, head = '') {
   const name = LOCAL_NAME[nameKey(lawName)]?.[`${d.jo}-${d.joSub || 0}`];
@@ -2731,6 +2734,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
             const title = nameKey(ord.name);
             if (localNamed(r.law.name, d, ord.name, (artHeads.get(ord.mst) ?? []).find(([l]) => l === c.article?.label)?.[1])) return true;
             if (given && !GENERIC.test(given) && !ABSTRACT.test(given) && title.includes(given)) return true;
+            // “공무원종류별 정원책정기준은 … 조례로” ← 인용한 정원 조례의 “제3조(정원책정기준)” (정원기준 규정 제24조, 원주시·통영시·가평군, 2026. 12. 24.)
+            if (given?.length >= 5 && !GENERIC.test(given) && (artHeads.get(ord.mst) ?? []).some(([, t]) => nameKey(t ?? '').includes(given))) return true;
             // 조 제목이 흔한 말뿐이면(“과태료의 부과”, “사용료”) 그 조를 인용한 우리 조의 제목이 같은 말인지로 (옥외광고물법 시행령 제55조, 공유재산법 시행령 제14조)
             if (!d.hang && !keys.length && FEE_WORD.test(d.title)) {
               const head = nameKey((artHeads.get(ord.mst) ?? []).find(([l]) => l === c.article?.label)?.[1] ?? '');
@@ -2869,6 +2874,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         // “조례로 정하는 바에 따라 … 지급한다ㆍ관리하여야 한다” 꼴은 그 일을 다루는 다른 조례(복무ㆍ주차장 조례)에 이미 들어 있기 쉽다 — 이 법령을 인용한 조례가 있으면 확인할 것으로
         //   법제처가 ‘미마련’으로 본 것은 아래 마련현황 대조에서 다시 고칠 것으로 (우리 판단 — 2026. 12. 16. 구 대조: 「지방공무원 수당 등에 관한 규정」 제18조의5는 복무 조례 제19조, 「주차장법」 제17조는 주차장 조례 제8조로 법제처가 마련 처리)
         : d.byOrd && !d.optional && !baseMay && !d.ask && !otherAsk && citing.length ? { ask: `법이 “조례로 정하는 바에 따라” 하라고 한 일입니다. 이 법령을 인용한 「${bestCiting(citing, r.law.name).ord.name}」 같은 조례에 이미 들어 있을 수 있으니 확인하세요`, byOrdAsk: true } : {};
+      if (!d.optional && !d.ask && !otherAsk && bigCityOnly(d.sentence, home?.org)) partialAsk.ask = `${partialAsk.ask ? `${partialAsk.ask}. ` : ''}인구 50만명 이상의 시만 해당합니다. 그보다 작으면 시ㆍ도 조례를 따릅니다`;
       // 임의 제도인데 그 제도 이름이 우리 다른 자치법규 본문에 나오면(둔 흔적) 참고로 내리지 않고 확인할 것으로 둔다 — 놓침 막기
       const traced = d.optional && d.mayInst && mayInstTrace(d.mayInst, texts);
       const guide = traced ? { ask: mayInstTraceText(d.mayInst) }
