@@ -35,32 +35,40 @@ export function numberedItems(text) {
   s = s.slice(end + 2);
   const stop = s.search(/[②-⑳]/);
   if (stop >= 0) s = s.slice(0, stop);
-  const find = (n, from) => { const re = new RegExp(`(?<!\\d)${n}\\.\\s*`, 'g'); re.lastIndex = from; const m = re.exec(s); return m ? { i: m.index, j: m.index + m[0].length } : null; };
+  const find = (n, from) => { const re = new RegExp(`(?<!\\d|\\d의|(?:19|20)\\d\\d\\.\\s?(?:\\d{1,2}\\.\\s?)?)${n}\\.\\s*`, 'g'); /* 날짜(“2026. 2. 3.”)와 가지호(“2의2.”)의 숫자는 아니다 */ re.lastIndex = from; const m = re.exec(s); return m ? { i: m.index, j: m.index + m[0].length } : null; };
   const out = [];
   let cur = find(1, 0);
   for (let k = 1; cur && k <= 30; k++) {
     const next = find(k + 1, cur.j);
-    out.push(s.slice(cur.j, next ? next.i : undefined).replace(/\s+/g, ' ').trim());
+    for (const x of s.slice(cur.j, next ? next.i : undefined).split(/(?<!\d)\d+의\d+\.\s*/)) out.push(x.replace(/\s+/g, ' ').trim()); // 가지호(“1의2.”)도 한 항목
     cur = next;
   }
   return out.filter(Boolean);
 }
 
+const hangsOf = (t) => String(t).split(/(?=[①-⑳])/);
+const skips = (h) => /다음\s*각\s*호/.test(h) && /비용\s*추계서?[^.]*(?:생략|작성하지\s*아니)/.test(h);
 /** 기관 비용추계 조례 원문 → 작성 항목·제외 사유·서식 이름 (원문에 있는 것만) */
 export function costRuleOf(rule, ord) {
   if (!rule || !ord) return null;
   const arts = ord.articles ?? [];
   const body = (a) => String(a.text ?? '').replace(/^제\d+조(?:의\d+)?\s*\([^)]*\)\s*/, '');
   const itemsArt = arts.find((a) => /비용\s*추계서에는[^.]*다음\s*각\s*호/.test(a.text));
-  const exemptArt = arts.find((a) => a.label === rule.facts?.exemptArt) ?? arts.find((a) => /제외|예외/.test(a.title ?? '') && /비용\s*추계/.test(a.text));
-  const form = itemsArt ? body(itemsArt).match(/별지\s*(?:제\s*\d+\s*호\s*)?서식/)?.[0].replace(/\s+/g, ' ') ?? null : null;
+  const exemptArt = arts.find((a) => a.label === rule.facts?.exemptArt) ?? arts.find((a) => /제외|예외/.test(a.title ?? '') && /비용\s*추계/.test(a.text))
+    ?? arts.find((a) => hangsOf(body(a)).some(skips)); // “다음 각 호 … 비용추계서 작성을 생략할 수 있다”(충청북도 입법에 관한 조례 제11조제4항, 2026. 12. 23.)
+  const exemptText = exemptArt ? hangsOf(body(exemptArt)).find(skips) ?? body(exemptArt) : '';
+  // 각 호가 아니라 문장으로 적은 항목 — “비용추계서에는 비용발생 요인, 비용추계의 전제 및 결과, 재원조달방안, 작성자 등이 포함되어야 한다”
+  const inline = itemsArt ? null : arts.map((a) => ({ a, m: body(a).match(/비용\s*추계서에는\s*([^.①-⑳]*?)\s*등?(?:이|을|를|가)\s*포함(?:되어야|하여야|한다|된다)/) })).find((x) => x.m && /,/.test(x.m[1]));
+  const formAny = arts.map((a) => body(a).match(/비용\s*추계서[^.①-⑳]{0,60}?(별지\s*(?:제\s*\d+\s*호\s*)?서식)/)?.[1]).find(Boolean);
+  const reasonAt = arts.map((a) => body(a).match(/(별지\s*(?:제\s*\d+\s*호\s*)?서식)[^.①-⑳]{0,10}사유서/)?.[1]).find(Boolean);
+  const form = itemsArt ? body(itemsArt).match(/별지\s*(?:제\s*\d+\s*호\s*)?서식/)?.[0].replace(/\s+/g, ' ') ?? null : formAny?.replace(/\s+/g, ' ') ?? null;
   const reasonForm = (ord.annexes ?? []).find((t) => /미첨부|사유서/.test(`${t.title} ${t.text ?? ''}`));
   return {
     name: rule.name, link: rule.link,
-    items: itemsArt ? numberedItems(body(itemsArt)) : [], itemsAt: itemsArt?.label ?? null, form,
+    items: itemsArt ? numberedItems(body(itemsArt)) : inline ? inline.m[1].split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean) : [], itemsAt: itemsArt?.label ?? inline?.a.label ?? null, form,
     formLink: form ? (ord.annexes ?? []).find((t) => /서식/.test(t.kind ?? '') || /서식|별지/.test(t.title ?? ''))?.download ?? null : null,
-    exempt: exemptArt ? numberedItems(body(exemptArt)) : [], exemptAt: exemptArt?.label ?? null,
-    reasonForm: reasonForm ? reasonForm.title : null,
+    exempt: exemptArt ? numberedItems(exemptText) : [], exemptAt: exemptArt?.label ?? null,
+    reasonForm: reasonForm ? reasonForm.title : reasonAt?.replace(/\s+/g, ' ') ?? null,
   };
 }
 
@@ -137,7 +145,7 @@ export async function costAttachments({ home, bill, reason, which = '둘 다', a
     ...(which !== '미첨부 사유서' ? [costEstimateDoc({ org: home.org, bill, reason, author, rule })] : []),
     ...(which !== '비용추계서' ? [costReasonDoc({ org: home.org, bill, reason, author, rule })] : []),
   ];
-  const base = stem ?? `${kstStamp()}_${safeFileName(bill).slice(0, 80)}`;
+  const base = stem ?? `${kstStamp()}_${safeFileName(bill).slice(0, 50)}`;
   const files = docs.map((d) => ({ 종류: d.title, name: `${base}_${d.title.replace(/\s+/g, '')}_서식확인필요.hwpx` }));
   const made = emitHwpx(files, (...tmps) => docs.forEach((d, k) => writeNoticeHwpx(tmps[k], { numberLine: '', title: d.title, blocks: d.blocks, lines: d.lines })), { inline });
   return {
@@ -162,7 +170,7 @@ async function costDocsHwpx(args) {
   const which = str(args.docs) || '둘 다';
   const a = args.author && typeof args.author === 'object' ? args.author : {};
   const author = Object.fromEntries([['org', a.org], ['dept', a.dept], ['rank', a.rank], ['name', a.name]].map(([k, v]) => [k, str(v)]).filter(([, v]) => v));
-  const { made, out, notes } = await costAttachments({ home, bill, reason: args.reason, which, author, inline: args.return_file === true });
+  const { made, out, notes } = await costAttachments({ home, bill, reason: args.reason, which, author, inline: [true, 'true'].includes(args.return_file) });
   return withFiles({
     의안명: bill, 지자체: home.org, ...(home.note ? { 이름_읽은_방법: home.note } : {}),
     결과: `한글 파일 ${made.length}개를 만들었습니다.`,

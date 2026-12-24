@@ -36,7 +36,9 @@ export function replayProvider({ aiOff = false, example = false } = {}) {
     name: 'replay',
     model: `저장된 AI 답 (${s.model}, ${s.date})`,
     async generateJson(req) {
-      const hit = s.data[replayKey(req)];
+      // “N번 개정됨”은 현행 판까지 세도록 바로잡아 하나 늘었다(2026. 12. 23.) — 그 전에 받아 둔 답도 찾게 하나 적은 수로 한 번 더
+      const fewer = String(req.user ?? '').replace(/(이 조례 시행 뒤 이 법령은 )(\d+)(번 개정됨)/, (_, a, n, b) => `${a}${n - 1}${b}`);
+      const hit = s.data[replayKey(req)] ?? s.data[replayKey({ ...req, user: fewer })];
       // 시연 점검(2026. 11. 21.): ④ 결과의 “제정안 만들기 →”, ① 다른 법의 “이 개정에 맞춰 고치기”처럼 예시 밖 요청은 여기서 끝난다 — 무엇을 하면 되는지 짧게
       // 서버 AI를 꺼 둔 서버(AI_MODE=off): 새 요청은 설치한 분이 아니라 본인 키로
       // 예시 작업(키가 있어도 저장된 답만): 저장된 답이 없으면 AI를 부르지 않고 까닭을 알린다

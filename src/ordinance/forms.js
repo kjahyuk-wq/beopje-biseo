@@ -12,6 +12,7 @@
  * (인재개발원 학칙 별지 서식 개정, 2026. 12. 4.)
  */
 import { eulReul, euroRo, iGa, finalConsonant, eunNeun } from './josa.js';
+import { innerQuotes } from './render.js';
 import { getAnnex } from '../law/api.js';
 import { isAnnexEntry, attachmentsOf, hasAttachmentSource } from './annex.js';
 
@@ -150,7 +151,7 @@ export function buildFormAmendment(all) {
     .map((g) => {
       const labels = [...new Set(g.labels)].sort((a, b) => formNo(a) - formNo(b));
       const where = (labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} 및 ${labels.at(-1)}`) + (g.at ? ` ${g.at}` : '');
-      return `${where} 중 “${g.find}”${eulReul(g.find)} ${labels.length > 1 ? '각각 ' : ''}“${g.replace}”${euroRo(g.replace)} 한다.`;
+      return `${where} 중 “${innerQuotes(g.find)}”${eulReul(g.find)} ${labels.length > 1 ? '각각 ' : ''}“${innerQuotes(g.replace)}”${euroRo(g.replace)} 한다.`;
     })
     .concat(formInsertLine(all.filter(isFormInsert)));
 }

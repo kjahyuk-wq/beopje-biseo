@@ -124,7 +124,7 @@ function formCites(masked) {
 export function definitions(text) {
   const out = [];
   const t = String(text ?? '');
-  for (const m of t.matchAll(/\(\s*이하\s*[“”"‘’'″]\s*「?([^“”"‘’'″」]{1,20}?)」?\s*[“”"‘’'″]\s*(?:이)?라(?:고)?\s*한다\.?(?:\s*이하\s*같다\.?)?\s*\)/g)) {
+  for (const m of t.matchAll(/\(\s*이하\s*(?:이\s*[조항호장절]에서(?:는)?\s*)?[“”"‘’'″]\s*「?([^“”"‘’'″」]{1,20}?)」?\s*[“”"‘’'″]\s*(?:이)?라(?:고)?\s*한다\.?(?:\s*이하\s*같다\.?)?\s*\)/g)) {
     const before = t.slice(Math.max(0, m.index - 40), m.index).match(/(?:「([^」]+)」|([^\s(),.“”"]+))\s*$/);
     out.push({ term: m[1].trim(), full: before ? (before[1] ?? before[2]) : null });
   }
@@ -480,7 +480,7 @@ export async function findCitedBy(st, applied, { annexApplied = [], home = null,
           // 같은 조례 안(findRelatedFixes)과 같은 기준 — 인용한 법령·자치법규 이름만 바꾼 곳(건강검진 정비안 등)은 조 번호·뜻이 그대로라 그대로 둬도 됨
           else if ((state === 'replaced' || state === 'partReplaced') && renameOnlyAt(l)) r = { relation: 'changed', verdict: 'ok', reason: `가리키는 ${k}${state === 'partReplaced' ? ` 가운데 ${keysText(keys)}` : ''}에서 인용한 법령 이름만 바뀝니다 — 조 번호·뜻이 그대로라 인용은 그대로 둬도 됩니다` };
           else if (state === 'rewritten' || state === 'replaced') r = { relation: 'changed', verdict: 'check', reason: `가리키는 ${k}${keys[0] !== k ? `(${keys[0]})` : ''}의 글이 바뀝니다 — 인용한 뜻이 그대로인지 보세요` };
-          else if (state) r = { relation: 'changed', verdict: 'check', reason: `가리키는 ${k} 가운데 ${keysText(keys)}${state === 'partDeleted' ? '이 삭제됩니다' : '의 글이 바뀝니다'} — 바뀐 조를 가리키므로 인용한 뜻이 그대로인지 보세요` };
+          else if (state) r = { relation: 'changed', verdict: 'check', reason: `가리키는 ${k} 가운데 ${keysText(keys)}${state === 'partDeleted' ? `${iGa(keysText(keys))} 삭제됩니다` : '의 글이 바뀝니다'} — 바뀐 조를 가리키므로 인용한 뜻이 그대로인지 보세요` };
           else {
             const sameJo = [...changes.keys()].filter((key) => { const p = keyLoc(key); return p && p.jo === l.jo && (p.joSub || 0) === (l.joSub || 0); });
             if (sameJo.length) r = { relation: 'sameArticle', verdict: 'ok', reason: `같은 조의 다른 곳(${keysText(sameJo)})만 바뀝니다 — ${k}${eulReul(k)} 가리키는 인용은 그대로 둬도 됩니다` };

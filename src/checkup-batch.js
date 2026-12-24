@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadEnv, kstToday } from './config.js';
 import { resolveHome } from './home.js';
-import { REGIONS, listSigungu, dataRangeStart, dataRange } from './law/api.js';
+import { REGIONS, listSigungu, dataRangeStart, dataRange, useLawIndex } from './law/api.js';
 import { runCheckup } from './checkup/index.js';
 import { STATS_DIR, judgedOn } from './checkup/stats.js';
 import { safeFileName } from './bill/text.js';
@@ -63,6 +63,7 @@ if (since && !/^\d{4}-\d{2}-\d{2}$/.test(since)) { console.error(`--since 날짜
 // 판정한 날(judgedAt — --rejudge는 검진일을 옛 날짜로 두므로 따로 적는다)로 본다. 파일 끝만 읽는다. 깨진 파일은 다시 검진
 const doneSince = (file) => (judgedOn(file) ?? '') >= since;
 console.log(`${orgs.length}곳 건강검진 — 결과는 ${STATS_DIR}`);
+useLawIndex({ log: (s) => console.log(s) });
 let ok = 0, fail = 0;
 for (const [i, name] of orgs.entries()) {
   let home;

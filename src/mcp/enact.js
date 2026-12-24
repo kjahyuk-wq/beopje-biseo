@@ -54,7 +54,7 @@ export function enactDraftOf(args) {
   const objs = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').map((x) => ({ label: str(x.label), title: str(x.title), text: typeof x.text === 'string' ? x.text : '' })) : []);
   const draft = { ...draft1, annexes: objs(args.annexes), forms: objs(args.forms) };
   const parsed = draft.articles.map((a) => parseArticle({ text: `${joName(a)}(${a.title}) ${a.text}` }));
-  return { draft, lines: enactLines(draft, parsed) };
+  return { draft, lines: enactLines(draft, parsed), chapters: read.chapters ?? [] };
 }
 
 async function enactmentHwpx(args) {
@@ -62,7 +62,7 @@ async function enactmentHwpx(args) {
   const mode = str(args.mode) || '제정';
   if (!MODES.includes(mode)) throw new ToolError(`mode는 ${MODES.join(' 또는 ')}입니다. 일부개정은 write_amendment_hwpx를 쓰세요.`);
   const full = mode === '전부개정';
-  const { draft, lines: body } = enactDraftOf(args);
+  const { draft, lines: body, chapters } = enactDraftOf(args);
   const a = args.author && typeof args.author === 'object' ? args.author : {};
   // 담당자 — 받은 칸만(author.json은 읽지 않는다). 비우면 서식의 빈칸(○○)
   const author = Object.fromEntries([['org', a.org], ['dept', a.dept], ['rank', a.rank], ['name', a.name]].map(([k, v]) => [k, str(v)]).filter(([, v]) => v));
@@ -87,7 +87,7 @@ async function enactmentHwpx(args) {
   // 붙임 서류(선택) — 받은 값부터 확인해 잘못 적었으면 파일을 하나도 만들지 않는다
   const costWant = str(args.cost_docs);
   if (costWant && !COST_DOCS.includes(costWant)) throw new ToolError(`cost_docs는 ${COST_DOCS.join(', ')} 가운데 하나입니다.`);
-  const inline = args.return_file === true;
+  const inline = [true, 'true'].includes(args.return_file);
   const made = emitHwpx(files, (billTmp, noticeTmp) => writeEnactPackageHwpx(pkg, billTmp, noticeTmp), { inline });
   // 비용추계서·미첨부 사유서 (src/mcp/cost.js)
   const cost = costWant ? await costAttachments({ home, bill: pkg.title, reason: draft.reason, which: costWant, author, stem: base, inline }) : null;
@@ -108,6 +108,7 @@ async function enactmentHwpx(args) {
     ...(pkg.billDoc.annexPages?.length ? { 별표_별지: pkg.billDoc.annexPages.map((p) => `${p.label} ${p.title}`) } : {}),
     ...(cost ? cost.out : {}),
     ...(alert ? { 알림: alert } : {}),
+    ...(chapters.length ? { 장_제목_알림: `장ㆍ절 제목 ${chapters.length}개는 한글 파일에 넣지 못했습니다. 한글에서 넣어 주세요: ${chapters.slice(0, 10).join(', ')}${chapters.length > 10 ? ' 등' : ''}` } : {}),
     담당자_칸: author.dept ? '입법예고문의 담당 부서 칸에 넣은 부서를 썼습니다. 전화·팩스·전자우편은 빈칸(000)입니다.' : '담당 부서를 넣지 않아 입법예고문의 담당자 칸은 빈칸(○○)입니다.',
     ...(givenDate && !noticeDate ? { 날짜_알림: `공고일 “${givenDate}”을(를) 읽지 못해 비워 두었습니다. YYYY-MM-DD로 적어 주세요.` } : {}),
     다음: '조문 점검은 start_draft_check에 같은 글을 넣어 받으세요. 이 도구는 글을 서식에 옮기기만 합니다.',

@@ -76,10 +76,13 @@ export function checkRequired(data, schema, path = '$') {
   if (schema.type === 'object') {
     if (typeof data !== 'object' || data === null || Array.isArray(data)) return [`${path}: 객체가 아님`];
     for (const k of schema.required ?? []) if (!(k in data)) errs.push(`${path}.${k}: 없음`);
-    for (const [k, s] of Object.entries(schema.properties ?? {})) if (k in data) errs.push(...checkRequired(data[k], s, `${path}.${k}`));
+    for (const [k, s] of Object.entries(schema.properties ?? {})) if (k in data && !(data[k] === null && !(schema.required ?? []).includes(k))) errs.push(...checkRequired(data[k], s, `${path}.${k}`));
   } else if (schema.type === 'array') {
     if (!Array.isArray(data)) return [`${path}: 배열이 아님`];
     data.forEach((d, i) => errs.push(...checkRequired(d, schema.items ?? {}, `${path}[${i}]`)));
-  } else if (schema.enum && !schema.enum.includes(data)) errs.push(`${path}: 허용값 아님 (${data})`);
+  } else if (schema.type === 'string' && (data === null || typeof data === 'object')) errs.push(`${path}: 글이 아님`);
+  else if (schema.type === 'boolean' && typeof data !== 'boolean') errs.push(`${path}: 참ㆍ거짓이 아님`);
+  else if (['number', 'integer'].includes(schema.type) && typeof data !== 'number') errs.push(`${path}: 수가 아님`);
+  else if (schema.enum && !schema.enum.includes(data)) errs.push(`${path}: 허용값 아님 (${data})`);
   return errs;
 }

@@ -707,3 +707,7 @@ mark.dk-mk{background:#fff1a8;padding:0 1px}
 .pre-gov .chg-tag{font-size:13px;color:var(--sub)}
 @media (max-width:720px){.pre-grid>thead>tr>th:nth-child(-n+3):not(:nth-child(2)),.pre-grid>tbody>tr.wl-row>td:nth-child(1),.pre-grid>tbody>tr.wl-row>td:nth-child(3),.pre-grid>tbody>tr.gone>td:nth-child(1),.pre-grid>tbody>tr.gone>td:nth-child(3){display:none}.pre-grid{table-layout:auto}.pre-grid>tbody>tr.wl-row>td{max-width:none}.pre-grid>tbody>tr.wl-row>td:last-child{width:96px;white-space:normal}.pre-cmp td.lv{width:auto}}
 .pre-empty{padding:6px 12px}
+.rv-pick{list-style:none;margin:0;padding:0}
+.rv-pick li{padding:6px 0;border-top:1px solid var(--line-weak)}
+.rv-pick label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.rv-pick small{display:block;color:var(--muted);font-size:13px;margin-top:2px}

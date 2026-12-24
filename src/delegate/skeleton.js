@@ -14,10 +14,11 @@
 import { COUNTED, linesOf, splitParts } from './mandate.js';
 import { baseLawName } from './decree.js';
 import { peerArticlesFor } from './compare.js';
-import { committeeArticles, fundArticles, feeArticles, blankArticle, GUIDE } from './forms.js';
+import { committeeArticles, fundArticles, feeArticles, blankArticle, newNames, noteNames, GUIDE } from './forms.js';
 import { topicOf } from './peers.js';
 import { finalConsonant, eulReul, euroRo, iGa, eunNeun } from '../ordinance/josa.js';
 import { REGIONS } from '../law/api.js';
+import { stripHistoryTags } from '../bill/text.js';
 import { rightsCandidatesOf, subjectBefore, subjectClass } from '../checkup/rights.js';
 
 export const DRAFT_NOTE = '초안입니다. 법률 자문이 아닙니다. 붙임의 확인할 곳을 모두 본 뒤 쓰세요.';
@@ -55,16 +56,34 @@ export function restoreBreaks(text) {
   let t = String(text ?? '').replace(/^\s*제\d+조(?:의\d+)?\s*\([^)]*\)\s*/, '');
   if (t.includes('\n')) return t;
   t = t.replace(/(?<=\S)\s*([②-⑳])/g, '\n$1');
-  let from = 0;
-  for (let k = 1; k < 40; k++) {
-    const m = new RegExp(`(?<=[가-힣)」.:])${k}\\.\\s`).exec(t.slice(from));
-    if (!m) break;
-    const at = from + m.index;
-    t = `${t.slice(0, at)}\n${t.slice(at)}`;
-    from = at + 2;
-  }
-  return t;
+  // 항마다 호 번호가 다시 1.부터 시작한다. 첫 호는 “…한다. 1. ”처럼 빈칸 뒤에 오기도 하고, “1.「○○법」”처럼 점 뒤가 붙기도 한다(2026. 12. 23.)
+  return t.split('\n').map((para) => {
+    let p = para, from = 0;
+    for (let k = 1; k < 40; k++) {
+      const m = new RegExp(`(?<=[가-힣)」”"\\].:>][ ]{0,3})(?<!\\d[.]\\s?)${k}\\.(?:\\s(?!\\d{1,2}\\.(?!\\d))|(?=[「“(가-힣A-Z]))`).exec(p.slice(from));
+      if (!m) break;
+      // 첫 호는 “다음 각 호”가 앞에 있거나 둘째 호가 뒤따를 때만
+      if (k === 1 && !/다음\s*(?:각\s*호|사항|사무|업무)|다음과\s*같/.test(p.slice(0, m.index)) && !/(?<=[가-힣)」”"\].:>]\s?)2\.\s?[「“(가-힣A-Za-z]/.test(p.slice(m.index))) break;
+      const at = from + m.index;
+      p = `${p.slice(0, at).trimEnd()}\n${p.slice(at)}`;
+      from = p.indexOf('\n', Math.max(0, at - 1)) + 1 + String(k).length + 1;
+    }
+    return p;
+  }).join('\n');
 }
+
+/** 가져온 조문의 개정 흔적 — 연혁 꼬리표와 맨 끝의 삭제된 항ㆍ호. 가운데가 삭제된 것은 번호가 비므로 그대로 두어 눈에 띄게 한다 */
+export function cleanPeer(text) {
+  const lines = String(text ?? '').split('\n').map((l) => stripHistoryTags(l).replace(/\s*\[\s*(?:본조|전문|제목|종전|전부)[^\]]*\]/g, '').trimEnd());
+  while (lines.length > 1 && /^\s*(?:[①-⑳]|\d+(?:의\d+)?\.|[가-하]\.)?\s*삭\s*제\s*\.?\s*$/.test(lines.at(-1))) lines.pop();
+  return lines.join('\n');
+}
+
+/** 시ㆍ군ㆍ구 가운데 “구ㆍ군” 이름(자치구ㆍ군ㆍ일반구) — “인구”ㆍ“복구”ㆍ“행정기구”를 남의 이름이라 하지 않게 이름표로 본다(2026. 12. 23.) */
+const GU_GUN = new Set([
+  ...'종로 중 용산 성동 광진 동대문 중랑 성북 강북 도봉 노원 은평 서대문 마포 양천 강서 구로 금천 영등포 동작 관악 서초 강남 송파 강동 서 동 영도 부산진 동래 남 북 해운대 사하 금정 연제 수영 사상 수성 달서 미추홀 연수 남동 부평 계양 제물포 영종 검단 광산 유성 대덕 장안 권선 팔달 영통 수정 중원 분당 만안 동안 단원 상록 덕양 일산동 일산서 처인 기흥 수지 원미 소사 오정 만세 효행 병점 동탄 상당 서원 흥덕 청원 동남 서북 완산 덕진 의창 성산 마산합포 마산회원 진해'.split(' ').map((x) => `${x}구`),
+  ...'기장 달성 군위 강화 옹진 울주 연천 가평 양평 홍천 횡성 영월 평창 정선 철원 화천 양구 인제 고성 양양 보은 옥천 영동 증평 진천 괴산 음성 단양 금산 부여 서천 청양 홍성 예산 태안 완주 진안 무주 장수 임실 순창 고창 부안 담양 곡성 구례 고흥 보성 화순 장흥 강진 해남 영암 무안 함평 영광 장성 완도 진도 신안 의성 청송 영양 영덕 청도 고령 성주 칠곡 예천 봉화 울진 울릉 의령 함안 창녕 남해 하동 산청 함양 거창 합천'.split(' ').map((x) => `${x}군`),
+]);
 
 /** 다른 지자체 조문을 우리 기관 것으로 — { text, marks } */
 export function adoptText(text0, peerOrg, home) {
@@ -77,7 +96,7 @@ export function adoptText(text0, peerOrg, home) {
   swap(pHead, home.head);
   swap(peerOrg, home.org);
   const last = String(peerOrg).trim().split(/\s+/).at(-1);
-  if (last !== peerOrg) swap(last, home.short ?? home.org);
+  if (last !== peerOrg) { t = t.replaceAll(`${last}설`, (x) => (last.endsWith('시') ? `${stemOf(last)}\u0001시설` : x)); swap(last, home.short ?? home.org); t = t.replaceAll('\u0001', ''); } // “수원시설관리공단”의 “수원시”는 기관 이름이 아니다
   // 줄임말 정의(“전남광주통합특별시(이하 “통합특별시”라 한다)”, “…통합특별시장(이하 “통합특별시장”…)”) — 그 줄임말도 우리 말로
   for (const [whole, alias] of [...t.matchAll(new RegExp(`(?:${home.org}|${home.head})\\(이하\\s*“([^”]+)”(?:이?라)\\s*한다\\)`, 'g'))]) {
     if (/^(시|도|군|구|시장|도지사|군수|구청장)$/.test(alias)) continue;
@@ -98,7 +117,11 @@ export function adoptText(text0, peerOrg, home) {
   // (이하 “시”라 한다), (이하 “도지사”라 한다) — 우리 단위·기관장 말로
   t = t.replace(/\(이하\s*“(시|도|군|구)”(이?라)\s*한다\)/g, () => `(이하 “${home.unit}”${finalConsonant(home.unit) ? '이라' : '라'} 한다)`);
   if (pTitle !== home.headTitle) {
-    t = t.replace(new RegExp(`(?<![가-힣])${pTitle}(?=[은는이가을를의에과와도]|[^가-힣]|$)`, 'g'), home.headTitle);
+    // “시ㆍ도지사”, “시장ㆍ군수”처럼 늘어놓은 말은 그대로. “시장”은 장터 뜻도 있어 조사가 붙은 곳만 바꾸고, 전통시장 조문이면 알린다(2026. 12. 23.)
+    const bare = pTitle === '시장' ? '\\s+(?:소속|명의|또는|및)|[^가-힣ㆍ·\\s]' : '[^가-힣ㆍ·]';
+    const market = pTitle === '시장' && /전통시장|상점가|시장\s*(?:상인|활성화|정비|현대화)/.test(t);
+    t = t.replace(new RegExp(`(?<![가-힣]|[가-힣][ㆍ·])${pTitle}(?=[은는이가을를의에과와도](?![ㆍ·])|${bare}|$)`, 'g'), home.headTitle);
+    if (market) marks.push({ kind: '이름 바꿈', why: `기관장을 뜻하는 “시장”을 “${home.headTitle}”${euroRo(home.headTitle)} 바꿨습니다. 장터를 뜻하는 “시장”까지 바뀌지 않았는지 확인하세요.` });
     t = fixJosa(t, home.headTitle);
   }
   // 줄임말 정의 괄호 앞뒤 조사 — “대전광역시장(이하 “시장”이라 한다)은”
@@ -107,6 +130,16 @@ export function adoptText(text0, peerOrg, home) {
     const PAIR = { 은: ['은', '는'], 는: ['은', '는'], 이: ['이', '가'], 가: ['이', '가'], 을: ['을', '를'], 를: ['을', '를'], 과: ['과', '와'], 와: ['과', '와'] };
     return `${outer}(이하 “${inner}”${pick(inner, '이라', '라')} 한다)${j ? pick(outer, ...PAIR[j]) : ''}`;
   });
+  // 정의 없이 남은 단위 말(“도민”, “구의회”, “도는”) — 바꾸지 않고 알린다(2026. 12. 23.)
+  const pUnit = String(peerOrg).trim().slice(-1);
+  if (/[시도군구]/.test(pUnit) && pUnit !== home.unit) {
+    const seen = new Set();
+    for (const m of t.matchAll(new RegExp(`(?<![가-힣ㆍ·])${pUnit}(?:의회|민(?=[은는이가을를의에과와]|\\s|$)|(?=(?:는|가|의|에서|에|와|과|은|이)\\s)${pUnit === '시' ? '' : '|(?=\\s+(?:및|소속)\\s)'})`, 'g'))) {
+      if (seen.has(m[0])) continue;
+      seen.add(m[0]);
+      marks.push({ kind: '남의 이름', where: m[0], why: `“${m[0]}”${eunNeun(m[0])} ${peerOrg}의 단위 말로 보입니다 — 우리 기관에 맞게 바꾸세요.` });
+    }
+  }
   // 남은 남의 이름 — 그 지자체 이름 뿌리(“가람시설공단”), 다른 시·도 이름, 다른 조례 이름
   const stem = stemOf(peerOrg);
   if (stem.length >= 2 && t.includes(stem)) for (const m of t.matchAll(new RegExp(`${stem}[가-힣]*`, 'g'))) marks.push({ kind: '남의 이름', where: m[0], why: `“${m[0]}”${eunNeun(m[0])} ${peerOrg}의 이름이 남은 것으로 보입니다 — 우리 기관 것으로 바꾸거나 빼세요.` });
@@ -117,6 +150,8 @@ export function adoptText(text0, peerOrg, home) {
     marks.push({ kind: '남의 이름', where: m[0], why: `“${m[0]}”${eunNeun(m[0])} 다른 지자체의 단위 이름으로 보입니다 — 우리 기관에 맞게 바꾸세요.` });
   }
   const homeSido = home.sidoName ?? home.org;
+  // 시ㆍ도 약칭으로 시작하는 기관 이름(“충북인재평생교육진흥원”)도 남의 이름(2026. 12. 23.)
+  for (const [short, R] of Object.entries(REGIONS)) if (R.name !== homeSido) for (const m of t.matchAll(new RegExp(`(?<![가-힣])${short}[가-힣]{2,20}(?:원|단|센터|공사|재단|회|관|청|학교)(?=[은는이가을를의에과와도로]|[^가-힣]|$)`, 'g'))) if (!marks.some((x) => x.where === m[0] || m[0].includes(x.where ?? '\u0000') || String(x.where ?? '').startsWith(m[0]))) marks.push({ kind: '남의 이름', where: m[0], why: `“${m[0]}”${eunNeun(m[0])} 다른 지역 기관의 이름으로 보입니다. 우리 기관 것으로 바꾸거나 빼세요.` });
   for (const R of Object.values(REGIONS)) if (R.name !== homeSido && t.includes(R.name)) marks.push({ kind: '남의 이름', where: R.name, why: `다른 시ㆍ도 이름 “${R.name}”${iGa(R.name)} 남아 있습니다.` });
   for (const m of t.matchAll(/「([^」]*조례)」/g)) if (!m[1].startsWith(home.org)) marks.push({ kind: '남의 이름', where: m[1], why: `다른 조례 이름 「${m[1]}」 — 우리 기관 조례 이름으로 바꾸거나 빼세요.` });
   for (const was of citedOrds) {
@@ -126,8 +161,8 @@ export function adoptText(text0, peerOrg, home) {
   }
   // 자치구ㆍ군 이름(“해운대구”) — 기관 이름 바꾸기로는 못 잡는다. 우리 기관 것이 아니면 확인 표시(우리 판단)
   const mine = String(home.org).split(/\s+/).slice(1);
-  for (const m of t.matchAll(/(?<![가-힣])([가-힣]{1,3}(?:구|군))(?=\s|ㆍ|,|에|의|은|는|와|과|로|$)/g)) {
-    if (/^(?:기구|연구|요구|지구|가구|도구|자치구|추구|청구|용구|입구|출구|장군|국군|아군|각\s*구|해당\s*구)$/.test(m[1]) || mine.includes(m[1]) || marks.some((x) => x.where === m[1])) continue;
+  for (const m of t.matchAll(/(?<![가-힣])([가-힣]{1,4}(?:구|군))(?=\s|ㆍ|,|에|의|은|는|와|과|로|$)/g)) {
+    if (!GU_GUN.has(m[1]) || mine.includes(m[1]) || marks.some((x) => x.where === m[1])) continue;
     marks.push({ kind: '남의 이름', where: m[1], why: `“${m[1]}”${eunNeun(m[1])} 다른 지역 이름일 수 있습니다 — 우리 기관에 맞게 바꾸거나 빼세요.` });
   }
   return { text: t, marks };
@@ -239,6 +274,7 @@ export function buildSkeleton({ home, items, allItems = null, peers = [], laws =
   const S = peers.map((p, i) => ({ ...p, id: p.id ?? `S${i + 1}` }));
   const notes = [], skipped = [];
   const body = []; // { title, text, basis, src, marks, from?: { sid, label } }
+  const names = newNames(); // 이 조례가 정한 줄임말 — 두 번 정하거나 정하지 않고 쓰지 않게
   const usedPeer = new Map(); // sid → Set(label)
 
   for (const it of on) {
@@ -256,12 +292,13 @@ export function buildSkeleton({ home, items, allItems = null, peers = [], laws =
         used.add(a.label);
         const r = refuseWhy(a, it, p.name);
         if (r?.why) { skipped.push({ title: a.title, from: `${p.org} ${a.label}`, why: r.why, ...(r.sentence ? { sentence: r.sentence } : {}) }); continue; }
-        const { text, marks } = adoptText(restoreBreaks(a.text), p.org, home);
+        const { text, marks } = adoptText(cleanPeer(restoreBreaks(a.text)), p.org, home);
         // 조 제목에도 남의 이름이 남는다(“부산광역시 기금의 운용”) — 본문과 같이 바꾸고 확인 표시(Codex 검토 11)
         const tt = adoptText(a.title ?? '', p.org, home);
         const ms = [...marks, ...tt.marks.filter((m) => !marks.some((x) => x.where === m.where)), ...numberMarks(text, others)];
         if (r?.check) ms.push({ kind: '의무 확인', where: r.sentence, why: DUTY_CHECK });
         if (/규칙으로\s*정한다/.test(text)) ms.push({ kind: '규칙 재위임', why: REDELEGATE });
+        noteNames(names, text, home);
         body.push({ title: tt.text, text, basis: [lid, p.id], src: `${p.org} 조례 ${a.label}${eulReul2(a.label)} 가져와 이름만 바꿈`, marks: ms, from: { sid: p.id, label: a.label } });
         added++;
       }
@@ -274,14 +311,21 @@ export function buildSkeleton({ home, items, allItems = null, peers = [], laws =
     for (const g of groupsOf(it, laws)) {
       const kind = kindOfHead(g.head);
       const setup = kind === 'committee' || kind === 'fund' ? setupOf(it, g.head, laws) : null;
-      const arts = kind === 'committee' ? committeeArticles({ head: g.head, parts: g.parts, home, setup })
-        : kind === 'fund' ? fundArticles({ head: g.head, parts: g.parts, home, setup: setup === 'unknown' ? null : setup })
-          : kind === 'fee' ? feeArticles({ head: g.head, home })
+      const arts = kind === 'committee' ? committeeArticles({ head: g.head, parts: g.parts, home, setup, names })
+        : kind === 'fund' ? fundArticles({ head: g.head, parts: g.parts, home, setup: setup === 'unknown' ? null : setup, names })
+          : kind === 'fee' ? feeArticles({ head: g.head, home, names })
             : [blankArticle({ title: g.head && !g.fromTitle && g.parts.length && g.parts.length <= 3 ? `${g.head}의 ${g.parts.join(' 및 ')}` : String(it.title ?? '').replace(/\s*등$/, '') || `${g.head ?? ''} ${g.parts.join(' 및 ')}`.trim(), parts: g.parts })];
       // 작성례가 세부 담을 것을 하나도 못 만들면(“복지기금의 존속기한”) 빈 틀로(Codex 검토 10)
       const made = arts.length ? arts : [blankArticle({ title: g.head && g.parts.length ? `${g.head}의 ${g.parts.join(' 및 ')}` : String(it.title ?? '').replace(/\s*등$/, ''), parts: g.parts })];
       for (const a of made) body.push({ ...a, basis: kind === 'blank' || !arts.length ? [lid] : [lid, 'G'] });
     }
+  }
+  // 한 조례에서 가져온 조끼리는 그 조례의 차례대로 — 맡긴 사항 차례로 두면 “위원의 임기”가 “설치”보다 앞서 약칭을 정하기 전에 쓴다(2026. 12. 23.)
+  for (const p of S) {
+    const slots = body.map((x, i) => (x.from?.sid === p.id ? i : -1)).filter((i) => i >= 0);
+    const rank = new Map((p.articles ?? []).map((a, i) => [a.label, i]));
+    const own = slots.map((i) => body[i]).sort((a, b) => rank.get(a.from.label) - rank.get(b.from.label));
+    slots.forEach((i, k) => { body[i] = own[k]; });
   }
   // 가져온 조례에서 맡기지 않은 의무 부과·권리 제한·과태료 조는 가져오지 않은 조문 목록에 까닭과 함께
   for (const p of S.filter((x) => usedPeer.has(x.id))) for (const a of p.articles ?? []) {
@@ -301,6 +345,18 @@ export function buildSkeleton({ home, items, allItems = null, peers = [], laws =
   for (const a of articles.filter((x) => x.from)) {
     const map = new Map(articles.filter((x) => x.from?.sid === a.from.sid).map((x) => [x.from.label, `제${x.jo}조`]));
     a.text = renumber(a.text, map, a.marks);
+  }
+  // 정하지 않은 줄임말 — 가져온 조문은 그 조례 앞쪽에서 정한 “시장”, “법”을 그냥 쓴다(2026. 12. 24.)
+  const whole = articles.map((a) => a.text).join('\n'), defined = (w) => new RegExp(`이하\\s*[“"]${w}[”"]`).test(whole);
+  if (home?.headTitle && !defined(home.headTitle)) {
+    const re = new RegExp(`(?<![가-힣ㆍ·])(?<!(?:전통|재래|상설|골목|도매|농산물|[시군구도])\\s)${home.headTitle}(?=(?:은|는|이|가|을|를|의|에게|과|와)(?![가-힣]))`);
+    const a = articles.find((x) => x.from && re.test(x.text));
+    if (a) a.text = a.text.replace(re, `${home.head}(이하 “${home.headTitle}”${home.headTitle.endsWith('장') ? '이라' : '라'} 한다)`);
+  }
+  for (const [w, re] of [['법', /(?<![가-힣」])(?<!(?:같은|이) )법(?= ?(?:시행령|시행규칙|제\d))/], ['영', /(?<![가-힣」])(?<!(?:같은|이) )영(?= ?제\d)/]]) {
+    if (defined(w)) continue;
+    const a = articles.find((x) => x.from && re.test(x.text));
+    if (a) a.marks.push({ kind: '약칭 확인', where: w, why: `“${w}”${eulReul(w)} 어느 법령으로 줄여 쓰는지 정한 곳이 없습니다. 법령 이름으로 풀어 쓰거나 처음 나오는 곳에 “(이하 “${w}”이라 한다)”를 넣으세요.` });
   }
   // 부칙 — 상위법 시행일이 아직 오지 않았으면 확인 표시
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -330,13 +386,15 @@ function josList(on) {
   if (by.has(0)) parts.push(by.get(0).join('ㆍ'));
   if (by.has(1)) parts.push(`${by.has(0) ? '같은 법 시행령 ' : ''}${by.get(1).join('ㆍ')}`);
   if (by.has(2)) parts.push(`${by.has(0) || by.has(1) ? '같은 법 시행규칙 ' : ''}${by.get(2).join('ㆍ')}`);
-  return parts.join(' 및 ');
+  return andList(parts);
 }
+/** “가, 나 및 다” */
+const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} 및 ${a.at(-1)}`);
 /** 근거 법령 표시 — 목적 조와 제정이유가 함께 쓴다. “「○○법」 제9조ㆍ제11조 및 같은 법 시행령 제6조”, short면 조 없이 */
 function groundOf(on, { short = false } = {}) {
   const ranks = [...new Set(on.map((x) => lawRank(x.law)))].sort();
   const name = ranks[0] === 0 ? baseLawName(on[0].law) : on.find((x) => lawRank(x.law) === ranks[0]).law;
-  if (short) return `「${name}」${ranks.length > 1 ? ` 및 같은 법 ${ranks.includes(1) && ranks[0] === 0 ? '시행령' : '시행규칙'}` : ''}`;
+  if (short) return andList([`「${name}」`, ...ranks.slice(1).map((r) => `같은 법 ${r === 1 ? '시행령' : '시행규칙'}`)]);
   return `「${name}」 ${josList(on)}`;
 }
 function purposeText(on) {
@@ -355,7 +413,8 @@ export function renumber(text, map, marks = []) {
   const t = String(text);
   const aliases = [...t.matchAll(/」\s*\(이하\s*[“"]([^”"]+)[”"]\s*(?:이)?라\s*한다\)/g)].map((m) => m[1]);
   const EXT = /(?:」|법|법률|(?<![가-힣])영|령|규칙|같은\s*법|같은\s*조례)$/;
-  const LINK = /^(?:\s*(?:제\d+항|제\d+호|의\d+)\s*)*\s*(?:및|또는|ㆍ|·|,|과|와|부터|이나|나)\s*$/;
+  // 사이에 “각 호ㆍ단서ㆍ가목ㆍ같은 조 제2항”이 끼거나 “내지”로 잇거나 괄호가 열려도 앞 번호와 같은 법의 조다(2026. 12. 23.)
+  const LINK = /^(?:\s+|제\d+[항호]|의\d+|[가-하]목|각\s*[호목](?:\s*외의\s*부분)?|본문|단서|전단|후단|같은\s*조|(?:까지|및|또는|내지|부터|이나|나(?!목)|과|와|ㆍ|·|,)(?=\s|제|같은|각|[가-하]목|$))*(?:및|또는|내지|부터|이나|나|과|와|ㆍ|·|,|\()\s*$/;
   let out = '', last = 0, prevEnd = -1, prevKind = null;
   for (const m of t.matchAll(/제(\d+)조(의\d+)?(?!의?\d)/g)) {
     let kind;

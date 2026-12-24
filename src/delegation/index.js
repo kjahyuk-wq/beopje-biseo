@@ -18,7 +18,7 @@ import { getHome, homeScope } from '../home.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { renderDelegationReport } from '../report/delegation-html.js';
-import { eulReulOr } from '../ordinance/josa.js';
+import { eulReulOr, iGa } from '../ordinance/josa.js';
 import { kstToday } from '../config.js';
 import { nospace as norm } from '../bill/text.js';
 
@@ -108,7 +108,11 @@ export const appliesTo = (maker, home) => readMaker(maker, home).applies;
 
 /** 마련주체 읽기 — applies: 해당 여부, judge: 해당으로 봤지만 법무 판단이 필요한 까닭(없으면 null) */
 export function readMaker(maker, home) {
-  const m = maker.replace(/[·,]/g, 'ㆍ');
+  // 기관장으로 적은 주체(“특별자치시장ㆍ특별자치도지사ㆍ시장ㆍ군수ㆍ구청장”)는 단계 이름으로 바꿔 읽는다(2026. 12. 23.).
+  //   “시ㆍ도지사”, “시장ㆍ군수ㆍ구청장”만 적힌 것은 전처럼 모든 기관에 해당으로 둔다(놓침 금지)
+  const dots = maker.replace(/[·,]/g, 'ㆍ');
+  const m = !/(?:특별시|광역시|특별자치시)장|특별자치도지사/.test(dots) ? dots : dots.replace(/(특별시|광역시|특별자치시)장/g, '$1').replace(/(특별자치도|시\s*ㆍ\s*도|(?<![가-힣])도)지사/g, '$1')
+    .replace(/(?<![가-힣])시장(\s*ㆍ\s*)군수(?:(\s*ㆍ\s*)(자치구의?\s*)?구청장)?/g, (_, a, b, c) => `시ㆍ군${b ? `ㆍ${c ? '자치구' : '구'}` : ''}`).replace(/(?<![가-힣])(?:자치구의?\s*)?구청장/g, '자치구');
   // 특정 시·도 이름: “(제주특별자치도 제외)”·“제주특별자치도를 제외”는 뺄 시·도, 그 밖(“(세종특별자치시 포함)”, “시ㆍ도, 제주특별자치도”)은 더할 시·도
   // 괄호는 바로 앞 주체에만 걸린다 — “시ㆍ도 및 시ㆍ군ㆍ구(세종특별자치시 제외)”의 제외는 시ㆍ군ㆍ구에만(시ㆍ도인 세종은 해당)
   const parens = [...m.matchAll(/\(([^)]*)\)/g)].map((x) => {
@@ -118,12 +122,14 @@ export function readMaker(maker, home) {
     let kinds = x[1];
     for (const k of SIDO_NAME.keys()) kinds = kinds.split(k).join(' ');
     const out = /제외/.test(x[1]);
-    return { start: x.index, end: x.index + x[0].length, out, basicOnly, exGu: out && /자치구/.test(kinds), exSjs: out && /특별자치시/.test(kinds), exSjd: out && /특별자치도/.test(kinds) };
+    return { start: x.index, end: x.index + x[0].length, out, basicOnly, exGu: out && /자치구/.test(kinds), exSjs: out && /특별자치시/.test(kinds), exSjd: out && /특별자치도/.test(kinds), inSjs: !out && /포함/.test(x[1]) && /특별자치시/.test(kinds), inSjd: !out && /포함/.test(x[1]) && /특별자치도/.test(kinds) };
   });
   // 광역시 등의 자치구(도의 일반구는 시로 본다), 특별자치시·특별자치도 — 괄호 속 일반 주체 “제외”로 빠지는 기관
   if (home.level === 'sigungu' && /구$/.test(home.sigungu ?? '') && !/도$/.test(home.sidoName) && parens.some((q) => q.exGu)) return { applies: false, judge: null };
   if (home.level === 'sido' && /특별자치시$/.test(home.sidoName) && parens.some((q) => q.exSjs && !q.basicOnly)) return { applies: false, judge: null };
   if (home.level === 'sido' && /특별자치도$/.test(home.sidoName) && parens.some((q) => q.exSjd && !q.basicOnly)) return { applies: false, judge: null };
+  // “시ㆍ군ㆍ구(특별자치시ㆍ특별자치도 포함)”
+  if (home.level === 'sido' && parens.some((q) => (q.inSjs && /특별자치시$/.test(home.sidoName)) || (q.inSjd && /특별자치도$/.test(home.sidoName)))) return { applies: true, judge: null };
   const named = [...m.matchAll(SIDO_NAMED)].map((x) => {
     const p = parens.find((q) => x.index > q.start && x.index < q.end);
     const out = p ? p.out : /^(?:은|는|을|를)?\s*제외/.test(m.slice(x.index + x[1].length));
@@ -136,6 +142,9 @@ export function readMaker(maker, home) {
   for (const k of SIDO_NAME.keys()) g = g.split(k).join(' ');
   // 괄호를 지운 자리의 빈칸이 가운뎃점 앞뒤에 남지 않게(“시(특별자치시 제외)ㆍ군” → “시ㆍ군”)
   g = g.replace(/\s*ㆍ\s*/g, 'ㆍ');
+  // “광역시의 군”, “특별시ㆍ광역시의 자치구” — 광역시에 속한 군ㆍ구만
+  const inner = g.trim().match(/^(?:(?:특별시|광역시)\s*(?:ㆍ|및|또는)\s*)*(?:특별시|광역시)의\s*((?:군|자치구|구)(?:\s*(?:ㆍ|및|또는)\s*(?:군|자치구|구))*)$/);
+  if (inner && !named.length) return { applies: home.level === 'sigungu' && !/도$/.test(home.sidoName) && (/구$/.test(home.sigungu ?? '') ? /구/ : /군/).test(inner[1]), judge: null };
   // “시도, 시군구”처럼 가운뎃점 없이 쓴 꼴도 받는다
   const sido = SIDO_WORD.test(g);
   const sigungu = SIGUNGU.test(g);
@@ -162,6 +171,11 @@ export function readMaker(maker, home) {
     // 우리 시·도만 뺀 위임을 그 소속 시·군·구에도 해당으로 본다 — 그 시·도의 사무로 빼려는 뜻일 수도 있어 법무 판단이 필요
     const judge = home.level === 'sigungu' && excluded.includes(home.sidoName) ? `마련주체 “${maker}” — ${home.sidoName} 소속 ${home.sigungu}도 해당으로 보았음(판단 필요)` : null;
     return { applies: true, judge };
+  }
+  // 시ㆍ도 가운데 몇 가지만 적힌 위임 — “특별자치시ㆍ특별자치도ㆍ시ㆍ군ㆍ구”(기초 사무)는 다른 시ㆍ도 몫이 아니다. 그 밖에 우리 종류가 빠진 것은 빼지 않고 확인으로 둔다(놓침 금지)
+  if (home.level === 'sido' && sido && !mine && !/광역(?:지방)?자치단체|(?<![가-힣])시도(?![가-힣])|시ㆍ도/.test(g)) {
+    const has = (w) => new RegExp(`(?<![가-힣])${w}(?![가-힣])`).test(g), kind = home.sidoName.match(/통합특별시|특별자치시|특별자치도|특별시|광역시|도$/)?.[0];
+    if (kind && kind !== '통합특별시' && !has(kind)) return sigungu && !has('특별시') && !has('광역시') && !has('도') ? { applies: false, judge: null } : { applies: true, judge: `마련주체 “${maker}”에 ${kind}${iGa(kind)} 적혀 있지 않아 ${home.org} 몫인지 확인 필요` };
   }
   return { applies: home.level === 'sido' ? sido || !!mine : sigungu, judge: null };
 }

@@ -15,7 +15,7 @@
 import { CIRCLED, MOK, escRe as esc } from '../bill/text.js';
 import { locKey, parseRel, levelOf } from '../bill/location.js';
 import { parseArticle } from './structure.js';
-import { finalConsonant, iGa, eulReul, eunNeun } from './josa.js';
+import { finalConsonant, iGa, eulReul, eunNeun, euroRo } from './josa.js';
 import { tailOp } from './render.js'; // 서로 부르지만 함수 안에서만 써서 괜찮다
 
 // 겹따옴표·홑따옴표는 같은 글자로 본다 — 개정문은 인용 안의 “원장”을 ‘원장’으로 바꿔 적으므로, 개정문에서 옮겨 적은 find(이하 ‘원장’이라 한다)도
@@ -126,19 +126,23 @@ function checkFind(text, find) {
  * 찾은 곳마다 바로 뒤에 조사(을/를·이/가·은/는·과/와·으로/로)가 붙어 있으면, 바꿀 말의 받침에 맞는지 본다.
  * @returns { josa, want } | null — 맞지 않는 첫 곳
  */
-function josaMismatch(text, hits, replace) {
+export function josaMismatch(text, hits, replace) {
   const rep = replace.trim();
-  if (!rep || !/[가-힣]$/.test(rep)) return null; // 숫자·영문 단위(10kg 등)는 읽는 법이 달라 건너뜀
+  if (!rep || !/[가-힣\d]$/.test(rep)) return null; // 영문 단위(10kg 등)는 읽는 법이 달라 건너뜀. 숫자는 읽는 소리로(“별표 1과” → “별표 2와”)
   const fc = finalConsonant(rep);
   const PAIRS = { 을: ['을', '를'], 를: ['을', '를'], 이: ['이', '가'], 가: ['이', '가'], 은: ['은', '는'], 는: ['은', '는'], 과: ['과', '와'], 와: ['과', '와'] };
   for (const h of hits) {
-    const after = text.slice(h.index + h.len);
+    // “청년”이란 → “근로자”란 — 따옴표 뒤의 조사도 앞말 받침을 따른다
+    const q = text.slice(h.index + h.len).match(/^[”’"']/)?.[0] ?? '';
+    const after = text.slice(h.index + h.len + q.length);
+    const ran = q && after.match(/^(이란|란|이라|라)(?=[\s,.)]|$)/);
+    if (ran) { const tail = ran[1].at(-1), want = fc ? `이${tail}` : tail; if (ran[1] !== want) return { josa: q + ran[1], want: q + want }; continue; }
     const ro = after.match(/^(으로|로)(?=[\s,.“”」)]|$)/);
-    if (ro) { const want = fc && fc !== 'ㄹ' ? '으로' : '로'; if (ro[1] !== want) return { josa: ro[1], want }; continue; }
+    if (ro) { const want = fc && fc !== 'ㄹ' ? '으로' : '로'; if (ro[1] !== want) return { josa: q + ro[1], want: q + want }; continue; }
     const m = after.match(/^([을를이가은는과와])(?=[\s,.“”」)]|$)/);
     if (!m) continue;
     const want = PAIRS[m[1]][fc ? 0 : 1];
-    if (m[1] !== want) return { josa: m[1], want };
+    if (m[1] !== want) return { josa: q + m[1], want: q + want };
   }
   return null;
 }
@@ -471,6 +475,9 @@ export function validateEdits(st, edits) {
       }
       const found = checkFind(cur, e.find);
       if (found.error === 'missing') {
+        // 현행 원문에 같은 조 번호가 둘 — 지시는 뒤의 조에 걸린다. 앞의 조를 고치려던 것이면 까닭을 바로 말한다
+        const twins = st.articles.filter((a) => a.jo === loc.jo && (a.joSub || 0) === (loc.joSub || 0) && a !== article && a.units.some((u) => findAll(u.text ?? '', e.find).length));
+        if (twins.length) { fail(`현행 원문에 ${joKey(loc)}${iGa(joKey(loc))} 둘 있어 “${e.find}”${iGa(e.find)} 든 앞쪽 ${joKey(loc)}${twins[0].title ? `(${twins[0].title})` : ''}는 이 도구로 고칠 수 없습니다 — 공포 원문을 확인해 그 조는 한글에서 직접 고치세요`); continue; }
         // 그 단위 글에는 없고 딸린 항·호·목에만 있으면 실제 자리를 알려 준다 — 지시를 그 단위로 다시 주게
         const below = st.units.filter((u) => u !== unit && !u.deleted && isUnder(u.loc, loc) && findAll(pendingText.get(u.key) ?? u.text ?? '', e.find).length);
         // 한 곳에만 있으면 그 자리로 찾아 들어간다 — “제5조”라고만 해도 제1항만 남은 조는 “제5조제1항”으로(자치법규 입안 길라잡이 359쪽: 제1항만 남은 조도 “제○조제1항”으로 인용)
@@ -508,9 +515,19 @@ export function validateEdits(st, edits) {
           }
           if (merged != null && next != null && replaceLoose(unit.text, prev[0].find, merged) != null) { prev[0].replace = merged; pendingText.set(key, next); continue; }
         }
+        // 찾을 글이 앞 지시가 넣은 글과 그 옆의 현행 글에 걸침(“14일→21일” 다음 “21일 이내→30일 이내”) — 현행 글로 되돌려 한 지시로 합친다
+        if (!before) {
+          const span = ok.filter((x) => x.type === 'replace' && x.key === key && x.replace && findAll(actual, x.replace).length === 1 && findAll(unit.text, x.find).length === 1);
+          const wide = span.length === 1 && now === 1 ? replaceLoose(actual, span[0].replace, span[0].find) : null;
+          const next = wide && findAll(unit.text, wide).length === 1 ? replaceLoose(cur, actual, e.replace ?? '') : null;
+          if (next?.trim() && next !== unit.text && !josaMismatch(cur, findAll(cur, e.find), e.replace ?? '')) { span[0].find = wide; span[0].replace = e.replace ?? ''; pendingText.set(key, next); continue; }
+          fail(`${key}: “${e.find}”${iGa(e.find)} 현행 글에 없고 앞 지시가 고친 뒤에야 생기는 글입니다 — 두 지시를 하나로 합쳐 현행 글에서 바로 바꾸세요`); continue;
+        }
         if (before) { fail(`${key}: “${e.find}”${iGa(e.find)} 앞 지시가 새로 넣은 글에도 있어 두 번 고쳐집니다 — 두 지시를 하나로 합쳐 현행 글에서 바로 바꾸세요`); continue; }
       }
       const left = replaceLoose(cur, actual, e.replace ?? '');
+      // 글을 모두 지우는 바꾸기 — 번호만 남은 호ㆍ항이 되고 대비표에도 삭제로 보이지 않는다(2026. 12. 23.)
+      if (!String(left ?? '').trim()) { fail(`${key}의 글을 모두 지우면 번호만 남습니다 — ${key}${eulReul(key)} 없애려면 삭제(delete)로 주세요`); continue; }
       // 문장 끝 서술어를 지우면(“둘 수 있다” → “”) “둘 .”처럼 끝나지 않은 문장이 남는다
       if (/\s[.]/.test(left) && !/\s[.]/.test(cur)) { fail(`${key}: “${actual}”${eulReul(actual)} 지우면 문장이 끝나지 않습니다 — 문장 끝까지 바꿀 말(replace)을 주거나 그 문장을 통째로 지우세요`); continue; }
       const strand = !e.replace && !fitted && cur.slice(h.index + h.len).match(TAIL_JOSA)?.[1];
@@ -526,11 +543,14 @@ export function validateEdits(st, edits) {
       if (/[‘’]/.test(e.find) && !/[‘’]/.test(actual) && /[“”]/.test(actual) && e.replace) e = { ...e, replace: e.replace.replace(/‘/g, '“').replace(/’/g, '”') };
       // 바꾼 말 뒤에 붙은 조사가 받침과 맞는지: “경비를” → “비용를”이 되지 않게
       const bad = josaMismatch(cur, findAll(cur, e.find), e.replace ?? '');
-      if (bad) { fail(`${key}: “${e.replace}” 뒤에 붙는 조사 “${bad.josa}”${iGa(bad.josa)} 맞지 않습니다(“${e.replace}${bad.josa}”) — find와 replace에 조사까지 넣으세요(예: “${actual}${bad.josa}” → “${e.replace}${bad.want}”)`); continue; }
+      // 숫자로 끝나는 말(“100분의 90을” → “100분의 85을”)은 거부하지 않고 알린다 — 개정문은 숫자만 바꾸는 꼴로 적는 일이 많다
+      const numJosa = bad && /\d$/.test(e.replace.trim()) ? `${key}: “${actual}${bad.josa}”의 숫자만 바꾸면 “${e.replace}${bad.josa}”${iGa(bad.josa)} 됩니다 — 조사까지 “${e.replace}${bad.want}”${euroRo(bad.want)} 고칠지 보세요` : null;
+      if (bad && !numJosa && /^[”’"']/.test(bad.josa)) { const j = bad.josa.slice(1), w = bad.want.slice(1); fail(`${key}: “${e.replace}” 뒤의 조사 “${j}”${iGa(j)} 받침과 맞지 않습니다. 따옴표와 조사까지 넣어 find는 “${actual}”${j}, replace는 “${e.replace}”${w}${euroRo(w)} 적으세요`); continue; }
+      if (bad && !numJosa) { fail(`${key}: “${e.replace}” 뒤에 붙는 조사 “${bad.josa}”${iGa(bad.josa)} 맞지 않습니다(“${e.replace}${bad.josa}”) — find와 replace에 조사까지 넣으세요(예: “${actual}${bad.josa}” → “${e.replace}${bad.want}”)`); continue; }
       // 바꿔도 글이 그대로인 지시(“시장”을 “시장”으로)는 개정할 것이 없다
       if (replaceLoose(cur, actual, e.replace ?? '') === cur) { fail(`${key}: “${actual}”${eulReul(actual)} 같은 글로 바꾸는 지시라 고칠 것이 없습니다`); continue; }
       pendingText.set(key, replaceLoose(cur, actual, e.replace ?? ''));
-      ok.push({ ...e, find: actual, findGiven: e.findGiven ?? (actual !== e.find ? e.find : undefined), loc, level, key, unit, times: found.times });
+      ok.push({ ...e, find: actual, findGiven: e.findGiven ?? (actual !== e.find ? e.find : undefined), loc, level, key, unit, times: found.times, ...(numJosa ? { numJosa } : {}) });
     } else if (e.type === 'title') {
       if (level !== 'jo') { fail(`제목은 조 단위만 바꿀 수 있습니다: ${key}`); continue; }
       if (!e.replace) { fail(`${key}: 새 제목(replace)이 비어 있습니다`); continue; }
@@ -624,6 +644,8 @@ export function applyEdits(st, validEdits) {
     // 검증(byKey)은 뒤의 조에서 단위를 찾는데 여기서는 앞의 조를 잡아 멈췄다 — 고칠 단위가 든 조를 잡는다(실제 대전 개정 사례 시험, 2026. 12. 16.)
     const same = st.articles.filter((a) => a.jo === jo && (a.joSub || 0) === (joSub || 0));
     const article = same.length > 1 ? same.find((a) => edits.every((e) => { const want = e.key && st.byKey?.get(e.type === 'insert' ? k : e.key); return !want || a.units.includes(want); })) ?? same.find((a) => edits.every((e) => !e.key || e.level === 'jo' || a.units.some((u) => u === st.byKey?.get(e.key)))) ?? same.at(-1) : same[0];
+    // 신설할 자리와 고칠 단위가 서로 다른 쪽에 있으면 한 조로 묶을 수 없다 — 멈추지 말고 까닭을 말한다(2026. 12. 23.)
+    if (same.length > 1 && edits.some((e) => ['replace', 'rewrite', 'delete'].includes(e.type) && e.level !== 'jo' && !article.units.some((u) => u.key === e.key))) throw new Error(`현행 원문에 제${jo}조${joSub ? '의' + joSub : ''}가 둘 있어 두 조를 한꺼번에 고칠 수 없습니다. 고칠 조를 하나씩 나누어 지시하세요.`);
     // 조 전체를 고쳐 씀 — “제5조를 다음과 같이 한다.” 새 조문을 조·항·호로 다시 나눈다 (조 안의 다른 지시는 이것에 흡수)
     const joRewrite = edits.find((e) => e.type === 'rewrite' && e.level === 'jo');
     const titled = joRewrite && titleOnly(article, joRewrite, edits.find((e) => e.type === 'title'));
@@ -779,6 +801,22 @@ export function composeArticleEdits(st, base, fresh, { force = new Set() } = {})
     out.fresh = out.fresh.filter((e) => keyOf(e) !== k);
     if (!same) out.fresh.splice(Math.max(0, Math.min(at, out.fresh.length)), 0, one);
     out.composed.push({ key: k, from: { base: b.length, fresh: f.length } });
+  }
+  return out;
+}
+
+/** 호(목)를 모두 지웠는데 머리 글에 “다음 각 호(목)”가 남은 곳 → 확인할 글 (2026. 12. 24.) */
+export function emptyLists(applied) {
+  const out = [];
+  const under = (list, u, lv) => (list ?? []).filter((x) => x.level === lv && x.status !== 'deleted' && !x.deleted && (x.loc.hang || 0) === (u.loc.hang || 0) && (lv === 'ho' || ((x.loc.ho || 0) === (u.loc.ho || 0) && (x.loc.hoSub || 0) === (u.loc.hoSub || 0)))).length;
+  for (const a of applied ?? []) {
+    if (a.deleted || a.isNew) continue;
+    for (const u of a.new ?? []) {
+      if (!u.loc || u.status === 'deleted') continue;
+      const lv = u.level === 'ho' ? 'mok' : ['jo', 'hang'].includes(u.level) ? 'ho' : null;
+      if (!lv || !new RegExp(`(?:다음|아래)(?:의)?\\s*각\\s*${lv === 'ho' ? '호' : '목'}`).test(u.text ?? '')) continue;
+      if (under(a.old, u, lv) && !under(a.new, u, lv)) out.push(`제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}${u.loc.hang ? `제${u.loc.hang}항` : ''}${lv === 'mok' ? `제${u.loc.ho}호` : ''}의 ${lv === 'ho' ? '호' : '목'}를 모두 지웠는데 “다음 각 ${lv === 'ho' ? '호' : '목'}”라는 말이 남았습니다 — 머리 글도 함께 고칠지 확인하세요`);
+    }
   }
   return out;
 }

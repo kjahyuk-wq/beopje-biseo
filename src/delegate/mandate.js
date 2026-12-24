@@ -189,7 +189,8 @@ function unitFits(u, home) {
 
 // 주제 표시 앞까지 — “또는”, “두는ㆍ있는”(꾸미는 말)의 ‘는’에서 끊으면 “또”, “두”가 담을 것이 된다
 const TOPIC = /^(.*?)(?:은|(?<!또|하|있|없|되|두|받|않)는)\s/;
-const ACTOR = /^\s*(?:제\d+조(?:의\d+)?\([^)]*\)\s*)?(?:[가-힣ㆍ]*(?:지사|시장|군수|구청장|지방자치단체|시ㆍ도|시ㆍ군ㆍ구)(?:\([^()]*\))?\s*(?:,|또는|및|와|과)?\s*)+(?:은|는)\s+/;
+const UNIT = '(?:통합특별시|특별시|광역시|특별자치시|특별자치도|자치구|도|시|군|구)';
+const ACTOR = new RegExp(`^\\s*(?:제\\d+조(?:의\\d+)?\\([^)]*\\)\\s*)?(?:(?:[가-힣ㆍ]*(?:지사|시장|군수|구청장|지방자치단체|시ㆍ도|시ㆍ군ㆍ구)|${UNIT}(?:ㆍ${UNIT})*)(?:\\([^()]*\\))?\\s*(?:,|또는|및|와|과)?\\s*)+(?:은|는)\\s+`);
 
 /**
  * 맡긴 문장에서 세부 담을 것 — “기금의 조성ㆍ용도 및 운용에 필요한 사항” → 조성, 용도, 운용 (설계 2.3. 나누는 글자 규칙은 우리 판단)
@@ -199,28 +200,89 @@ export function splitParts(sentence) {
   let s = String(sentence ?? '').replace(/·/g, 'ㆍ').replace(/^\s*[①-⑳]\s*/, '').replace(/^\s*\d+(?:의\d+)?\.\s*/, '').replace(/^\s*다만,\s*/, '').replace(/^[\s\S]*이\s*경우\s*/, '');
   const at = s.search(/조례/);
   if (at < 0) return { parts: [], heads: [], more: false };
-  const pre = s.slice(0, at);
+  // “그 명칭과 구역은 종전과 같이 하고(종전의 예에 따르되), 변경에 필요한 사항은 …” — 종전대로 두는 것은 맡긴 사항이 아니다
+  const pre = s.slice(0, at).replace(/^[^,]*?(?:은|는)\s+종전(?:과\s*같|의\s*예에\s*(?:따르|의하))[^,]*(?:,\s*|$)/, '');
   let more = false, clause = null;
   let m = pre.match(/^(.*?)(?:,\s*|\s*(?:과|와)\s+|\s+및\s+)그\s*밖에\s*필요한\s*사항(?:은|을)\s/);
   if (m) { clause = m[1]; more = true; }
-  if (clause == null) { m = pre.match(/^(.*?)\s*(?:에\s*관하여|에)\s*(?:필요한|관한)\s*(?:세부적인\s*|세부\s*)?사항(?:은|을)\s/); if (m) clause = m[1]; }
+  if (clause == null) { m = pre.match(/^(.*?)\s*(?:에\s*관하여(?:는)?|(?:과|와)\s*관련하여|에|(?<=\s등))\s*(?:그\s*밖에\s*)?(?:필요한|관한)\s*(?:세부적인\s*|세부\s*|구체적인\s*)?사항(?:은|을)\s/); if (m) clause = m[1]; }
   // “조정의 기준과 절차는 … 조례로 정한다” — 맡긴 사항을 주어로 바로 적은 꼴(“조례로 정한다”꼴에서만)
   if (clause == null && (MUST_FORM.test(s) || /조례로\s*정할\s*수\s*있다/.test(s))) { m = pre.match(TOPIC); if (m && !/(?:장|자|지사|시장|군수|구청장|지방자치단체|경우에|때에)$/.test(m[1].trim())) clause = m[1]; }
+  // “…를 지정하는 데에 필요한 사항”은 사항 이름이 없다. “시ㆍ군ㆍ구(자치구를 말한다)는 … 조례로 정한다”의 앞은 주어다
+  if (clause != null && (/는\s*데$/.test(clause) || new RegExp(`(?:^|ㆍ|\\s)(?:${UNIT}|지방자치단체)$`).test(clause.replace(/\([^()]*\)?\s*$/, '').trim()))) clause = null;
   if (clause == null) return { parts: [], heads: [], more };
-  clause = clause.replace(ACTOR, ''); // “시ㆍ도지사 또는 시장ㆍ군수ㆍ구청장은 …에 관한 사항을”의 주어는 담을 것이 아니다
+  clause = clause.replace(/\(이하[^()]*\)/g, '').replace(ACTOR, ''); // “시ㆍ도지사 또는 시장ㆍ군수ㆍ구청장은 …에 관한 사항을”의 주어는 담을 것이 아니다
   clause = clause.replace(/^\s*제\d+항(?:\s*(?:부터|및)\s*제\d+항(?:까지)?)*(?:에서\s*(?:규정|정)한\s*사항\s*외에|에\s*따른)\s*/, '').replace(/^\s*그\s*밖에\s*/, '').replace(/\s*등\s*$/, '').trim();
+  // “협의 대상”, “회의 운영”, “심의 절차”의 ‘의’는 “○○의”가 아니다 — 나누는 동안 가려 둔다
+  clause = clause.replace(/(?<![가-힣])그의\s+/g, '').replace(/(?<![가-힣ㆍ])((?:사전)?협|회|재?심|결|합|논|건|문|동|발|주|유|정|질)의(?=\s)/g, '$1\u0001');
+  // 맡긴 사항 앞에 붙은 딴 말을 뗀다(2026. 12. 23.)
+  //   “교육감 소속하에 보조기관을 두되, 그 설치ㆍ운영”의 앞 절, “이 법에서 정한 것 외에”, “제1항 및 제2항에 따른”, “법 제5조에 따른”
+  const REF = '(?:(?:이\\s*)?(?:법|영|규칙)\\s*|「[^」]*」\\s*|같은\\s*(?:법|조|항)\\s*)?제\\d+(?:조|항|호)(?:의\\d+)?(?:제\\d+[항호](?:의\\d+)?)*';
+  for (let before = null; before !== clause;) {
+    before = clause;
+    clause = clause.replace(/^.*(?:하|되|으|있|없|두|않|받|이|르)(?:되|며|고),\s*/, '').replace(/^.*경우에\s*(?:대한|관한)\s+(?=\S)/, '').replace(/^.*범위(?:\s*(?:안|내))?에서\s+(?=\S)/, '').replace(new RegExp(`^.*${UNIT}에서는\\s+`), '')
+      .replace(/\s*에\s*관하여\s+(?:이\s*)?(?:법|영|규칙)에서\s*(?:정|규정)(?:하는|한)\s*(?:사항|것)\s*외$/, '').replace(/^.*(?:사항|것)\s*외에(?:도|는)?\s*/, '')
+      .replace(new RegExp(`^\\s*${REF}(?:\\s*(?:,|및|또는|부터|ㆍ)\\s*${REF}(?:까지)?)*(?:까지)?(?:의\\s*규정)?에\\s*(?:따른|따라|의한|의하여|규정된)\\s*`), '')
+      .replace(/^\s*(?:이에|그\s*밖에|구체적인|세부적인)\s+/, '').replace(/(?<![가-힣])그\s+(?=[가-힣])(?!밖)/g, '').replace(/^.*(?:제외하고는|불구하고|(?:으로|로)\s*하고)\s+/, '')
+      .replace(/\s*(?:등|구체적인|세부적인|,?\s*그\s*밖(?:에|의)?|(?:등)?에\s*(?:관하여|대하여|관한\s*사항(?:과)?)|등의?\s*관하여)\s*$/, '').trim();
+  }
+  // “시ㆍ도”, “시ㆍ군ㆍ구”는 한 낱말이다 — 나누는 동안 가운뎃점을 가려 둔다
+  clause = clause.replace(/(?<![가-힣ㆍ])시ㆍ도(?=[\s가-힣]|$)/g, '시\u0002도').replace(/(?<![가-힣ㆍ])시ㆍ군(ㆍ(?:자치)?구)?(?![가-힣]{2,}ㆍ)/g, (x) => x.replace(/ㆍ/g, '\u0002'));
   const heads = [];
-  for (let seg of clause.split(/(?<=[가-힣])(?:과|와)\s+(?![^()]*\))/)) {
+  // “위원회의 구성ㆍ운영 및 위원의 임기”는 머리말이 둘이다 — 첫 “○○의” 뒤에서 다시 “○○의”가 나오면 거기서 나눈다.
+  //   전에는 마지막 “○○의” 뒤만 남아 구성ㆍ운영을 말없이 빠뜨렸다(지방자치법 제159조제2항 등, 2026. 12. 23.)
+  const byHead = (seg, si) => {
+    // “…의 방법과 절차, 기준 및 …기금의 지원” — 앞 머리말에 딸린 “절차, 기준”이 뒤 머리말 앞에서 버려지지 않게(도시 및 주거환경정비법 제118조제6항)
+    const lead = si > 0 ? seg.match(/^((?:(?!의\s)[^ㆍ])*?)(?:\s+및\s+|\s+또는\s+)(?=[^,]*의\s)/) : null;
+    if (lead) return [lead[1].replace(/,\s*/g, 'ㆍ'), ...byHead(seg.slice(lead[0].length), 0)];
+    // “재심의 절차 및 이의신청의 방법” — “○○의” 없이 끝난 앞 사항도 따로 떼어 둔다(뒤 머리말의 꾸밈말로 버려지지 않게)
+    const WHOLE = /(?:\u0001\s[가-힣\s]+|(?:절차|방법|기준|대상|범위|요건|금액|시기|기간|조치))$/;
+    const cuts = [...seg.matchAll(/ㆍ|,\s*|\s+및\s+|\s+또는\s+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length }));
+    const out = [];
+    let from = 0;
+    cuts.forEach((c, i) => {
+      const next = seg.slice(c.end, cuts[i + 1]?.at ?? seg.length);
+      if ((/의\s/.test(seg.slice(from, c.at)) || (/\s/.test(seg.slice(from, c.at).trim()) && WHOLE.test(seg.slice(from, c.at)))) && /[가-힣]의\s+[가-힣]/.test(next)) { out.push(seg.slice(from, c.at)); from = c.end; }
+    });
+    return [...out, seg.slice(from)];
+  };
+  // “부과 절차”, “결과 공개”의 ‘과’는 이음말이 아니다
+  for (let seg of clause.split(/(?<=[가-힣])(?<!(?<![가-힣])(?:부|결|효|성|경|초|통)(?=과)|(?:평가|심사|조사|검사|심의)결(?=과))(?:과|와)\s+(?![^()]*\))/).flatMap(byHead)) {
     seg = seg.replace(/\s*등\s*$/, '').trim();
     if (!seg) continue;
     let head = null, rest = seg;
     const k = seg.lastIndexOf('의 ');
     if (k >= 0) { head = seg.slice(0, k).trim().split(/\s+/).at(-1); rest = seg.slice(k + 2); }
+    // “동의 방법 및 소집 절차” — 이은 말이 있으면 저마다 온전한 사항이다(마지막 낱말만 남기지 않는다)
+    //   “어항시설을 사용 또는 점용할 수 있는 기간” — 꾸미는 절 안의 이은 말은 사항이 아니다
+    else if (/(?:수\s*있는|하는|되는|받는|려는|에\s*(?:따른|관한|대한))\s+\S/.test(seg)) { const m = seg.match(/^(.*(?:수\s*있는|하는|되는|받는|려는|에\s*(?:따른|관한|대한)))\s+(.+)$/); head = m[1]; rest = m[2]; }
+    else if (/,|\s(?:및|또는)\s/.test(seg.split(/ㆍ/)[0])) rest = seg;
     else if (/\s/.test(seg.split(/ㆍ/)[0])) { const first = seg.split(/ㆍ/)[0].trim().split(/\s+/); head = first.slice(0, -1).join(' '); rest = [first.at(-1), ...seg.split(/ㆍ/).slice(1)].join('ㆍ'); }
-    const ps = rest.split(/ㆍ|,\s*|\s+및\s+|\s+또는\s+/).map((x) => x.replace(/\s*등$/, '').trim()).filter((x) => x && !/^그\s*밖/.test(x));
+    const ps = rest.split(/ㆍ|,\s*|\s+및\s+|\s+또는\s+/).map((x) => x.replace(/\s*등$/, '').replace(/^.*(?:수\s*있는|하는|되는|받는|려는|경우(?:에는|에|의)?(?!\s*(?:대한|관한)))\s+(?=\S)/, '').replace(/\([^()]*$/, '').trim())
+      .flatMap((x) => { const e = x.match(/^([가-힣]+)\s+등\s+([가-힣]+)$/); return e ? [e[1], e[2]] : [x]; }) // “점검 등 유지ㆍ관리”
+      .filter((x) => x && !/^[^(]*\)/.test(x) && !/^(?:그\s*)?밖|^(?:이|그|다르게|달리|필요한|구체적인|세부적인|따로)$|^제\d+[조항호]$/.test(x) && !new RegExp(`^${UNIT}$`).test(x));
     if (!ps.length) continue;
     if (!head && heads.length) heads.at(-1).parts.push(...ps);
     else heads.push({ head: head ?? null, parts: ps });
+  }
+  const open = (x) => (x == null ? x : x.replace(/\u0001/g, '의').replace(/\u0002/g, 'ㆍ'));
+  for (const h of heads) { h.head = open(h.head); h.parts = h.parts.map(open); }
+  return { parts: [...new Set(heads.flatMap((h) => h.parts))], heads, more };
+}
+
+/** “다음 각 호의 사항을 조례로 정한다”의 각 호에서 세부 담을 것 — 짧은 이름꼴만(긴 문장은 원문을 보게 둔다, 2026. 12. 23.) */
+export function partsOfItems(lines) {
+  const heads = [];
+  let more = false, byMok = false;
+  for (const l of lines) {
+    // “1. 위원회에 관한 다음 각 목의 사항”은 그 목들이 담을 것이다. 그 밖의 호에 딸린 목은 풀이라 읽지 않는다
+    const mok = /^\s*[가-하]\.\s/.test(l);
+    if (mok ? !byMok : (byMok = /다음\s*각\s*목/.test(l))) continue;
+    const t = l.replace(/^\s*(?:\d+(?:의\d+)?|[가-하])\.\s*/, '').replace(/<[^>]*>|\.\s*$/g, '').trim();
+    if (/^그\s*밖에/.test(t)) { more = true; continue; }
+    if (!t || /^삭제/.test(t)) continue;
+    const sp = splitParts(`${t.replace(/에\s*(?:관한|필요한)\s*사항$/, '')}에 필요한 사항은 조례로 정한다.`);
+    heads.push(...sp.heads.filter((h) => h.parts.every((p) => p.length <= 20)));
   }
   return { parts: [...new Set(heads.flatMap((h) => h.parts))], heads, more };
 }
@@ -336,14 +398,23 @@ export function mandates(laws, home, { delegationsFn = delegations } = {}) {
     // 건강검진이 2026. 12. 16. 더한 “바에 따라” 꼴(byOrd)과 규칙 위임은 여기서는 예전처럼 아래 꼴 판정에 맡긴다(의무 부과 안내 duty를 그쪽이 붙인다)
     try { narrow = delegationsFn(law, home).filter((x) => !x.byOrd && x.form !== '규칙'); } catch (e) { narrow = []; narrowFailed = true; errors.push(`「${law.name}」 건강검진 위임 판정 실패: ${String(e.message).slice(0, 80)}`); }
     for (const a of law.articles ?? []) {
-      if (a.deleted || /과태료|벌칙|양벌/.test(a.title ?? '')) continue;
-      for (const { line, ho, at } of linesOf(a)) {
+      if (a.deleted || /벌칙|양벌/.test(a.title ?? '')) continue;
+      // 과태료 조에도 맡긴 일이 있다(옥외광고물법 시행령 제55조 “부과기준은 … 조례로 정한다”) — 어긴 행위를 적은 줄만 뺀다(2026. 12. 23.)
+      const fine = /과태료/.test(a.title ?? '');
+      const all = linesOf(a);
+      for (const [li, { line, ho, at }] of all.entries()) {
+        if (fine && (ho || /(?:위반|아니)[^.]*(?:자|사람)(?:에게는|는|\s*$)/.test(line))) continue;
         for (const { s: whole } of sentencesWithOrdinance(line)) for (const s of clausesOf(whole)) {
           const clause = s !== whole;
           const c = classify({ sentence: s, line, ho, article: a, narrow, home, narrowFailed, clause });
           const lu = unitsBefore(plainForm(s.replace(/·/g, 'ㆍ')));
           if (['must', 'cond', 'may'].includes(c.kind) && !c.unsure && kindMissing(lu, home)) Object.assign(c, { unsure: true, why: `${c.why} 다만 법령에 적은 기관이 “${lu.seg}”라 ${home.org}도 드는지 확인하세요.` });
           const sp = ['must', 'cond', 'may'].includes(c.kind) ? splitParts(s) : { parts: [], heads: [], more: false };
+          if (['must', 'cond', 'may'].includes(c.kind) && !ho && sp.parts.every((p) => /^사항/.test(p)) && /다음\s*각\s*호의\s*(?:[가-힣]+\s*)?사항(?!(?:을|에\s*(?:대하여|관하여))?\s*(?:모두\s*)?(?:고려|반영|참작|감안|준수|갖|충족|심의|의결|심사|자문|협의|조정|적은|적어|기재|기록|작성|신청|신고|제출))[^.]{0,80}조례로\s*정/.test(s)) {
+            // 각 호가 조건인 문장(“다음 각 호의 어느 하나에 해당하는 경우 조례로 정하는 바에 따라”)의 호는 담을 것이 아니다
+            const end = all.findIndex((x, i) => i > li && !x.ho);
+            Object.assign(sp, partsOfItems(all.slice(li + 1, end < 0 ? undefined : end).map((x) => x.line).filter((l) => /^\s*(?:\d+(?:의\d+)?|[가-하])\./.test(l))));
+          }
           const via = VIA_DECREE.test(s.replace(/·/g, 'ㆍ'));
           items.push({
             law: law.name, at, title: a.title ?? '', sentence: s, ...(clause ? { clause: true, whole } : {}),

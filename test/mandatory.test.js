@@ -56,7 +56,7 @@ test('꼴이 바뀌면 조용히 0건이 아니라 오류', () => {
 
 test('주소 — 시·도 하나에 한 번(본청과 시·군·구 모두), 코드 없는 시·도는 오류', () => {
   assert.equal(M.mandatoryUrl('대전'), 'https://www.law.go.kr/ordinDelAreaPop.do?orgCd=6300000&fsOrgCd=6300000&ordinGubun=compulsory&orgGubun=siDo&rprYn=&save=save');
-  // 전남광주통합특별시 — 법제처 마련현황은 새 코드 6130000 한 표에 본청·시·군·구가 모두 든다(2026. 12. 16. 확인). 자치법규 검색 코드(REGIONS.org)는 그대로 null
+  // 전남광주통합특별시 — 법제처 마련현황은 새 코드 6130000 한 표에 본청·시·군·구가 모두 든다(2026. 12. 16. 확인). 자치법규 검색 코드(REGIONS.org)도 같다(2026. 12. 23.)
   assert.equal(M.mandatoryUrl('전남광주'), 'https://www.law.go.kr/ordinDelAreaPop.do?orgCd=6130000&fsOrgCd=6130000&ordinGubun=compulsory&orgGubun=siDo&rprYn=&save=save');
   assert.throws(() => M.sidoCode('없는도'), /알 수 없는 시·도/);
   assert.equal(M.placeOfHome({ sigungu: '유성구' }), '유성구');

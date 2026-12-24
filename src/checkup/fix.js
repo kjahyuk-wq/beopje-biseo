@@ -130,7 +130,7 @@ export function planFixes(issues) {
   const manual = [];
   for (const x of issues) {
     // 고칠 것이 없는 참고(법제처에 없는 지침, 시행 예정인 조·항·호)는 “사람이 고칠 인용”에도 넣지 않는다
-    if (x.type === 'guide' || x.type === 'upcomingPart') continue;
+    if (x.type === 'guide' || x.type === 'upcomingPart' || x.type === 'soonGone') continue;
     // 별표에서 읽은 인용은 조문 고치기로 바뀌지 않는다 — 사람 몫
     if (x.fromAnnex) { manual.push(x); continue; }
     // 낫표 누락은 이름을 바꾸지 않고 닫는 낫표만 넣으므로 막힌 법령이어도 고친다
@@ -175,6 +175,18 @@ export function ministryFixes(terms = []) {
     }
     if (fixes.length) out.push({ ordinance: g.ordinance, fixes });
   }
+  return out;
+}
+
+/**
+ * 인용 오류마다 ‘정비안 만들기’가 다루는가 — Map(placeKey → 'auto' 정비안에 들어감 | 'manual' 사람이 고칠 곳).
+ * 보고서 항목의 표시에만 쓴다(판정·숫자와 무관). 두 목록에 다 있으면 사람 몫으로
+ */
+export function fixPlaces(checkup) {
+  const { groups, manual } = planFixes(checkup.issues ?? []);
+  const out = new Map();
+  for (const g of groups) for (const f of g.fixes) for (const x of f.issues ?? []) out.set(placeKey(x), 'auto');
+  for (const x of manual) out.set(placeKey(x), 'manual');
   return out;
 }
 

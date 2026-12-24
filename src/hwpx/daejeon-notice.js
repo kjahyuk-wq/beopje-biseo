@@ -135,7 +135,7 @@ export const relatedTail = (related) => ({
 export function writeDaejeonNoticeHwpx(outFile, notice, { type = 'amend', doc, sheet, related = [], aiNote = null }) {
   // 본청 예고문의 안 번호 줄은 “대전광역시 조례 제 호”처럼 띄어 쓴다(실제 예고문 21건 모두) — 개정안 파일(공포 번호 꼴 “대전광역시조례”)은 그대로
   const numberLine = String(doc.numberLine ?? '').replace(/^(\S+?)(조례|규칙)(\s+제)/, '$1 $2$3');
-  const parts = (type === 'enact' ? enactParts : type === 'bulk' ? bulkParts : amendParts)({ ...doc, numberLine, cover: null });
+  const parts = (type === 'enact' ? enactParts : type === 'bulk' ? bulkParts : amendParts)({ ...doc, numberLine, year: doc.cover?.year, cover: null });
   const { pkg, fit } = parts;
   const S = styler(pkg);
   // aiNote: AI가 쓴 초안 표시(빨간 글자 한 줄) — 공고문 상자가 첫 쪽에 들어가도록 상자와 대조표 뒤에 둔다

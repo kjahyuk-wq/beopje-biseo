@@ -7,6 +7,10 @@
   const start = new URLSearchParams(location.search);
   const st = { sido: start.get('sido') ?? '', sigungu: start.get('sigungu') ?? '', q: start.get('q') ?? '', status: start.get('status') ?? 'open', kind: start.get('kind') ?? '', same: start.get('same') ?? '', except: start.get('except') ?? '' };
   if (st.status === 'all') st.status = '';
+  // 주소에 틀린 값이 있으면 버린다 — 칩은 하나도 안 눌렸는데 0건으로 보이지 않게
+  const chipOf = (k) => [...document.querySelectorAll('.chips button')].map((b) => b.dataset[k]).filter(Boolean);
+  if (st.status && !chipOf('status').includes(st.status)) st.status = 'open';
+  if (st.kind && !chipOf('kind').includes(st.kind)) st.kind = '';
   let places = {};
 
   const params = () => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(st)) if (v && !(k === 'status' && v === 'open')) p.set(k, v); if (!st.status) p.set('status', 'all'); return p; };
@@ -36,6 +40,7 @@
     if (!Object.keys(places).length && data.places) {
       places = data.places;
       $('sido').innerHTML = '<option value="">전국</option>' + Object.keys(places).map((k) => `<option>${h(k)}</option>`).join('');
+      if (st.sido && !Object.hasOwn(places, st.sido)) { st.sido = ''; st.sigungu = ''; fillSigungu(); load(); return; }
       $('sido').value = st.sido;
       fillSigungu();
     }
@@ -47,7 +52,7 @@
     if (st.same) $('sameName').textContent = st.same + (st.except ? ` (${st.except} 것은 뺌)` : '');
     $('count').textContent = `${list.length.toLocaleString()}건${data.more ? ' (앞의 300건만 보입니다. 조건을 좁혀 보세요)' : ''}`;
     $('empty').hidden = list.length > 0;
-    $('empty').textContent = data.updated ? '조건에 맞는 입법예고가 없습니다. 조건을 넓혀 보세요.' : '아직 모은 입법예고가 없습니다. 서버가 처음 켜지면 몇 분 안에 모읍니다.';
+    $('empty').textContent = data.updated ? '조건에 맞는 입법예고가 없습니다. 조건을 넓혀 보세요.' : data.off ? '이 서버는 입법예고를 스스로 모으지 않게 되어 있고, 모아 둔 것도 없습니다.' : '아직 모은 입법예고가 없습니다. 서버가 처음 켜지면 몇 분 안에 모읍니다.';
     $('ics').hidden = !list.length;
     $('list').innerHTML = list.map((x) => {
       const none = x.dday == null; // 공고일이 비어 마감일을 셀 수 없는 줄

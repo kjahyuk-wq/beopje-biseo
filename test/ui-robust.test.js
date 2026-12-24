@@ -182,7 +182,7 @@ test('작업 기록 — 없음·찾는 것 없음·불러오지 못함을 나눠
 
 test('작업 기록 지우기 — 서버가 끊기면 지우지 못했다고 알린다', async () => {
   const said = [];
-  const s = stage({ confirm: () => true, alert: (m) => said.push(m), loadHistory() {}, openJob() {} });
+  const s = stage({ confirm: () => true, alert: (m) => said.push(m), loadHistory() {}, openJob() {}, adToken: () => null, adMem: null });
   s.exec(handlerSrc("$('#history').addEventListener('click'"));
   s.$('#history').on.click({ target: { closest: (q) => (q === '.hist-del' ? { dataset: { id: 'a' } } : null) } });
   s.reply['/api/jobs/a'][0].no(); await tick();

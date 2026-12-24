@@ -37,7 +37,10 @@ const fixText = (u) => (u.kind === 'bracket' ? `${h(u.from)} → ${h(u.to)}` : u
  * 정비안 묶음 보고서 — 일괄개정안, 자치법규마다 만든 개정안(한글), 사람이 고쳐야 할 남은 인용
  * @param fileUrl 파일 경로 → 내려받기 주소
  */
-export function renderFixReport(fix, checkup, fileUrl, bulk = []) {
+/** 보고서에서 ‘조례 고치기’ 화면으로 — 조례와 바꿀 내용을 채워서 연다(시작은 담당자가 누른다). 받는 쪽은 public/app.js amendFromQuery */
+export const amendHref = (name, note) => `/?amend=${encodeURIComponent(name)}&note=${encodeURIComponent(String(note).replace(/\s+/g, ' ').trim().slice(0, 600))}`;
+
+export function renderFixReport(fix, checkup, fileUrl, bulk = [], { law = null } = {}) {
   const ok = fix.packages.filter((p) => !p.warnings.length), warn = fix.packages.filter((p) => p.warnings.length);
   const failedAll = [...(bulk.failed ?? []), ...fix.failed];
   const manualRows = groupIssues(fix.manual);
@@ -50,6 +53,8 @@ export function renderFixReport(fix, checkup, fileUrl, bulk = []) {
   const dl = (url, label, primary = false) => `<a class="btn${primary ? ' primary' : ''}" href="${h(fileUrl(url))}" download><i>한글</i>${h(label)}</a>`;
   const view = (url, label) => `<a class="btn" href="${h(fileUrl(url))}" target="_blank" rel="noopener">${h(label)}</a>`;
 
+  // 알림판에서 법령 하나를 눌러 왔으면 그 법령이 든 자치법규를 맨 위에 모은다(파일은 똑같이 다 만든다)
+  const focus = law ? fix.packages.filter((p) => p.used.some((u) => u.to === law || u.from === law)) : [];
   const card = (p) => `<article class="card${p.warnings.length ? ' needs' : ''}">
   <header>${ext(p.ordinance.link, `<span class="name">${h(p.ordinance.name)}</span>`)}${p.warnings.length ? checkBadge() : '<span class="tag green">바로 검토 가능</span>'}${councilOwned(p.ordinance.name) ? '<span class="tag">의회 소관</span>' : councilSubmitCheck(p.ordinance.name) ? `<span class="tag" title="${h(SUBMIT_CHECK_NOTE)}">제출 주체 확인</span>` : ''}<span class="dept">${h(p.ordinance.department)}</span></header>
   <ul class="plain">${p.used.map((u) => `<li><b>${h(KIND_LABEL[u.kind])}</b> ${fixText(u)} <span class="sub">${h(u.units.join(', '))}</span></li>`).join('')}</ul>
@@ -74,6 +79,8 @@ ${tiles([
     { label: '사람이 고칠 인용', value: manualSize, unit: '곳' },
     ...(failedAll.length ? [{ label: '만들지 못한 것', value: failedAll.length, unit: '건', tone: 'red' }] : []),
   ])}
+${law ? `<h2>「${h(law)}」 개정으로 고칠 자치법규 ${focus.length}건</h2>${focus.length ? `<div id="focusLaw">${focus.map(card).join('')}</div>` : '<p class="section-lead">이 법령은 이름만 바꿔 끝나는 곳이 없습니다. 아래 ‘사람이 고칠 인용’을 보세요.</p>'}` : ''}
+${fix.packages.length + manualRows.length > 5 ? '<p class="fx-find"><input type="search" id="fxq" placeholder="조례 이름이나 법령 이름으로 찾기" aria-label="조례 이름이나 법령 이름으로 찾기" autocomplete="off" spellcheck="false"> <span id="fxn" aria-live="polite"></span></p>' : ''}
 ${bulk.length ? `<h2>한 번에 올리기 — 일괄개정안</h2>
 ${hints([['bulk', `자치법규별 정비안을 의회(조례)·단체장(규칙)에 한 번에 올리는 형식입니다.${council.length ? ' 의회 소관 자치법규는 빼고 아래에 따로 적었습니다.' : ''}`, '일괄개정안 형식 설명', `<p class="section-lead">자치법규별 정비안을 의회(조례)·단체장(규칙)에 한 번에 올리는 형식입니다. 제1조 목적, 제2조 정비대상, 부칙(시행일·유효기간)과 [별표] 정비대상 표 — 광주 동구의 41개 조례 일괄개정조례(2025) 등 실제 의결 사례의 형식입니다.${council.length ? ' 의회 소관 자치법규는 빼고 아래에 따로 적었습니다.' : ''}</p>`]])}
 ${bulk.map(bulkCard).join('')}${submitCheck.length ? `<p class="section-lead"><b>${h(SUBMIT_CHECK_NOTE)}</b> — ${submitCheck.map((n) => `「${h(n)}」`).join(', ')}${submitCheck.length > 1 ? ` ${submitCheck.length}건은` : '는'} 의회 이름이 붙었지만 일괄개정안에 그대로 두었습니다. 의원 발의로 따로 낼지 의회사무처와 확인하세요.</p>` : ''}` : ''}
@@ -85,9 +92,28 @@ ${ok.length ? `<h2>자치법규별 — 바로 검토 가능 ${ok.length}건</h2>
 <details class="fold"${warn.length ? '' : ' open'}><summary>${ok.length}건 펼쳐 보기</summary>${ok.map(card).join('')}</details>` : ''}
 ${failedAll.length ? `<h2><span class="tag red">실패</span> 만들지 못한 것 ${failedAll.length}건</h2><div class="table-wrap"><table><tr><th>자치법규</th><th>이유</th></tr>${failedAll.map((f) => `<tr><td>${h(f.ordinance.name)}</td><td>${h(f.error)}</td></tr>`).join('')}</table></div>` : ''}
 ${manualSize ? `<h2>사람이 고칠 인용 ${manualSize}곳</h2><p class="section-lead">어디로 옮겨 갔는지 법령 연혁을 봐야 해서 자동으로 고치지 않았습니다(조문 삭제나 이동, 법령 폐지·전부개정).</p>
-<div class="table-wrap"><table><tr><th>자치법규</th><th>인용</th><th>문제</th></tr>${manualRows.map((x) => `<tr${x.wholeRevision ? ' class="needs"' : ''}><td>${h(x.ordinance.name)} <span class="sub">${h(x.articles.map((a) => a.label).join('·'))}</span></td><td>「${h(x.law)}」 ${h(x.where ?? '')}</td><td>${h(ISSUE[x.type].title)}${x.wholeRevision ? ` ${checkBadge('조 번호 대조')}` : ''}</td></tr>`).join('')}</table></div>` : ''}
+<div class="table-wrap"><table><tr><th>자치법규</th><th>인용</th><th>문제</th><th class="fx-go">고치기</th></tr>${manualRows.map((x) => `<tr${x.wholeRevision ? ' class="needs"' : ''}><td>${h(x.ordinance.name)} <span class="sub">${h(x.articles.map((a) => a.label).join('·'))}</span></td><td>「${h(x.law)}」 ${h(x.where ?? '')}</td><td>${h(ISSUE[x.type].title)}${x.wholeRevision ? ` ${checkBadge('조 번호 대조')}` : ''}</td><td class="fx-go"><a href="${h(amendHref(x.ordinance.name, `${x.articles.map((a) => a.label).join(', ')}의 「${x.law}」${x.where ? ` ${x.where}` : ''} 인용을 고쳐 주세요. 건강검진 결과: ${ISSUE[x.type].title}`))}" target="_blank" rel="noopener">조례 고치기</a></td></tr>`).join('')}</table></div>` : ''}
 <footer>수정 지시는 법제처 자료와 규칙으로 만들었습니다. 결재 전에 개정안과 대비표를 한 번 더 읽어 주세요.</footer>`;
-  return page('조례 정비안', body, `${HINT_JS}${PRINT_OPEN_JS}`);
+  return page('조례 정비안', `<style>.fx-find{margin:14px 0 0}.fx-find input{width:min(360px,100%);font:inherit;padding:6px 10px;border:1px solid #b9c3d0;border-radius:4px}.fx-go{white-space:nowrap}html.fx-file .fx-go{display:none}@media print{.fx-find,.fx-go{display:none}}</style>${body}`, `${HINT_JS}${PRINT_OPEN_JS}(${fixReportScript.toString()})();`);
+}
+
+/* 정비안 보고서 안 스크립트 — 이름으로 찾기, 파일로 연 보고서에서는 ‘조례 고치기’를 감춘다(갈 곳이 없다). 글자로 바꿔 넣으므로 바깥 변수를 쓰지 않는다 */
+function fixReportScript() {
+  if (!/^https?:$/.test(location.protocol)) document.documentElement.classList.add('fx-file');
+  var q = document.getElementById('fxq'); if (!q) return;
+  var norm = function (t) { return String(t).toLowerCase().replace(/\s+/g, ' ').trim(); };
+  var rows = [].filter.call(document.querySelectorAll('article.card, table tr'), function (n) { return !n.querySelector('th') && !(n.tagName === 'TR' && n.closest('article.card')); });
+  var opened = [];
+  q.addEventListener('input', function () {
+    var words = norm(q.value).split(' ').filter(Boolean), n = 0;
+    rows.forEach(function (r) {
+      var ok = words.every(function (w) { return (r._t || (r._t = norm(r.textContent))).indexOf(w) >= 0; });
+      r.hidden = !ok;
+      if (ok) { if (!r.closest('#focusLaw')) n++; var d = r.closest('details'); if (words.length && d && !d.open) { d.open = true; opened.push(d); } }
+    });
+    if (!words.length) { opened.forEach(function (d) { d.open = false; }); opened = []; }
+    document.getElementById('fxn').textContent = words.length ? (n ? n + '건' : '찾는 말이 든 것이 없습니다') : '';
+  });
 }
 
 // 부서가 거의 없을 때 안내의 자세한 내용 — 화면에는 한 줄만, 이 글은 title로
@@ -174,6 +200,7 @@ h1::before{content:none}
 details.fold{margin:12px 0 0;font-size:13px}
 footer{margin:22px 0 0;font-size:12.5px;color:var(--k-sub)}
 @media (max-width:640px){main{padding:12px 12px 64px}h1{font-size:21px}.tools3 .sp{display:none}}
+html.embed h1,html.embed .first3{display:none}
 @media print{body{background:#fff}.tools3{display:none}}
 `;
 
@@ -189,13 +216,31 @@ function reportScript() {
     l.href = '/?delegate=' + encodeURIComponent(a.getAttribute('data-kit-law')) + '&at=' + encodeURIComponent(a.getAttribute('data-kit-at') || '');
     foot.appendChild(l);
   });
+  // 고칠 곳·확인할 곳에 ‘이 조례 고치기’ — 조례 이름과 바꿀 내용을 채워 ‘조례 고치기’를 연다(위와 같은 까닭으로 서버에서 열었을 때만)
+  if (/^https?:$/.test(location.protocol)) [].forEach.call(document.querySelectorAll('article.it'), function (a) {
+    var d = a.dataset, foot = a.querySelector('.it-foot'), o = a.closest('.ord');
+    if (!foot || !o || !/^(issue|dir|terms|self)$/.test(d.src) || !(d.b === '1' || d.b === '2') || 'fold' in d) return;
+    var name = o.dataset.name; if (!name) return;
+    var tx = function (s) { var e = a.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; };
+    var at = [].map.call(a.querySelector('.it-where').childNodes, function (n) { return n.nodeType === 3 ? n.textContent : ''; }).join('').trim();
+    // 어느 법령의 어느 이름인지는 근거 칸에 있다 — ‘조례 문장’(원문 인용)만 빼고 함께 싣는다
+    var basis = [].map.call(a.querySelectorAll('.it-basis > div'), function (n) { var k = n.querySelector('b'), v = n.querySelector('span'); return k && v && !/문장$/.test(k.textContent) ? k.textContent + ': ' + v.textContent.replace(/\s+/g, ' ').trim() : ''; }).filter(Boolean).join(', ');
+    var note = (at ? at + '의 ' : '') + (/^(issue|dir)$/.test(d.src) ? '인용을' : '문구를') + ' 고쳐 주세요. 건강검진 결과: ' + tx('.it-prob') + (basis ? ' (' + basis.slice(0, 300) + ')' : '') + ' ' + tx('.it-todo').replace(/^이렇게 하세요/, '');
+    var l = document.createElement('a');
+    l.className = 'kit-go'; l.target = window.self === window.top ? '_top' : '_blank'; l.rel = 'noopener';
+    l.textContent = '이 조례 고치기';
+    l.href = '/?amend=' + encodeURIComponent(name) + '&note=' + encodeURIComponent(note.slice(0, 600));
+    foot.appendChild(l);
+  });
+  if (typeof window !== 'undefined' && window.self !== window.top) document.documentElement.classList.add('embed'); // 결과 화면 안 — 위에 이미 있는 제목은 감춘다
   var sel = $('dept'), box = $('q'), newOnly = $('newOnly');
   var norm = function (t) { return String(t).toLowerCase().replace(/\s+/g, ' ').trim(); };
-  var textOf = function (n) { return n._t || (n._t = norm(n.textContent)); };
+  var tight = function (t) { return norm(t).replace(/[\s·ㆍ‧・]/g, ''); }; // 찾기 — 띄어쓰기ㆍ가운뎃점이 달라도
+  var textOf = function (n) { return n._t || (n._t = tight(n.textContent)); };
   var bks = [].slice.call(document.querySelectorAll('.bk'));
   var fmt = function (n) { return Number(n).toLocaleString(); };
   var apply = function () {
-    var dept = sel ? sel.value : '', q = norm(box ? box.value : ''), words = q ? q.split(' ') : [], fresh = !!(newOnly && newOnly.checked);
+    var dept = sel ? sel.value : '', q = norm(box ? box.value : ''), words = q ? q.split(' ').map(tight).filter(Boolean) : [], fresh = !!(newOnly && newOnly.checked);
     var any = !!(dept || q || fresh), cnt = { 1: 0, 2: 0, 3: 0, 4: 0 }, ords = { 1: 0, 2: 0, 3: 0, 4: 0 }, shown = 0, kcnt = {};
     bks.forEach(function (bk) {
       var seen = {}; // 같은 조례가 한 칸의 두 종류에 나뉘어 있어도 조례 수는 한 번만 센다
@@ -291,8 +336,8 @@ function reportScript() {
  * @param local 광역 본청이면 localCoverage(r) — 위임 공백마다 산하 시·군·구가 조례로 정했는지
  * @param fresh 7일 전 무렵 검진과 견준 것(src/checkup/history.js freshMarks) — { prevDay, span(며칠), ids: Map(placeKey → 이름표), gaps: Set('법령|조'), rules(규칙 개선으로 찾은 곳 수) }. 새로 생긴 항목에 ‘새로’ 표시와 ‘새로 생긴 것만’ 거르기를 단다. 없으면 표시 없이
  */
-export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHref = null, noticesFor = null } = {}) {
-  const items = checkupItems(r, { fresh, local });
+export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHref = null, noticesFor = null, items: given = null, places = null } = {}) {
+  const items = given ?? checkupItems(r, { fresh, local, places });
   const counts = bucketCounts(items);
   const buckets = bucketGroups(items);
   // 고쳐야 할 것·확인이 필요한 것의 조례·규칙 — 같은 이름을 다른 지자체가 최근 입법예고했으면 그 예고 목록으로 잇는다(src/law/notices.js noticeMatcher)
@@ -318,11 +363,14 @@ export function renderCheckupReport(r, { local = new Map(), fresh = null, deptHr
   const depts = [...new Set(items.flatMap((x) => x.depts).filter((d) => typeof d === 'string' && d))].sort((a, b) => a.localeCompare(b, 'ko'));
   const anyNoDept = items.some((x) => x.depts.every((v) => !v));
   // 조례·규칙 가운데 부서가 적힌 것 — 법제처 자치법규 자료는 담당부서명이 대부분 비어 있다(대전 942건 중 5건, 2026. 11. 22.)
-  const ordDeptKnown = r.issues.filter((x) => x.ordinance.department).length;
+  //   담당자가 올린 대응표(src/checkup/dept-map.js)로 채운 것도 센다 — 항목의 부서로
+  const ordDeptKnown = given ? items.filter((x) => x.src === 'issue' && x.depts.some(Boolean)).reduce((n, x) => n + x.n, 0) : r.issues.filter((x) => x.ordinance.department).length;
   const ordDeptMissing = r.issues.length - ordDeptKnown;
   const deptFew = depts.length > 1 && ordDeptMissing > ordDeptKnown;
+  const oneDept = !!given && depts.length === 1 && anyNoDept && ordDeptKnown > 0; // 한 부서만 올린 기관 — 그 부서와 나머지로 거른다
   const deptLine = deptFew ? `부서가 거의 등록돼 있지 않아(인용 오류 ${r.issues.length.toLocaleString()}곳 중 ${ordDeptKnown.toLocaleString()}곳) 부서로 거르기 어렵습니다. ‘부서 정보 없음’으로 보세요.`
     : !depts.length && items.length ? '이 자료에는 담당 부서 정보가 없어 부서로 거를 수 없습니다.'
+    : depts.length === 1 && oneDept ? `부서가 적힌 것은 ${depts[0]}뿐입니다. 나머지는 ‘부서 정보 없음’으로 보세요.`
     : depts.length === 1 ? `이 자료에는 담당 부서 정보가 거의 없습니다(${depts[0]}만). 부서로 거를 수 없습니다.` : '';
 
   const notes = [
@@ -376,7 +424,7 @@ ${fresh ? `<p class="new-line"><b>${fresh.span ? `최근 ${fresh.span}일(${h(do
 ${items.length ? `<div class="tools3" role="search">
 <input type="search" id="q" placeholder="조례 이름, 조 번호, 낱말로 찾기" aria-label="찾기 (자치법규 이름, 조, 법령 이름, 조례 문장)" autocomplete="off" spellcheck="false">
 ${freshN ? '<label><input type="checkbox" id="newOnly"> 새로 생긴 것만</label>' : ''}
-${depts.length > 1 ? `<label>부서 <select id="dept" aria-label="담당 부서"><option value="">전체</option>${depts.map((v) => `<option>${h(v)}</option>`).join('')}${anyNoDept ? '<option value="__none__">부서 정보 없음</option>' : ''}</select></label><small class="dept-tip">${deptFew ? '부서 등록이 적어 대부분 빠집니다' : '부서 정보가 없는 항목은 빠집니다'}</small>` : ''}
+${depts.length > 1 || oneDept ? `<label>부서 <select id="dept" aria-label="담당 부서"><option value="">전체</option>${depts.map((v) => `<option>${h(v)}</option>`).join('')}${anyNoDept ? '<option value="__none__">부서 정보 없음</option>' : ''}</select></label><small class="dept-tip">${deptFew ? '부서 등록이 적어 대부분 빠집니다' : '부서 정보가 없는 항목은 빠집니다'}</small>` : ''}
 <span class="count" id="shown" aria-live="polite"></span><span class="sp"></span>
 ${deptHref ? `<a class="linkbtn" href="${h(deptHref)}" download title="고칠 곳과 확인할 곳을 소관 부서별로 나눈 엑셀 — 부서에 나눠 보내고 처리 결과를 받을 때">부서별 배정표(엑셀)</a>` : ''}
 <button class="linkbtn" id="openAll" type="button">모두 펼치기</button><button class="linkbtn" id="closeAll" type="button">모두 접기</button>

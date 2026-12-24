@@ -198,13 +198,13 @@ function annexOut(items, r) {
 /** 2. 조례 하나 자세히 */
 function ordinanceDetail(args) {
   const home = homeOf(args.jurisdiction);
-  const want = str(args.ordinance);
+  const want = str(args.ordinance).replace(/[「」]/g, '').trim();
   if (!want) throw new ToolError('자치법규 이름(일부만 적어도 됨)을 적어 주세요. 예) 건축 조례');
   return detailFrom(home, checkupOf(home), args);
 }
 /** 검진 결과(r) → 조례 하나의 항목별 응답 */
 export function detailFrom(home, r, args = {}) {
-  const want = str(args.ordinance);
+  const want = str(args.ordinance).replace(/[「」]/g, '');
   const max = clampInt(args.max_items, 30, 1, 100);
   const items = checkupItems(r);
   const key = lawKey(want);
@@ -246,10 +246,10 @@ export function detailFrom(home, r, args = {}) {
 /** 3. 조례 원문 */
 async function ordinanceText(args) {
   const home = homeOf(args.jurisdiction);
-  const want = str(args.ordinance);
+  const want = str(args.ordinance).replace(/[「」]/g, '');
   if (!want) throw new ToolError('자치법규 이름(일부만 적어도 됨)을 적어 주세요. 예) 건축 조례');
   const maxChars = clampInt(args.max_chars, 20000, 500, 60000);
-  const only = (Array.isArray(args.articles) ? args.articles : []).map((a) => String(a).replace(/\s+/g, '')).filter(Boolean)
+  const only = (Array.isArray(args.articles) ? args.articles : ['string', 'number'].includes(typeof args.articles) ? String(args.articles).split(/[,ㆍ]/) : []).map((a) => String(a).replace(/\s+/g, '')).filter(Boolean)
     .map((a) => { const m = a.match(/^제?(\d+)(?:조(?:의(\d+))?.*)?$/); return m ? `제${+m[1]}조${m[2] ? `의${+m[2]}` : ''}` : a; }); // “3”ㆍ“3조”ㆍ“제3조제1항”도 제3조로
   const base = { 지자체: home.org, ...(home.note ? { 이름_읽은_방법: home.note } : {}), 찾은_말: want };
   const { result, notes, failed, keyless } = await withLaw(async () => {
@@ -290,7 +290,7 @@ async function ordinanceText(args) {
     조문수: o.articles.length,
     조문: shown,
     ...(rest.length ? { 더_있음: `글이 길어 ${rest.length}개 조는 뺐습니다. articles에 조 번호를 넣어 다시 불러 주세요: ${rest.join(', ')}` } : {}),
-    ...(only.length && !arts.length ? { 알림: `요청한 조(${only.join(', ')})가 이 자치법규에 없습니다.` } : {}),
+    ...(only.some((x) => !o.articles.some((a) => a.label === x)) ? { 알림: `요청한 조(${only.filter((x) => !o.articles.some((a) => a.label === x)).join(', ')})가 이 자치법규에 없습니다.` } : {}),
     별표_목록: o.annexes.map((t) => ({ 번호: t.no || null, 제목: t.title, 구분: t.kind || null, 파일주소: t.download || null })),
     부칙수: o.addenda.length,
     ...noteOf(notes),
@@ -301,7 +301,7 @@ const DELEG_KIND = { deleg: '조례로 정하게 한 조항', rule: '업무규�
 
 /** 4. 상위법 위임 조항 찾기 — 조례 위임 조문 색인(src/checkup/rights.js delegationSourcesOf)을 그대로 쓴다 */
 async function delegationClauses(args) {
-  const want = str(args.law).replace(/^「|」$/g, '');
+  const want = str(args.law).replace(/[「」]/g, '').replace(/\s*제\s*\d+\s*조[제\d조항호의\s]*$/, '').trim(); // “「건축법」 제5조”로 적어도 법 이름만
   if (!want) throw new ToolError('법령 이름을 적어 주세요. 예) 평생교육법, 건축법 시행령');
   const word = str(args.keyword);
   const max = clampInt(args.max_items, 40, 1, 100);

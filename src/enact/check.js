@@ -21,8 +21,29 @@ import { draftDelegateNotes } from '../ordinance/delegate-head.js';
 // 문장 비교 전에 지역 이름·단체장 명칭을 같은 표시로 바꾼다 — “서울특별시장” “경기도 수원시장” “대전광역시장” → “@장”
 const SIDO = Object.values(REGIONS).map((R) => R.name).concat(['광주광역시', '전라남도', '전라북도', '강원도']);
 // 도 소속 시·군 조례는 시·도 없이 “수원시장” “수원시 청년”처럼 쓴다 — 단체장 앞이나 띄어 쓴 시·군 이름도 지역 이름으로 본다
+const OLD_SIDO = { 강원도: '강원특별자치도', 전라북도: '전북특별자치도' };
 export const REGION_NAMES = new RegExp(`(?:${SIDO.join('|')})(?:\\s*[가-힣]{1,4}[시군구](?![가-힣]))?|[가-힣]{1,3}(?:시(?=장)|군(?=수)|구(?=청장))|[가-힣]{2,3}[시군](?=\\s)`, 'g');
 export const HEADS = /@?(?:도지사|시장|군수|구청장|장)(?![가-힣])|@(?:수|청장)/g;
+
+/**
+ * 우리 기관 것이 아닌 시ㆍ도 이름과 단체장(“서울특별시장은”, “충청북도에 거주하는”, 광역시 안의 “도지사는”).
+ * 「…」 안의 이름, 기관ㆍ단체 이름의 앞부분(“충청북도교육청”), 여러 시ㆍ도를 나란히 적은 것(“대전광역시ㆍ세종특별자치시”)은 뺀다 — 협약ㆍ권역 조례의 제 글이다
+ */
+export function otherRegionNames(draft, home) {
+  const own = home?.sidoName ?? home?.org, out = [];
+  if (!own) return out;
+  for (const a of draft.articles ?? []) {
+    const text = String(a.text ?? '').replace(/「[^」]*」/g, '');
+    const hits = new Set();
+    for (const name of SIDO) {
+      if (own.startsWith(name) || name === own || OLD_SIDO[name] === own) continue; // 강원특별자치도의 “강원도”는 옛 이름이지 남의 이름이 아니다
+      for (const m of text.matchAll(new RegExp(`(?<![가-힣ㆍ·])${name}(장|지사)?(?:은|는|이|가|에|의|을|를)(?=\\s)`, 'g'))) if (!/[ㆍ·,]\s*$|(?:과|와|및|또는)\s*$/.test(text.slice(0, m.index))) hits.add(m[0].replace(/(?:은|는|이|가|에|의|을|를)$/, ''));
+    }
+    if (!/도$/.test(own) && /(?<![가-힣ㆍ·])도지사(?:는|가|의|에게)/.test(text)) hits.add('도지사');
+    if (hits.size) out.push({ title: `다른 지자체의 이름이 있습니다(${[...hits].join(', ')})`, detail: `우리 기관은 ${home.org}입니다 — 다른 곳 조례에서 옮긴 글이면 고치고, 뜻이 있어 적은 것이면 그대로 두세요`, article: a.label ?? joName(a) });
+  }
+  return out;
+}
 
 // 금액 표기: “1,000만원” “2천만원” “1천500만원” “1억5천만원” “500000원”
 const WON = /\d[\d,]*(?:\.\d+)?(?:\s*(?:억|천|백|만)\s*(?:\d[\d,]*)?)*\s*원/g;
@@ -254,9 +275,9 @@ const SAME_LAW = '같은\\s*(?:법|영|규칙)(?:\\s*시행(?:령|규칙))?\\s*'
 const SAME = `(?:${SAME_LAW})?`;
 // 조 없이 이어 적은 항ㆍ호(“제35조제2항 및 제3항”)도 앞 조의 것
 const TAIL = '제\\d+(?:항(?:\\s*제\\d+호(?:의\\d+)?)?|호(?:의\\d+)?)';
-const CHAIN = `${ART}(?:\\s*(?:및|ㆍ|·|,|부터|와|과|또는)\\s*${SAME}${ART})*(?:\\s*까지)?`;
-const PART_OF = '(?:\\s*(?:본문|단서|전단|후단|각\\s*호(?:\\s*외의\\s*부분)?)(?=\\s*(?:및|ㆍ|·|,|와|과|또는)))?'; // “제5조제1항 후단 및 제3항”
-const CHAIN_TAIL = `${ART}${PART_OF}(?:\\s*(?:까지\\s*)?(?:및|ㆍ|·|,|부터|와|과|또는)\\s*(?:${SAME}${ART}|${TAIL})${PART_OF})*(?:\\s*까지)?`;
+const CHAIN = `${ART}(?:\\s*(?:및|ㆍ|·|‧|,|부터|내지|와|과|또는)\\s*${SAME}${ART})*(?:\\s*까지)?`;
+const PART_OF = '(?:\\s*(?:본문|단서|전단|후단|각\\s*호(?:\\s*외의\\s*부분(?:\\s*(?:본문|단서|전단|후단))?)?)(?=\\s*(?:및|ㆍ|·|,|와|과|또는)))?'; // “제5조제1항 후단 및 제3항”
+const CHAIN_TAIL = `${ART}${PART_OF}(?:\\s*(?:까지\\s*)?(?:및|ㆍ|·|‧|,|부터|내지|와|과|또는)\\s*(?:${SAME}${ART}|${TAIL})${PART_OF})*(?:\\s*까지)?`;
 /**
  * 「법령」(이하 “법”이라 한다) — 약칭 → 법령명
  * “같은 법 시행령(이하 “영”이라 한다)”은 바로 앞에 적은 법의 시행령 — 「분산에너지 활성화 특별법」(이하 “법”) 제38조제2항 및 같은 법 시행령(이하 “영”) 제50조제2항
@@ -265,7 +286,7 @@ export function lawAbbrs(text) {
   const out = new Map();
   let last = null;
   // 반각 낫표ㆍ뒤집힌 따옴표도 같은 것으로, 낫표 없이 쓴 “건축법(이하 "법"이라 한다)”ㆍ“법 시행령(이하 "영"이라 한다)”도 읽는다(2026. 12. 22.)
-  text = String(text ?? '').replace(/｢/g, '「').replace(/｣/g, '」').replace(/(\(\s*이하\s*)[“”"‘’'″]([^“”"‘’'″()]{1,30})[“”"‘’'″]/g, '$1“$2”')
+  text = String(text ?? '').replace(/(\(\s*이하\s*)이\s*[조항호장절]에서(?:는)?\s*(?=[“”"‘’'″])/g, '$1').replace(/｢/g, '「').replace(/｣/g, '」').replace(/(\(\s*이하\s*)[“”"‘’'″]([^“”"‘’'″()]{1,30})[“”"‘’'″]/g, '$1“$2”')
     .replace(/「([^「」()]+)(\(\s*이하\s*“[^”]+”\s*(?:이)?라\s*한다\s*\))\s*」/g, '「$1」$2') // 「장애인복지법(이하 “법”이라 한다)」
     .replace(/(?<![가-힣])동\s*법(?=\s*시행(?:령|규칙))/g, '같은 법')
     .replace(/(?<![가-힣」「]|같은\s*|(?:관한|위한|및|등)\s+)([가-힣]+(?:법|법률))(\s*시행(?:령|규칙))?(?=\s*\(\s*이하\s*“(?:법|영|령|규칙|시행령|시행규칙)”)/g, '「$1$2」')
@@ -486,11 +507,28 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     const hangs = hangNums.length, maxHang = Math.max(0, ...hangNums);
     // 구조화는 번호 하나가 빠진 것(①·③)을 건너뛰고 읽으므로, 읽힌 번호가 1부터 빈틈없이 이어지는지도 본다
     const missing = hangs ? Array.from({ length: maxHang }, (_, i) => i + 1).filter((n) => !hangNums.includes(n)) : [];
-    if (circled && (circled !== hangs || missing.length)) add('error', '항 번호가 이어지지 않습니다', missing.length ? `${missing.map((n) => CIRCLED[n - 1]).join('·')}${missing.length > 1 ? '가' : '이'} 빠짐 (본문의 원문자 ${circled}개)` : `①부터 차례로 ${hangs}개까지만 읽힘 (본문의 원문자 ${circled}개)`, label);
+    // 원문자보다 더 많이 읽힌 것은 “ⓛ”ㆍ“➃” 같은 비슷한 글자를 항 번호로 바로 읽은 것이다(이어지지 않은 것이 아니다)
+    if (circled && (circled > hangs || missing.length)) add('error', '항 번호가 이어지지 않습니다', missing.length ? `${missing.map((n) => CIRCLED[n - 1]).join('·')}${missing.length > 1 ? '가' : '이'} 빠짐 (본문의 원문자 ${circled}개)` : `①부터 차례로 ${hangs}개까지만 읽힘 (본문의 원문자 ${circled}개)`, label);
     const hoNums = a.text.split('\n').filter((l) => !/^\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\./.test(l)).map((l) => l.match(/^\s*(\d+)(?:의\d+)?\.(?:\s|$)/)?.[1]).filter(Boolean).map(Number);
     const hoLines = hoNums.length;
     const hos = units.filter((u) => u.level === 'ho').length;
-    if (hoLines && hoLines !== hos) add('error', '호 번호가 이어지지 않습니다', hoDetail(hoNums) ?? `줄머리 번호 ${hoLines}개 중 ${Math.min(hos, hoLines)}개만 차례로 읽힘`, label);
+    // 줄머리 번호보다 더 많이 읽힌 것은 줄바꿈 없이 붙은 호(“…사항7. …”)까지 읽은 것 — 차례가 끊긴 것이 아니다(실제 조례 716개 조의 오탐, 2026. 12. 23.)
+    const hoRead = new Set(units.filter((u) => u.level === 'ho').map((u) => u.loc.ho));
+    if (hoLines && (hoLines > hos || hoNums.some((k) => !hoRead.has(k)))) add('error', '호 번호가 이어지지 않습니다', hoDetail(hoNums) ?? `줄머리 번호 ${hoLines}개 중 ${Math.min(hos, hoLines)}개만 차례로 읽힘`, label);
+    else if (hoLines) {
+      // 줄바꿈 없이 붙은 호에서 번호가 빠진 것(“3. 조사4. 연구6. 그 밖의 사업”)
+      const maxHo = Math.max(0, ...hoRead), lastHo = units.filter((u) => u.level === 'ho').at(-1);
+      const skip = maxHo && String(lastHo?.text ?? '').match(/[가-힣)](\d{1,2})\.\s(?=[가-힣「])/);
+      if (skip && lastHo.loc.ho === maxHo && +skip[1] > maxHo + 1 && +skip[1] <= maxHo + 3) add('warn', '호 번호가 이어지지 않는 것으로 보입니다', `제${maxHo}호 다음에 제${skip[1]}호가 이어 적혀 있음`, label);
+    }
+    // 호를 한 줄에 붙여 쓴 초안(“… 다음 각 호와 같다. 1. … 2. … 2. … 4. …”) — 줄머리 번호가 없어 위 점검이 통째로 비켜 갔다(2026. 12. 23.)
+    //   한 번호씩 겹치거나 빠진 것만 본다 — 크게 뛰는 것은 글 속 숫자(“100분의 82.”)나 호가 두 묶음인 조다
+    if (!hoLines) for (const part of a.text.split(/\n|(?=[①-⑳])/)) {
+      const at = part.search(/각\s*호/);
+      if (at < 0) continue;
+      const nums = [...part.slice(at).replace(/[\[<＜〔](?=[^\]>＞〕]*\d{4}\s*\.)[^\]>＞〕]*[\]>＞〕]|〈[^〉]*〉/g, ')').replace(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g, '').matchAll(/(?<=[.)」”\]］〕』’가-힣]\s*)(?<!(?<![가-힣])제|별표\s*|\d의)(\d{1,2})\.(?:\s*(?=[가-힣A-Za-z「“"'‘(｢『])|\s+(?=\d))/g)].map((m) => +m[1]);
+      if (nums.length > 1 && nums[0] === 1 && nums.some((k, i) => k !== i + 1) && nums.every((k, i) => !i || (k >= nums[i - 1] && k <= nums[i - 1] + 2))) add('warn', '호 번호가 이어지지 않습니다', hoDetail(nums) ?? `한 줄에 적은 호 번호: ${nums.join(', ')}`, label);
+    }
     // 목 번호 — 가. 나. 다. 차례(길라잡이 345쪽 4. 가. 4)). 항·호가 바뀌면 다시 “가.”부터
     // 호를 “1)”·“2)”로 씀 — 호는 “1.”, “1)”은 목을 다시 나눌 때 쓴다(길라잡이 345쪽 4. 가. 3)·5)). 목 아래가 아닌 “1)” 줄만 확인으로
     {
@@ -516,10 +554,11 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     // (약칭 “법 제N조”·“같은 법 시행령 제N조”·“제5조부터 제12조까지”도 외부 인용)
     // “영 제24조제2항에 따라 … 같은 조 제3항”처럼 한 문장 안에서 앞서 인용한 조를 “같은 조”로 받으면 그 항은 이 조의 항이 아니다
     // (충청북도 노후계획도시 예시 제13조 — 시행령 제24조제3항을 이 조의 없는 제3항으로 읽었음)
-    const ownText = (byRule ? a.text.replace(PARENT_ORD, '') : a.text).replace(/｢/g, '「').replace(/｣/g, '」').split(/(?<=다\.)/).map((s, i, all) => s.replace(/같은\s*조\s*제\d+항(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*제\d+항)*/g, (m, k) => (/제\d+조/.test((/^\s*(?:이\s*경우|다만)/.test(s) ? all[i - 1] ?? '' : '') + s.slice(0, k)) ? '' : m))).join(''); // “이 경우 같은 조 제4항”은 앞 문장에서 인용한 조
+    // “[종전 제3항에서 이동]” 같은 연혁 표시는 가리키는 말이 아니다
+    const ownText = (byRule ? a.text.replace(PARENT_ORD, '') : a.text).replace(/\[(?:[^\[\]\n]*(?:에서|으로|로)\s*이동|(?:본조|종전|전문|제목|조)[^\[\]\n]*|(?:신설|개정|전부개정|일부개정)[\s\d.,ㆍ]*)[^\[\]\n]{0,20}\]/g, '').replace(/｢/g, '「').replace(/｣/g, '」').split(/(?<=다\.)/).map((s, i, all) => s.replace(/같은\s*조\s*제\d+항(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*제\d+항)*/g, (m, k) => (/제\d+조/.test((/^\s*(?:이\s*경우|다만)/.test(s) ? all[i - 1] ?? '' : '') + s.slice(0, k)) ? '' : m))).join(''); // “이 경우 같은 조 제4항”은 앞 문장에서 인용한 조
     const internal = ownText.replace(external, '').replace(/「[^」]+」\s*(?:제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?(?:\s*(?:및|ㆍ|,)\s*(?:같은\s*(?:법|영)\s*)?제\d+조(?:의\d+)?(?:제\d+항)?)*)?/g, '').replace(/같은\s*(?:법|영|규칙)\s*제\d+조/g, '');
     // 바깥 법령을 인용한 문장에서 뒤이어 조 번호만 적은 것 — “법 제35조에 따른 열람, 제36조에 따른 정정”의 제36조는 그 법의 조일 수 있어 오류로 단정하지 않는다
-    const carried = new Set(ownText.split(/\n|(?<=다\.)/).flatMap((s) => { const at = s.search(external); return at < 0 ? [] : [...s.slice(at).replace(external, '').matchAll(/제(\d+)조/g)].map((m) => m[1]); }));
+    const carried = new Set(ownText.split(/\n|(?<=다\.)/).flatMap((s) => { const ats = [s.search(external), s.search(/「[^」]+」/)].filter((x) => x >= 0), at = ats.length ? Math.min(...ats) : -1; return at < 0 ? [] : [...s.slice(at).replace(external, '').matchAll(/제(\d+)조/g)].map((m) => m[1]); }));
     for (const m of internal.matchAll(/제(\d+)조(?:의(\d+))?/g)) {
       if (+m[1] > n && carried.has(m[1])) add('warn', `제${m[1]}조가 어느 법령의 조인지 확인하세요 — 이 안에는 없는 조입니다`, `이 안은 제${n}조까지. 같은 문장 앞에 적은 법령의 조이면 그대로 두고, 이 안의 조를 가리킨 것이면 번호를 고치세요`, label);
       else if (+m[1] > n || +m[1] < 1) add('error', `없는 조(제${m[1]}조)를 가리킵니다`, `이 안은 제${n}조까지`, label);
@@ -534,6 +573,14 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       if (k < 0) continue;
       const hangsThere = parsed[k].units.filter((u) => u.level === 'hang').length;
       if (+m[3] > Math.max(hangsThere, 1)) add('warn', `제${m[1]}조${m[2] ? `의${m[2]}` : ''}에 없는 제${m[3]}항을 가리킵니다`, `제${m[1]}조${m[2] ? `의${m[2]}` : ''}는 ${hangsThere ? `제${hangsThere}항까지` : '항이 없음'}`, label);
+    }
+    // 이 안의 조ㆍ항에 없는 호(“제5조제1항제9호” — 호는 6개뿐, 2026. 12. 23.)
+    for (const m of internal.matchAll(/제(\d+)조(?:의(\d+))?(?:제(\d+)항)?제(\d+)호(?!의)/g)) {
+      const k = draft.articles.findIndex((x) => x.jo === +m[1] && (x.joSub || 0) === +(m[2] ?? 0) && !x.deleted);
+      if (k < 0 || carried.has(m[1]) || /(?:같은|종전의?|개정\s*전의?)\s*(?:조례|규칙)\s*$/.test(internal.slice(0, m.index))) continue;
+      const hosThere = parsed[k].units.filter((u) => u.level === 'ho' && (!m[3] || (u.loc.hang || 1) === +m[3])).map((u) => u.loc.ho);
+      const where = `제${m[1]}조${m[2] ? `의${m[2]}` : ''}${m[3] ? `제${m[3]}항` : ''}`;
+      if (hosThere.length && !hosThere.includes(+m[4]) && !new RegExp(`(?<!\\d)${m[4]}\\.`).test(draft.articles[k].text)) add('warn', `${where}에 없는 제${m[4]}호를 가리킵니다`, `${where}의 호는 제${Math.max(...hosThere)}호까지`, label);
     }
     // “법 제55조제2항부터 제4항까지”의 끝 항은 앞 조의 항 — 앞 조를 외부 인용으로 지운 뒤 남은 “부터 제4항”은 보지 않는다
     for (const m of internal.replace(new RegExp(CHAIN_TAIL, 'g'), '').replace(/(?<!제\d+항)부터\s*제\d+항/g, '').matchAll(/(?<!조|의\d{1,3})제(\d+)항/g)) if (+m[1] > Math.max(maxHang, 1)) add('warn', `이 조에 없는 제${m[1]}항을 가리킵니다`, '다른 조의 항이면 “제N조제M항”으로 쓰세요', label);
@@ -562,7 +609,16 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       // 기구규칙의 분장사무(“12. 과징금 부과ㆍ징수에 관한 사항”)는 맡은 일을 적은 것이지 새로 정한 제재가 아니다 — 각 호에만 나오고 부과한다는 문장이 없을 때 확인으로
       const duties = /(?:사무|업무)[^.]{0,20}(?:분장|관장|처리|담당)|분장/.test(`${a.title ?? ''} ${a.text}`)
         && a.text.split(/\n|(?=(?<![\d제])\d{1,3}\.\s)/).filter((s) => /과징금|이행강제금/.test(s)).every((s) => /^\s*(?:\d{1,3}(?:의\d+)?\.|[가-하]\.)\s/.test(s) && !/다\.?\s*$/.test(s));
-      const named = duties || inLaw(/과징금|이행강제금/) || SURCHARGE_BY_LAW.test(a.text) || !/과징금|이행강제금/.test(a.text.replace(PAST_SURCHARGE, ''));
+      // 이 안의 다른 조에서 “법 제4조의7에 따라 부과되는” 과징금이라 정해 두었으면 법률이 매긴 것이다(대덕산업단지 공공폐수처리시설 조례 제2조, 2026. 12. 23.)
+      //   다른 조의 것은 이름이 같은 과징금(“오염총량초과과징금”)일 때만 — 세입 조에 든 법률의 과징금이 새로 매기는 과징금의 근거가 되지는 않는다
+      const defined = draft.articles.some((x) => String(x.text ?? '').split(/\n|(?<=다\.)|(?=(?<![\d제])\d{1,3}\.\s)/).some((s) => {
+        const m = s.match(/(?:법|」|한다\))\s*제\d+조(?:의\d+)?(?:제\d+항)?에\s*따(?:라|른)[^.]*?([가-힣]*(?:과징금|이행강제금))/);
+        const names = m ? [m[1], s.match(/[“"]([^”"]*(?:과징금|이행강제금))[”"]\s*이?란/)?.[1]] : [];
+        return m && (x === a || names.some((n) => n && !/^(?:과징금|이행강제금)$/.test(n) && a.text.includes(n)));
+      }));
+      // 제목이 “이행강제금의 부과”이고 글이 “법 제80조제1항 …에 따라”로 근거를 밝힌 조(영동군 건축 조례 제37조)
+      const cited = /과징금|이행강제금/.test(a.title ?? '') && /(?<![가-힣])(?:법|영)\s*제\d+조[^.\n]{0,60}에\s*따|」\s*제\d+조[^.\n]{0,60}에\s*따/.test(a.text);
+      const named = duties || defined || cited || inLaw(/과징금|이행강제금/) || SURCHARGE_BY_LAW.test(a.text) || !/과징금|이행강제금/.test(a.text.replace(PAST_SURCHARGE, ''));
       // 매기는 문장이 아니면(재원ㆍ보상 사유ㆍ납부 사실로 든 말) 확인으로만(2026. 12. 22.)
       const ok = named || !(/과징금|이행강제금/.test(a.title ?? '') || /(?:과징금|이행강제금)(?:\s*처분)?(?:을|를|이|가)?\s*(?:[^.\n]{0,30}?\s)?(?:(?:부과|징수|납부|처분)(?:\s*(?:[ㆍ·,]|및|또는)\s*(?:부과|징수|납부))*(?:을|를)?\s*(?:한다|할\s*수|하여야|하고|하며|하되|된다)|(?:물|매)(?:린다|릴\s*수|긴다|길\s*수)|내야\s*한다)|(?:과징금|이행강제금)(?:의)?\s*(?:부과\s*)?(?:금액|액수|요율|부과기준)?(?:은|는)\s[^.\n]{0,60}?(?:원|퍼센트|%|비율|배)/.test(a.text));
       add(ok ? 'warn' : 'error', ok ? '과징금·이행강제금 — 상위법 근거 범위인지 확인' : '과징금·이행강제금은 법률에 근거가 있어야 합니다', quote(/과징금|이행강제금/), label);
@@ -651,6 +707,21 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       else if (iso < kstToday()) add('warn', '시행일이 이미 지났습니다', d[0], '부칙');
     }
   }
+  // 부칙 조 번호 겹침ㆍ건너뜀(“제1조(시행일)” 둘). 다른 자치법규를 고치는 글(“제9조를 다음과 같이 한다.” 뒤)과 종전 부칙이 함께 붙은 안은 세지 않는다
+  if (Array.isArray(draft.addenda)) {
+    const nos = [];
+    let quoted = false;
+    for (const l of draft.addenda.flatMap((x) => String(x).split('\n'))) {
+      if (/^\s*부\s*칙\s*[<〈＜(\[]/.test(l) && nos.length) break; // 종전 부칙이 이어 붙은 안 — 첫 부칙만 본다
+      const m = l.match(/^\s*제(\d+)조\s*\([^)]*\)(?!(?:은|는|이|가|을|를|의|에|부터|까지|제\d)(?![가-힣]))/);
+      // 고치는 글 안의 조는 남의 조문이다 — 바로 다음 부칙 조 번호가 나올 때까지 건너뛴다
+      if (m && (!quoted || +m[1] === nos.at(-1) + 1)) { nos.push(+m[1]); quoted = false; }
+      if (/다음과\s*같이\s*(?:한다|신설한다|개정한다|고친다)/.test(l)) quoted = true;
+    }
+    if (nos.length > 1 && nos[0] === 1 && nos.some((k, i) => k !== i + 1)) add('warn', '부칙의 조 번호가 이어지지 않습니다', `부칙 조 번호: ${nos.map((k) => `제${k}조`).join(', ')}`, '부칙');
+  }
+  // 다른 시ㆍ도의 이름ㆍ단체장 — 남의 조례를 옮겨 적고 덜 고친 것(2026. 12. 23.)
+  if (refs.home) for (const x of otherRegionNames(draft, resolveHome(refs.home))) add('warn', x.title, x.detail, x.article);
   // 규칙안(“… 조례 시행규칙”·“… 규칙”)은 다시 하위 시행규칙을 두지 않는다 — 안내를 내지 않는다(전반검토3 안티그래비티 21, 지방자치법 제29조: 규칙은 단체장이 정함)
   if (!/규칙$/.test(String(draft.title ?? '').trim()) && !draft.articles.some((a) => /규칙으로\s*정한다/.test(a.text))) add('info', '시행규칙 위임 조항이 없습니다', '세부 사항을 규칙으로 정할 필요가 있으면 마지막에 “시행규칙” 조를 두세요');
   // 과 이름을 적은 장(“교학과장”) — 조직개편으로 과 이름이 바뀌면 함께 고쳐야 한다. 참고로만(우리 판단, src/ordinance/dept-name.js)
@@ -689,7 +760,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       for (const m of String(a.text ?? '').matchAll(/\(\s*이하\s*[“"‘']([^”"’']+)[”"’']\s*(?:이)?라\s*한다\s*\)/g)) {
         const term = m[1].trim();
         if (!firstDef.has(term)) { firstDef.set(term, joName(a)); continue; }
-        add('warn', `약칭 “${term}”을 두 번 정의합니다 — 처음 정의한 ${firstDef.get(term)}에서만 정하고 여기서는 “${term}”만 쓰세요`, a.text.slice(Math.max(0, m.index - 30), m.index + m[0].length), joName(a));
+        add('warn', `약칭 “${term}”${eulReul(term)} 두 번 정의합니다 — 처음 정의한 ${firstDef.get(term)}에서만 정하고 여기서는 “${term}”만 쓰세요`, a.text.slice(Math.max(0, m.index - 30), m.index + m[0].length), joName(a));
       }
     }
   }
@@ -698,30 +769,34 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
   {
     const p = draft.articles.find((a) => !a.deleted && /목적/.test(a.title ?? ''));
     const m = p && String(p.text ?? '').match(/\(\s*이하\s*[“"‘']([^”"’']+)[”"’']\s*(?:이)?라\s*한다\s*\)/);
-    if (m) add('warn', `목적 조항에서 약칭 “${m[1].trim()}”을 정했습니다 — 목적 조항에서는 약칭을 쓰지 않고, 그 법령을 처음 인용하는 다음 조에서 정하세요(길라잡이 414쪽)`, p.text.slice(Math.max(0, m.index - 30), m.index + m[0].length), joName(p));
+    if (m) add('warn', `목적 조항에서 약칭 “${m[1].trim()}”${eulReul(m[1].trim())} 정했습니다 — 목적 조항에서는 약칭을 쓰지 않고, ${/」\s*$/.test(p.text.slice(0, m.index)) ? '그 법령을 처음 인용하는' : '그 말을 처음 쓰는'} 다음 조에서 정하세요(길라잡이 414쪽)`, p.text.slice(Math.max(0, m.index - 30), m.index + m[0].length), joName(p));
   }
   // 약칭을 정하지 않고 “법 제5조”·“영 제3조” — 다른 법령 조항은 제명과 함께 적고, 약칭은 처음 나오는 곳에서 정한다(길라잡이 409쪽 3. 나., 413쪽)
   //   “같은 법”·「…」 뒤·“○○법 제N조”는 아니다. 약칭 “법”·“영”을 어디서든 정했으면 넘긴다
+  // 낫표 없이 적은 긴 법 이름(“…에 관한 법률(이하 “법”이라 한다)”)이나 “한다.)”로 끝난 괄호도 약칭을 정한 것이다
+  const defd = (w) => abbrs.has(w) || new RegExp(`\\(\\s*이하\\s*[“"‘'”″]${w}[”"’'“″]`).test(all);
   for (const a of draft.articles) {
     if (a.deleted) continue;
-    const m = [...String(a.text ?? '').matchAll(/(?<![가-힣」])(법|영|시행령|시행규칙)\s*제\d+조/g)].find((x) => !abbrs.has(x[1]) && !/(?:같은|동|이)\s*$|(?:법|률|」)\s*$/.test(a.text.slice(0, x.index)) && !(/^시행/.test(x[1]) && /[가-힣]\s*$/.test(a.text.slice(0, x.index))));
+    const m = [...String(a.text ?? '').matchAll(/(?<![가-힣」])(법|영|시행령|시행규칙)\s*제\d+조/g)].find((x) => !defd(x[1]) && !/(?:같은|동|이)\s*$|(?:법|률|」)\s*$/.test(a.text.slice(0, x.index)) && !(/^시행/.test(x[1]) && /[가-힣]\s*$/.test(a.text.slice(0, x.index))));
     if (m) add('warn', `약칭을 정하지 않고 “${m[0]}”로 인용했습니다 — 어느 법령인지 「법령명」 ${m[0].replace(/^\S+\s*/, '')}처럼 제명을 쓰거나, 처음 인용할 때 (이하 “${m[1]}”이라 한다)로 약칭을 정하세요(길라잡이 409·413쪽)`, a.text.slice(Math.max(0, m.index - 20), m.index + m[0].length + 10), joName(a));
   }
   // 정의 조에서 같은 용어를 두 번 정의 — 뜻이 둘이 되어 해석이 갈린다(길라잡이 90쪽 정의규정의 의의 — 두 번 정의를 짚는 것은 우리 판단)
-  for (const a of draft.articles.filter((x) => !x.deleted && /정의/.test(x.title ?? ''))) {
+  for (const a of draft.articles.filter((x) => !x.deleted && /(?<![가-힣])정의/.test(x.title ?? ''))) {
     let t = String(a.text ?? '');
     for (let prev; prev !== t;) { prev = t; t = t.replace(/\([^()]*\)/g, ''); }
     const seen = new Set(), twice = new Set();
     for (const m of t.matchAll(/[“"]([^”"]{1,30})[”"]\s*(?:이란|란)(?![가-힣])/g)) { const k = m[1].trim(); if (seen.has(k)) twice.add(k); seen.add(k); }
-    for (const k of twice) add('warn', `정의 조에서 “${k}”을 두 번 정의합니다 — 뜻을 하나로 합치세요`, k, joName(a));
+    for (const k of twice) add('warn', `정의 조에서 “${k}”${eulReul(k)} 두 번 정의합니다 — 뜻을 하나로 합치세요`, k, joName(a));
   }
   // 제명에 지방자치단체 이름 — “원칙적으로 해당 지방자치단체의 명칭을 조례의 제명에 포함시키는 것이 바람직하다”(길라잡이 341~342쪽 2. 가. 4)). 확인으로
   {
     const t = String(draft.title ?? '').trim();
-    let homeNames = [];
-    try { const h = resolveHome(refs.home ?? '대전광역시'); homeNames = [h.org, h.ordPrefix, h.sigungu, h.short].filter(Boolean); } catch { /* 기관을 모르면 시·도 이름만 */ }
+    let homeNames = [], sidoKey = null;
+    try { const h = resolveHome(refs.home ?? '대전광역시'); homeNames = [h.org, h.ordPrefix, h.sigungu, h.short].filter(Boolean); sidoKey = h.sidoKey; } catch { /* 기관을 모르면 시·도 이름만 */ }
     const named = SIDO.some((x) => t.includes(x)) || homeNames.some((x) => t.includes(x)) || /^(?!도시\s)[가-힣]{1,4}[시군구]\s/.test(t);
-    if (t && !named) add('warn', `제명에 지방자치단체 이름이 없습니다 — “${homeNames[1] ?? '○○시'} ${t.replace(/(?:안|\(안\))$/, '')}”처럼 쓰세요(길라잡이 341~342쪽)`, t, null);
+    // “대전관광공사 조례”, “충북개발공사 조례”처럼 줄인 지역 이름이 든 기관ㆍ시설 이름 — 우리 시ㆍ도의 이름일 때만
+    const inst = new RegExp(`^(?:재단법인\\s*)?(?:${sidoKey ?? Object.keys(REGIONS).join('|')})[가-힣]{2,}`).test(t);
+    if (t && !named && !inst) add('warn', `제명에 지방자치단체 이름이 없습니다 — “${homeNames[1] ?? '○○시'} ${t.replace(/(?:안|\(안\))$/, '')}”처럼 쓰세요(길라잡이 341~342쪽)`, t, null);
   }
 
   // 별표의 과태료 금액 — 본문이 “별표 1의 기준에 따라 과태료를 부과한다”처럼 별표에 금액을 맡기면 별표 글도 한도를 본다(전반검토3 안티그래비티 9)
@@ -810,9 +885,11 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
   if (refs.existing?.length && draft.kind !== '전부개정') {
     const wrongReason = /근거[^.]{0,40}(?:없|마련되어\s*있지\s*않|미비)/.test(draft.reason ?? '');
     add(wrongReason ? 'error' : 'warn', wrongReason ? `현행 조례(${refs.existing.join(', ')})가 있는데 제정이유가 “근거가 없다”고 합니다 — 사실과 다릅니다` : refs.existingSame
-      ? `우리 기관에 같은 이름의 현행 조례가 있습니다(${refs.existing.join(', ')}) — 새로 제정할 것이 아니라 개정·전부개정 대상`
+      ? `우리 기관에 같은 이름의 현행 조례가 있습니다(${(refs.existingSameNames ?? refs.existing).join(', ')}) — 새로 제정할 것이 아니라 개정·전부개정 대상`
       : `우리 기관에 같은 주제의 현행 조례가 있습니다(${refs.existing.join(', ')}) — 제정이 아니라 개정·전부개정인지 확인`, null, null);
   }
+
+  if (refs.existingUnknown && draft.kind !== '전부개정') add('warn', '우리 기관에 같은 이름의 현행 조례가 있는지 확인하지 못했습니다 — 법제처에서 직접 찾아보세요', refs.existingUnknown, null);
 
   // 인용 법령·자치법규 실존, 「법령」 제N조(제M항·제K호)가 현행에 있는지 — 개정안의 새 문구도 같은 점검 (ordinance/cite-check.js)
   if (verifyCitations) {

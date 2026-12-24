@@ -26,6 +26,8 @@ import { rightsTierOf, RIGHTS_TODO } from '../checkup/rights.js';
 import { finalConsonant, euroRo } from '../ordinance/josa.js';
 import { orNames, orNamesRo } from '../checkup/split-pick.js';
 
+// 곧 바뀔 조문이 어떻게 되는지 — “삭제됩니다”, “제1조의5로 번호가 바뀝니다”
+const soonWord = (s) => (s?.what === 'moved' ? `${s.to}로 번호가 바뀝니다` : /^deleted/.test(s?.what ?? '') ? '삭제됩니다' : '없어지거나 번호가 바뀝니다');
 /** 꼬리표(규칙 종류)와 ‘?’ 도움말 — 예전 묶음 머리의 ‘무엇인가요’ 문단을 두세 문장으로 */
 export const TAGS = {
   renamed: ['옛 법령 이름', '법령 이름이 바뀌었는데 조례에는 옛 이름이 남은 곳입니다. 법제처 법령 연혁으로 확인했습니다.'],
@@ -50,6 +52,7 @@ export const TAGS = {
   selfAbbrev: ['정해 둔 줄임말', '이 자치법규가 스스로 정한 줄임말을 낫표 안에 쓴 곳입니다. 가리키는 법령은 분명합니다.'],
   guide: ['법제처에 없는 지침', '기관이 책자나 공문으로 내는 지침은 법제처 자료에 없어 현행 여부를 확인하지 못했습니다. 틀렸다는 뜻이 아닙니다.'],
   namedPart: ['인용 뒤에 적은 이름', '인용한 항·호는 지금 법령에 있지만, 뒤에 적은 이름이 그 자리에 글자 그대로는 없는 곳입니다. 조례가 알기 쉽게 붙인 이름일 수 있습니다.'],
+  soonGone: ['곧 바뀔 조문', '인용한 조·항·호가 지금 법령에는 있지만, 공포되어 시행을 기다리는 개정에서 삭제되거나 번호가 바뀌는 곳입니다.'],
   upcomingPart: ['시행 예정 조문', '인용한 조·항·호가 지금 법령에는 없고, 공포되어 시행을 기다리는 판에 있는 곳입니다.'],
   gap: ['조례로 정할 일', '법령이 “조례로 정한다”고 맡겼는데, 그 내용을 정한 조례가 보이지 않는 것입니다. 이름이 다른 조례에 들어 있을 수 있습니다.'],
   term: ['바뀐 용어', '법령이 다른 말로 바꾼 용어가 조례에 그대로 남은 곳입니다. 정부가 쓰지 않기로 한 말도 여기서 봅니다.'],
@@ -121,6 +124,7 @@ export function state(x) {
     case 'nameTypo': return x.typo?.josa ? `조사 “${x.typo.josa}”가 낫표 안에 들어감 → 「${x.current}」${x.typo.josa}` : `“법”이 빠진 이름 → 「${x.current}」`;
     case 'guide': return GUIDE_WHY[x.guide?.why]?.(x.guide) ?? '법제처에 올리지 않는 지침·내부 규정';
     case 'namedPart': return `${cur(x)}“${x.drift?.word ?? ''}”이(가) 그 항·호에 글자 그대로는 없음(같은 조의 다른 항·호에도 없음) — 지금 그 자리: “${x.drift?.now ?? ''}”`;
+    case 'soonGone': return `${cur(x)}지금은 있음. ${dot(x.soon?.effective)}부터 ${soonWord(x.soon)}`;
     case 'upcomingPart': return `${cur(x)}현행에는 없고, ${dot(x.upcoming?.effective)} 시행 예정인 판에 있는 조·항·호`;
     case 'deletedArticle': return `${cur(x)}현행에서 “삭제”된 조문`;
     case 'deletedPart': return `${cur(x)}현행에서 “삭제”된 항·호`;
@@ -179,6 +183,7 @@ export const FIX_PLAIN = {
   selfAbbrev: '이 조례가 앞에서 “(이하 “○○법”이라 한다)”로 줄임말을 정해 놓고, 그 줄임말을 낫표(「」) 안에 썼습니다. 가리키는 법령은 분명해 급하지 않습니다. 다음에 고칠 때 낫표를 빼거나 낫표 안을 정식 이름으로 바꾸세요.',
   guide: '부처나 기관이 책자·공문으로 내는 지침, 공공기관이나 다른 지자체의 내부 규정은 법제처에 등록되지 않아 찾지 못한 것이 정상입니다. 틀린 인용이라는 뜻이 아닙니다. 그 지침이 지금도 같은 이름으로 나오는지만 소관 기관에서 확인하면 됩니다.',
   namedPart: '인용한 항·호는 지금 법에 있습니다. 다만 인용 뒤에 적은 이름이 그 항·호에(같은 조의 다른 항·호에도) 글자 그대로는 없습니다. 조례가 알기 쉽게 붙인 이름이거나 같은 뜻을 다른 말로 적은 것이면 그대로 두어도 됩니다. 법령이 예전에 쓰던 제도 이름이면 지금 이름으로 고치세요.',
+  soonGone: '지금은 맞는 인용이라 당장 고칠 것은 없습니다. 다만 이미 공포된 개정이 시행되면 그 조·항·호가 삭제되거나 번호가 바뀝니다. 내용이 어디로 옮겨 가는지 확인해 시행일에 맞춰 조례를 고치세요.',
   upcomingPart: '인용한 조·항·호가 지금 시행 중인 법에는 없지만, 이미 공포되어 시행을 기다리는 판에는 있습니다. 그 법이 시행되면 맞는 인용이라 고칠 것은 없습니다. 시행일 전에는 근거가 비어 있다는 점만 알아 두세요.',
 };
 
@@ -245,6 +250,7 @@ const ISSUE_LINE = {
   selfAbbrev: () => ['이 자치법규가 정한 줄임말을 낫표 안에 썼습니다.', '급하지 않습니다. 다음에 고칠 때 낫표를 빼거나 정식 이름으로 바꾸세요.'],
   guide: () => ['법제처에 등록되지 않는 지침이라 현행 여부를 확인하지 못했습니다.', '지금 할 일은 없습니다. 그 지침이 같은 이름으로 나오는지만 알아 두세요.'],
   namedPart: () => ['인용 뒤에 적은 이름이 그 항·호에 글자 그대로는 없습니다.', '조례가 알기 쉽게 붙인 이름이면 그대로 두어도 됩니다. 법령이 예전에 쓰던 제도 이름이면 지금 이름으로 고치세요.'],
+  soonGone: (x) => [`인용한 조문이 ${dot(x.soon?.effective)}부터 ${soonWord(x.soon)}.`, '지금은 맞는 인용입니다. 시행일에 맞춰 조례를 고칠 준비를 하세요.'],
   upcomingPart: () => ['인용한 조·항·호가 아직 시행 전인 판에 있습니다.', '지금 할 일은 없습니다. 시행일 전에는 근거가 비어 있다는 점만 알아 두세요.'],
 };
 
@@ -276,7 +282,16 @@ export const LV_WORD = { 1: '고쳐야 함', 2: '확인 필요', 3: '참고' };
 const ordKind = (o) => (o?.directive ? (o.kind || '훈령·예규') : o?.kind || (/규칙$/.test(o?.name ?? '') ? '규칙' : '조례'));
 const ordGroup = (o) => ({ key: (o?.directive ? 'd' : 'o') + (o?.mst || o?.name || ''), name: o?.name ?? '', kind: ordKind(o), link: o?.link ?? '', dept: o?.department ?? '' });
 
-function issueItem(x, fresh) {
+/** ‘정비안 만들기’가 이 인용을 다루는가(checkup/fix.js fixPlaces) — 모두 | 일부 | 사람 몫. 고칠 것이 없는 참고는 null */
+function fixPlace(x, places) {
+  const got = x.articles.map((a) => places.get(placeKey({ ...x, article: a }))).filter(Boolean);
+  if (!got.length) return null;
+  return got.every((v) => v === 'auto') ? '정비안 대상' : got.includes('auto') ? '일부만 정비안 대상' : '직접 고칠 곳';
+}
+
+const fixTag = (fix) => (fix ? { fix, fixTip: fix === '직접 고칠 곳' ? '문구만 바꿔서는 안 되는 곳이라 ‘정비안 만들기’에 들어가지 않습니다' : '‘정비안 만들기’가 한글 개정안으로 만듭니다. 만들 때 조문을 다시 확인해 안 되는 곳은 따로 알립니다' } : {});
+
+function issueItem(x, fresh, places = null) {
   const dir = !!x.ordinance.directive;
   const whole = !!(x.wholeRevision && x.locs?.length);
   // 분법으로 후보를 정한 것은 이름이 닮은 법령(「지방공무원 교육훈련법 시행령」)을 후보로 내지 않는다
@@ -314,6 +329,7 @@ function issueItem(x, fresh) {
     id: issueItemId(x.type, x.ordinance, x.law, x.articles.map((a) => a.label)), bucket, n: x.articles.length, src: dir ? 'dir' : 'issue', tag: x.type, type: x.type,
     group: ordGroup(x.ordinance), where: x.articles.map((a) => a.label).join(', '), sub: x.articles.length === 1 ? x.article.title ?? '' : '',
     prob, basis, todo, more, links: x.link ? [{ label: '지금 법령 보기', url: x.link }] : [],
+    ...(places && !dir && bucket < 3 ? fixTag(fixPlace(x, places)) : {}),
     isNew: newIds.length > 0, newN: newIds.length, newIds, depts: [x.ordinance.department ?? ''], lv: LV_WORD[bucket],
     // 예전 ‘주황 표시’(사람이 한 번 더 볼 것) — 빨간 칸에 있어도 확인할 말이 붙은 것
     check: x.level === 'medium' || guess || whole || !!x.successor,
@@ -514,14 +530,15 @@ function rightsItem(o, x) {
  * 검진 결과 → 항목 배열. 순서: 인용 오류 → 위임 공백 → 용어·충돌 → 조례 안 인용 → 의무·불이익 → 훈령·예규
  * @param fresh 지난 검진과 견준 것(freshMarks) — ‘새로’ 표시
  * @param local 광역 본청의 위임 공백마다 산하 시·군·구 현황(localCoverage)
+ * @param places 인용 오류마다 정비안이 다루는가(checkup/fix.js fixPlaces) — 꼬리표만 단다
  */
-export function checkupItems(r, { fresh = null, local = null } = {}) {
+export function checkupItems(r, { fresh = null, local = null, places = null } = {}) {
   const out = [];
   if (!r) return out;
   const RANK = { high: 0, medium: 1, low: 2 };
   const types = Object.keys(ISSUE).filter((t) => t !== 'gap').sort((a, b) => (RANK[ISSUE[a].level] ?? 3) - (RANK[ISSUE[b].level] ?? 3));
   const byType = (list) => { const known = new Set(types); return [...types.flatMap((t) => groupIssues(list.filter((i) => i.type === t))), ...groupIssues(list.filter((i) => !known.has(i.type)))]; };
-  for (const x of byType(r.issues ?? [])) out.push(issueItem(x, fresh));
+  for (const x of byType(r.issues ?? [])) out.push(issueItem(x, fresh, places));
   for (const g of r.gaps ?? []) out.push(gapItem(g, fresh, local));
   for (const g of r.ruleOnly ?? []) out.push(gapItem({ ...g, ruleOnly: g.ruleOnly ?? {} }, fresh, local));
   for (const f of r.annexFees ?? []) out.push(annexFeeItem(f));

@@ -208,7 +208,7 @@ export function checkBasics(b, resolveHome) {
  */
 export function checkProcedure(p, org) {
   const errors = [];
-  const stages = (Array.isArray(p?.stages) ? p.stages : []).slice(0, 30).map((s, i) => ({
+  const stages = (Array.isArray(p?.stages) ? p.stages : []).slice(0, 30).map((s) => s ?? {}).map((s, i) => ({
     id: str(s.id, 30) || `custom-${i + 1}`, title: str(s.title, 60), owner: str(s.owner, 60), period: str(s.period, 20),
     council: int(s.council), board: int(s.board),
     items: (Array.isArray(s.items) ? s.items : String(s.items ?? '').split('\n')).map((x) => str(x, 300)).filter(Boolean).slice(0, 15),
@@ -224,7 +224,7 @@ export function checkProcedure(p, org) {
     const prev = stages[i - 1];
     if (prev && Number.isInteger(prev.council) && Number.isInteger(s.council) && s.council > prev.council) errors.push(`${n} “${s.title}”: 의회 ${s.council}일 전이 앞 단계(${prev.council}일 전)보다 이릅니다 — 단계 순서나 날수를 확인하세요.`);
   });
-  const rows = (Array.isArray(p?.schedule?.rows) ? p.schedule.rows : []).slice(0, 24).map((r) => ({
+  const rows = (Array.isArray(p?.schedule?.rows) ? p.schedule.rows : []).slice(0, 24).map((r) => r ?? {}).map((r) => ({
     board: str(r.board, 10), pre: str(r.pre, 10), review1: str(r.review1, 10), notice: str(r.notice, 10), review2: str(r.review2, 10), session: str(r.session, 80),
   })).filter((r) => r.board || r.pre || r.review1 || r.notice || r.review2 || r.session);
   rows.forEach((r, i) => {
@@ -240,7 +240,7 @@ export function checkProcedure(p, org) {
   const year = rows.length ? +rows.at(-1).board.slice(0, 4) : null;
   // 시의회 회기 일정(회기운영 기본계획) — 관리 화면에서 고치지 않고 그대로 넘긴다. 날짜 꼴만 본다
   const sess = p?.schedule?.sessions;
-  const sessRows = (Array.isArray(sess?.rows) ? sess.rows : []).slice(0, 24).map((s) => ({ name: str(s.name, 60), start: str(s.start, 10), end: str(s.end, 10), ...(s.submit ? { submit: str(s.submit, 200) } : {}) })).filter((s) => s.name || s.start);
+  const sessRows = (Array.isArray(sess?.rows) ? sess.rows.filter((s) => s && typeof s === 'object') : []).slice(0, 24).map((s) => ({ name: str(s.name, 60), start: str(s.start, 10), end: str(s.end, 10), ...(s.submit ? { submit: str(s.submit, 200) } : {}) })).filter((s) => s.name || s.start);
   sessRows.forEach((s, i) => { if (!realDate(s.start) || (s.end && !realDate(s.end))) errors.push(`회기 ${i + 1}번째 줄(${s.name}): 날짜 형식이 틀립니다.`); });
   const value = {
     org, source: str(p?.source, 200) || `${org} 법제 담당 부서 안내`, note: str(p?.note, 400),
@@ -263,7 +263,11 @@ export function checkLlm(b, prev = null) {
     else { try { const u = new URL(value.baseURL); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { errors.push('서버 주소가 올바른 http(s) 주소가 아닙니다.'); } }
     if (!value.model) errors.push('모델 이름을 적어 주세요 (예: gemma3:12b).');
   }
-  if (provider === 'anthropic') value.baseURL = null;
+  if (provider === 'anthropic') {
+    value.baseURL = null;
+    // 키가 어디에도 없으면 저장하자마자 예시까지 꺼진다 — 저장하지 않고 알린다(2026. 12. 23.)
+    if (!value.apiKey && !process.env.ANTHROPIC_API_KEY) errors.push('Claude API 키를 적어 주세요. 서버 .env에도 키가 없습니다.');
+  }
   return { value, errors };
 }
 /** 화면에 보낼 AI 설정 — 키는 있는지만 */

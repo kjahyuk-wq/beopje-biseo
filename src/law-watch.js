@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { recentLawChanges } from './mcp/changes.js';
 import { batchResult } from './checkup/stats.js';
-import { kstToday, ROOT } from './config.js';
+import { kstToday, ROOT, writeWhole } from './config.js';
 
 export const WATCH_DIR = process.env.LAW_WATCH_DIR || path.join(ROOT, 'out', 'law-watch');
 export const WATCH_DAYS = 30;
@@ -112,6 +112,6 @@ export async function buildWatch(org, { dir = WATCH_DIR, run = recentLawChanges,
   const r = await run({ jurisdiction: org, days: WATCH_DAYS, max_laws: 10, max_items: 5 });
   const w = shapeWatch(r, { org, day, checkupDay });
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(watchFile(org, dir), JSON.stringify(w));
+  writeWhole(watchFile(org, dir), JSON.stringify(w));
   return w;
 }

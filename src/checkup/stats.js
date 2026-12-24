@@ -24,7 +24,8 @@ const loadBundle = () => {
   try { bundle = JSON.parse(zlib.gunzipSync(fs.readFileSync(STATS_SNAPSHOT)).toString('utf8')); } catch { bundle = { results: [] }; }
   return bundle;
 };
-const JOBS = path.join(ROOT, 'out', 'jobs');
+// 서버가 쓰는 작업 폴더와 같은 곳(server.js) — .env를 읽은 뒤에 정한다
+const jobsDir = () => (process.env.JOBS_DIR ? path.resolve(process.env.JOBS_DIR) : path.join(ROOT, 'out', 'jobs'));
 const SIDO = /^(서울특별시|부산광역시|대구광역시|인천광역시|광주광역시|대전광역시|울산광역시|세종특별자치시|경기도|강원특별자치도|충청북도|충청남도|전북특별자치도|전라남도|전남광주통합특별시|경상북도|경상남도|제주특별자치도)/;
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -32,7 +33,7 @@ const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
 // 결과 파일 목록과 시각이 지난번과 같으면 지난번 것을 그대로 — 요청마다 파일 300개(42MB)를 다시 읽지 않게
 let last = { sig: null, list: null };
 const files = () => {
-  const out = [];
+  const out = [], JOBS = jobsDir();
   if (fs.existsSync(JOBS)) {
     for (const id of fs.readdirSync(JOBS)) {
       if (!/^[a-f0-9]+$/.test(id)) continue;

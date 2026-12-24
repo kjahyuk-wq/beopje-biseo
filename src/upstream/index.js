@@ -9,17 +9,20 @@
  * 결과는 화면의 ‘상위법 확인’ 상자와, ‘이 개정에 맞춰 고치기’로 개정안을 만들 때 AI에 주는 근거(upstreamContext)에 쓴다.
  * 판정은 규칙(AI 없음). 신구법 비교는 가장 최근 개정 하나라, 그 사이 여러 번 바뀌었으면 횟수만 알린다.
  */
-import { getOrdinance, findLaw, getOldAndNew, revisionsSince } from '../law/api.js';
+import { getOrdinance, findLaw, findAdminRule, getOldAndNew, revisionsSince } from '../law/api.js';
 import { citedLaws } from '../impact/citations.js';
 import { isLocalName, locText, locIssue } from '../checkup/index.js';
 import { kstToday } from '../config.js';
 import { clip } from '../bill/text.js';
 
-const STATUTE = /(법|법률|령|시행규칙|규칙)$/;
+// 「지방공무원 복무규정」처럼 “규정”으로 끝나는 대통령령도 법령이다. 훈령ㆍ예규ㆍ고시는 법령 검색에 없다(「지방자치단체 회계관리에 관한 훈령」을 ‘폐지ㆍ오기’로 띄웠다, 2026. 12. 23.)
+const STATUTE = /(?:법|법률|(?<!훈)령|시행규칙|규칙|규정)$/;
 // 강조로 쓴 낱말일 수 있는 끝말 — 이름만으로 빼지 않는다. 「지방세징수법」「농어촌정비법」「우편법」처럼 진짜 법령도 이 끝말이다
 // 건강검진(checkup/index.js NOT_LAW 주석)처럼 현행 법령에서 찾아보고, 없을 때만 강조 낱말로 보아 넘긴다(전반검토3 안티그래비티 18)
 const NOT_LAW = /(방법|기법|용법|수법|해법|편법|요법|어법|문법|비법|화법|배열법|^특별법)$/;
 const joKey = (l) => `${l.jo}-${l.joSub || 0}`;
+// 「충청북도 공무 국외여행 규정」ㆍ「대전광역시 119종합상황실 운영규정」 — 지자체 훈령이다. 법령도 행정규칙도 아니라 어디서도 찾을 수 없다
+const LOCAL_RULE = /^[가-힣]{1,4}(?:특별시|광역시|특별자치시|특별자치도|도|시|군|구)(?:의회)?\s.*규정$/;
 const MAX_LAWS = 25; // 인용 법령이 아주 많은 조례(행정기구 설치 조례 등)는 앞에서부터
 
 /**
@@ -36,7 +39,7 @@ export async function upstreamCheck(mst, { log = () => {} } = {}) {
   // 인용을 법령별로 모은다 (조례에 적힌 표기 그대로 → 현행 이름은 아래에서)
   const groups = new Map();
   for (const c of citedLaws(ord)) {
-    if (!STATUTE.test(c.name) || isLocalName(c.display)) continue;
+    if (!STATUTE.test(c.name) || isLocalName(c.display) || LOCAL_RULE.test(c.display)) continue;
     const g = groups.get(c.name) ?? { display: c.display, locs: new Map(), all: new Map(), places: [] };
     // 조마다 하나(locs)와 항ㆍ호까지 모두(all) — 같은 조를 “제5조제9항”, “제5조제1항”으로 두 번 인용하면 앞 것의 깨진 인용이 가려졌다(2026. 12. 22.)
     for (const l of c.locs) if (l.jo && !l.annex) { g.locs.set(joKey(l), l); if (!l.inRange) g.all.set(locText(l), l); }
@@ -72,6 +75,12 @@ async function checkLaw(g, ord, today, log) {
       const found = await findLaw(g.display);
       // 강조 낱말일 수 있는 끝말(「사용방법」)이 현행 법령에 없으면 법령이 아니다 — 넘긴다
       if (!found && NOT_LAW.test(g.display.replace(/\s+/g, ''))) return null;
+      // “규정”은 부처 훈령ㆍ예규의 이름이기도 하다 — 행정규칙에 있으면 법령이 아니니 넘긴다
+      //   행정규칙에도 없으면 기관 안 규정(「금융기관 여신운용규정」)일 수 있어 ‘없는 법령’이라 하지 않고 확인하지 못했다고 적는다
+      if (!found && /규정$/.test(g.display)) {
+        if (await findAdminRule(g.display).catch(() => null)) return null;
+        return { name: g.display, cited: g.display, status: 'error', error: '법령과 행정규칙에서 찾지 못했습니다. 폐지된 대통령령인지, 기관 안에서만 쓰는 규정인지 확인하세요', changes: [], places: g.places };
+      }
       if (!found) return { name: g.display, cited: g.display, status: 'notFound', changes: [], places: g.places };
       const law = found.law;
       // 날짜와 상관없이: 인용한 조·항·호가 지금 법에 있는지 (조례가 그 뒤 다른 이유로 개정돼 시행일이 늦어진 경우도 잡는다)
@@ -80,19 +89,25 @@ async function checkLaw(g, ord, today, log) {
       const checked = [...g.all.values()].map((l) => ({ where: locText(l), why: locIssue(law, l) })).filter((x) => x.why);
       const broken = checked.filter((x) => BROKEN[x.why]).map((x) => ({ where: x.where, why: BROKEN[x.why] }));
       const minor = checked.filter((x) => !BROKEN[x.why]).map((x) => ({ where: x.where, why: x.why === 'soleHang' ? '항이 하나뿐인 조를 “제1항”으로 인용' : x.why }));
-      const oan = await getOldAndNew(law.name, law.lawId).catch(() => null);
-      const changedAfter = !!oan && oan.after.effective > ord.effective;
+      let noTable = null; // 신구법 비교를 못 받음 — 말없이 ‘바뀐 것 없음’이 되지 않게(2026. 12. 24.)
+      let oan = await getOldAndNew(law.name, law.lawId).catch((e) => { noTable = /저장본에 없/.test(e.message) ? 'notSaved' : 'failed'; return null; });
+      // 비교 자료가 조례보다 앞선 개정 것인데 현행 판은 조례보다 늦으면, 조례 뒤의 개정은 아직 비교 자료가 없는 것이다
+      if (oan && oan.after.effective <= ord.effective && (law.effective ?? '') > ord.effective) oan = null;
+      if (!oan && !noTable) noTable = 'none';
+      // 비교 자료가 없어도 현행 판의 시행일이 조례보다 늦으면 조례 시행 뒤 바뀐 것이다
+      const changedAfter = (oan?.after.effective ?? law.effective ?? '') > ord.effective;
       const changes = (oan?.articles ?? []).map((a) => {
         const moved = movedOf(a, oan.articles);
         return { label: a.label, title: a.title, old: a.old, new: a.new, cited: g.locs.has(`${a.jo}-${a.joSub || 0}`), movedTo: moved ? `${moved.label}(${moved.title})` : null };
       });
       const cited = changedAfter && changes.some((c) => c.cited);
       return {
+        ...(noTable ? { noTable, lawEffective: law.effective ?? null } : {}),
         name: law.name, cited: g.display, link: law.link, renamedFrom: found.renamedFrom ?? null, lawId: law.lawId,
         status: broken.length ? 'broken' : cited ? 'cited' : changedAfter ? 'changed' : found.renamedFrom ? 'renamed' : 'same',
         broken, ...(minor.length ? { minor } : {}),
         revision: oan ? { effective: oan.after.effective, kind: oan.after.kind, before: oan.before.effective, future: oan.after.effective > today, overlap: oan.overlap } : null,
-        since: changedAfter ? await revisionsSince(law.name, law.lawId, ord.effective).catch(() => null) : 0,
+        since: changedAfter ? await revisionsSince(law.name, law.lawId, ord.effective, law).catch(() => null) : 0,
         changes: changedAfter ? changes : [], places: g.places, citedLocs: [...g.all.keys()],
       };
   } catch (e) { return { name: g.display, cited: g.display, status: 'error', error: e.message, changes: [], places: g.places }; }

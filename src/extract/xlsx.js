@@ -16,9 +16,14 @@ const colIndex = (letters) => {
   return [...letters].reduce((n, c) => n * 26 + (c.charCodeAt(0) - 64), 0) - 1;
 };
 
-/** @returns [[칸 글자…], …] (첫 시트) */
-export function readXlsxRows(buf) {
-  const { sheet, rows, rowAt, count } = readSheet(buf);
+/** 시트 이름들 — 통합 문서 차례대로 */
+export const xlsxSheetNames = (buf) => [...(readZipEntries(buf).get('xl/workbook.xml')?.().toString('utf8') ?? '').matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map((m) => unxml(m[1]).trim());
+
+/** @returns [[칸 글자…], …] (첫 시트, name을 주면 그 이름의 시트 — 없으면 null) */
+export function readXlsxRows(buf, { name = null } = {}) {
+  const got = readSheet(buf, { name });
+  if (!got) return null;
+  const { sheet, rows, rowAt, count } = got;
   fillMergedDown(sheet, rows, rowAt, count);
   return rows;
 }
@@ -31,17 +36,23 @@ function styleKinds(xml) {
     const id = +(t.match(/numFmtId="(\d+)"/)?.[1] ?? 0);
     const code = (custom.get(id) ?? '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, '');
     if (id === 9 || id === 10 || code.includes('%')) return 'percent';
-    return (id >= 14 && id <= 17) || id === 22 || /y/i.test(code) && /[md]/i.test(code) ? 'date' : null;
+    return (id >= 14 && id <= 17) || id === 22
+      // 한국어 엑셀의 기본 날짜 서식(27~31, 34~36, 50~58 — 31은 “yyyy년 m월 d일”)과 해 없는 “m월 d일”(2026. 12. 23.)
+      || (!code && (id >= 27 && id <= 36 && id !== 32 && id !== 33 || id >= 50 && id <= 58))
+      || /y/i.test(code) && /[md]/i.test(code) || /m/i.test(code) && /d/i.test(code) ? 'date' : null;
   });
 }
 
 /** 첫 시트를 병합 채우기 없이 — 시트 XML·행·시트 행 번호 자리 */
-function readSheet(buf, { dates = false } = {}) {
+function readSheet(buf, { dates = false, name = null } = {}) {
   const zip = readZipEntries(buf);
   const get = (name) => zip.get(name)?.().toString('utf8') ?? '';
   // 첫 시트 파일: workbook의 첫 sheet → rels에서 대상 파일
   const wb = get('xl/workbook.xml');
-  const rid = wb.match(/<sheet\b[^>]*r:id="([^"]+)"/)?.[1];
+  const tags = [...wb.matchAll(/<sheet\b[^>]*>/g)].map(([t]) => t);
+  const named = name == null ? null : tags.find((t) => unxml(t.match(/\bname="([^"]*)"/)?.[1]).trim() === name);
+  if (name != null && !named) return null;
+  const rid = (named ?? wb).match(named ? /r:id="([^"]+)"/ : /<sheet\b[^>]*r:id="([^"]+)"/)?.[1];
   const rels = get('xl/_rels/workbook.xml.rels');
   const target = rid && rels.match(new RegExp(`<Relationship\\b[^>]*Id="${rid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*Target="([^"]+)"`))?.[1];
   const sheetName = target ? 'xl/' + target.replace(/^\/?xl\//, '') : 'xl/worksheets/sheet1.xml';
@@ -67,6 +78,8 @@ function readSheet(buf, { dates = false } = {}) {
         // 화면에 “50%”인 칸은 0.5로 저장된다 — 서식을 보고 보이는 대로. 날짜는 글로 펼 때만(목록은 excelDate가 따로 읽는다)
         const kind = v !== '' && !type && Number.isFinite(+v) ? kinds[+(c[1].match(/\bs="(\d+)"/)?.[1] ?? -1)] : null;
         if (kind === 'percent') v = `${+(+v * 100).toFixed(4)}%`;
+        // 4.35를 4.3499999999999996으로 저장한다 — 엑셀이 보이는 대로 15자리에서 다듬는다
+        else if (kind !== 'date' && (!type || type === 'n') && /[.e]/i.test(v) && Number.isFinite(+v)) v = String(+(+v).toPrecision(15));
         else if (kind === 'date' && dates && +v >= 1) v = excelDate(String(+v)).replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$1. $2. $3.');
       }
       const at = ref ? colIndex(ref) : row.length;

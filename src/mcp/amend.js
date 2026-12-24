@@ -23,7 +23,7 @@ import { validateAll } from '../ordinance/draft.js';
 import { isFormEdit, isFormInsert, validateForms, loadFormTexts, checkForms, existingFormLabels, parseFormLabel, hasFormSource } from '../ordinance/forms.js';
 import { composeAmendPackage, writeAmendPackageHwpx, LAW_KINDS, lawKindOf, isAdminRule } from '../amend-cli.js';
 import { selfCheckText } from '../report/amend-html.js';
-import { safeFileName } from '../bill/text.js';
+import { safeFileName, isUnitHead, splitJoLines } from '../bill/text.js';
 import { validNoticeDate } from '../notice/index.js';
 import { CAUTION, ToolError, str, dot, homeOf, withLaw, noteOf, COST_DOCS, RETURN_FILE } from './common.js';
 import { costAttachments } from './cost.js';
@@ -69,15 +69,16 @@ export function kindOf(name, kind) {
 /** 원문 글 → 자치법규 객체(법제처 조회 결과와 같은 모양). 조 머리 “제N조(제목)”로 나누고 “부칙” 뒤는 부칙으로 */
 export function ordinanceFromText(text, name, home, kind = '') {
   let body = String(text ?? '').replace(/\r\n?/g, '\n');
-  if ((body.match(/\n/g) ?? []).length < 3) body = body.replace(/\s+(?=제\d+조(?:의\d+)?\s*\()/g, '\n').replace(/\s+(?=부\s*칙(?:\s|$))/g, '\n');
+  if ((body.match(/\n/g) ?? []).length < 3) body = splitJoLines(body);
   const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
   const articles = [], addenda = [];
-  let found = str(name), inAddenda = false;
+  let found = str(name).replace(/[「」]/g, ''), inAddenda = false;
   for (const l of lines) {
-    if (/^부\s*칙(?:\s|<|\(|$)/.test(l)) { inAddenda = true; addenda.push(l); continue; }
+    // “부칙 제2조에 따른 …”으로 시작하는 본문 줄은 부칙의 머리가 아니다
+    if (/^부\s*칙(?:\s|<|\(|$)/.test(l) && !/^부\s*칙\s*제\s*\d+\s*조(?:의\s*\d+)?(?:\s*제\d+항)?\s*(?:에|의|을|를|중|부터|및)/.test(l)) { inAddenda = true; addenda.push(l); continue; }
     if (inAddenda) { addenda.push(l); continue; }
-    if (/^제\d+(?:장|절)\s/.test(l)) continue; // 장·절 제목
-    const m = l.match(/^제(\d+)조(?:의(\d+))?\s*(?:\(([^)]*)\)|(?=삭\s*제))/);
+    if (isUnitHead(l)) continue; // 장·절 제목
+    const m = l.replace(/^제\s*(\d+)\s*조(?:\s*의\s*(\d+))?\s*(?=\(|삭\s*제|①)/, (_, a, b) => `제${a}조${b ? `의${b}` : ''} `).match(/^제(\d+)조(?:의(\d+))?\s*(?:\(([^)]*)\)|(?=삭\s*제|①))/);
     if (m) { articles.push({ jo: +m[1], joSub: m[2] ? +m[2] : 0, label: `제${m[1]}조${m[2] ? '의' + m[2] : ''}`, title: (m[3] ?? '').trim(), text: l }); continue; }
     if (articles.length) articles.at(-1).text += '\n' + l;
     else if (!found && /(조례|규칙|훈령|예규)$/.test(l) && l.length <= 80) found = l;
@@ -94,7 +95,7 @@ async function ordinanceOf(args, home) {
     if (raw.length > MAX_ORD_TEXT) throw new ToolError(`원문이 너무 깁니다(${raw.length.toLocaleString()}자, 상한 ${MAX_ORD_TEXT.toLocaleString()}자).`);
     return { ord: ordinanceFromText(raw, args.ordinance, home, args.kind), from: '넣은 원문', notes: [] };
   }
-  const want = str(args.ordinance);
+  const want = str(args.ordinance).replace(/[「」]/g, '');
   if (!want) throw new ToolError('현행 조례 이름(ordinance)이나 원문(ordinance_text)을 넣어 주세요. 예) 대전광역시인재개발원 시설사용료 징수조례');
   const { result, notes, failed, keyless } = await withLaw(async () => {
     const found = (await searchOwnOrdinances(want, home, { limit: 30 })).filter((f) => f.org === home.org);
@@ -121,7 +122,8 @@ async function ordinanceOf(args, home) {
   return { ord: k ? { ...result.ord, kind: kindOf(result.ord.name, k) } : result.ord, from: keyless ? '저장본' : '법제처', notes };
 }
 
-const lines = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean) : []);
+// 목록 자리에 글 하나를 주면 줄마다 하나로 — 말없이 버리면 부칙(시행일)이 기본값으로 바뀐다(2026. 12. 23.)
+const lines = (v) => (typeof v === 'string' ? v.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) : Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean) : []);
 
 /** 입력 → 검증 → 개정안 묶음(파일 없음). 쓸 수 있는 지시가 없으면 pkg null */
 async function prepare(args, { author = {}, noticeDate = null, xref = true } = {}) {
@@ -322,7 +324,7 @@ async function amendmentHwpx(args) {
   // 붙임 서류(선택) — 받은 값부터 확인해 잘못 적었으면 파일을 하나도 만들지 않는다
   const costWant = str(args.cost_docs);
   if (costWant && !COST_DOCS.includes(costWant)) throw new ToolError(`cost_docs는 ${COST_DOCS.join(', ')} 가운데 하나입니다.`);
-  const inline = args.return_file === true;
+  const inline = [true, 'true'].includes(args.return_file);
   const made = emitHwpx(files, (billTmp, noticeTmp) => writeAmendPackageHwpx(pkg, billTmp, noticeTmp), { inline });
   // 비용추계서·미첨부 사유서 (src/mcp/cost.js)
   const cost = costWant ? await costAttachments({ home: homeOf(args.jurisdiction), bill: pkg.title, reason: str(args.reason), which: costWant, author, stem: base, inline }) : null;

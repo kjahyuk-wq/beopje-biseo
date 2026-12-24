@@ -70,7 +70,7 @@ export function parseNoticeList(html) {
     const td = [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((x) => strip(x[1]));
     if (td.length < 3) continue;
     const [org, title, noticeNo, noticedAt] = td;
-    rows.push({ id: `${id[1]}-${id[2]}-${id[3]}`, pbancSn: id[1], ctpv: id[2], sgg: id[3], org, title, noticeNo, noticedAt: (noticedAt ?? '').slice(0, 10) });
+    rows.push({ id: `${id[1]}-${id[2]}-${id[3]}`, pbancSn: id[1], ctpv: id[2], sgg: id[3], org, title, noticeNo, noticedAt: (noticedAt ?? '').trim().replace(/^(\d{4})\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2}).*$/, (_, y, a, b) => `${y}-${a.padStart(2, '0')}-${b.padStart(2, '0')}`).slice(0, 10) });
   }
   const total = +(String(html).match(/총\s*(?:<[^>]*>\s*)*([\d,]+)/)?.[1] ?? '0').replace(/,/g, '');
   return { rows, total };
@@ -86,7 +86,8 @@ const DATE = String.raw`(\d{4})\s*(?:\.|년)\s*(\d{1,2})\s*(?:\.|월)\s*(\d{1,2}
 const SHORT = String.raw`(?:(\d{4})\s*(?:\.|년)\s*)?(\d{1,2})\s*(?:\.|월)\s*(\d{1,2})\s*(?:\.|일)?\s*(?:\([^)]{1,4}\)\s*)?(?:\d{1,2}\s*:\s*\d{2}\s*)?`;
 const OPINION = /의견|제출|예고\s*기간|입법\s*예고/;
 export function deadlineIn(text, noticedAt = '') {
-  const t = String(text ?? '').replace(/\s+/g, ' ');
+  // “2026-12-29까지”도 점으로 바꿔 읽는다(2026. 12. 23.)
+  const t = String(text ?? '').replace(/\s+/g, ' ').replace(/(?<![\d-])(20\d{2})-(\d{1,2})-(\d{1,2})(?![\d-])/g, '$1. $2. $3.');
   const found = [];
   const add = (at, y, m, d) => {
     if (!realDate(y, m, d)) return;
@@ -101,7 +102,7 @@ export function deadlineIn(text, noticedAt = '') {
   // ① “…까지”
   for (const m of t.matchAll(new RegExp(DATE + '까지', 'g'))) add(m.index, m[1], m[2], m[3]);
   // ② 기간 “시작 ~ 끝” — 끝에 해가 없으면 시작 해(끝 달이 더 작으면 다음 해)
-  for (const m of t.matchAll(new RegExp(DATE + String.raw`[~∼～〜]\s*` + SHORT, 'g'))) {
+  for (const m of t.matchAll(new RegExp(DATE + String.raw`[~∼～〜–-]\s*` + SHORT, 'g'))) {
     const y = m[4] ? +m[4] : +m[5] < +m[2] ? +m[1] + 1 : +m[1];
     add(m.index, y, m[5], m[6]);
   }
@@ -153,7 +154,7 @@ export async function refreshNotices({ days = 45, detailMax = 200, request = eli
     // 빈 쪽이 오면(세션이 잠깐 끊긴 때 등) 한 번 더 받아 본다
     let got1 = parseNoticeList(await request('POST', '/lgsltntc/lgsltNtcList', form(page)));
     if (!got1.rows.length && page <= pages) got1 = parseNoticeList(await request('POST', '/lgsltntc/lgsltNtcList', form(page)));
-    if (page === 1) { total = got1.total; pages = Math.min(100, Math.max(1, Math.ceil(total / PAGE))); }
+    if (page === 1) { total = got1.total; pages = Math.min(100, Math.max(1, Math.ceil(total / PAGE))); if (!total && got1.rows.length >= PAGE) pages = 100; } // 총수를 못 읽었는데 한 쪽이 꽉 찼으면 빈 쪽까지
     for (const r of got1.rows) { byId.set(r.id, { ...(byId.get(r.id) ?? {}), ...r }); got++; }
     if (!got1.rows.length) { log(`입법예고 목록 ${page}쪽이 비어 그만 받습니다`); break; }
     page++;

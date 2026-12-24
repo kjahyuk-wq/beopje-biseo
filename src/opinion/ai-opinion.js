@@ -87,7 +87,9 @@ export function validate(res, evidence) {
   const kept = [], dropped = [];
   for (const o of res.data.opinions) {
     // “B1, O1”을 한 칸에 적거나 “B1(안 제5조)”ㆍ“b1”로 적은 것도 그 번호로 읽는다(2026. 12. 22.)
-    const ev = o.evidence.flatMap((e) => String(e).replace(/[(（][^()（）]*[)）]/g, '').split(/[,·ㆍ]/)).map((e) => e.trim().replace(/^\[|\]$/g, '').toUpperCase()).filter(Boolean);
+    //   “B1 및 O1”ㆍ“[B1] 안 제5조”ㆍ“안 제5조(B1)”도 — 번호만 뽑는다. 괄호 밖에 번호가 있으면 괄호 안은 풀이로 본다. 번호가 하나도 없으면 적은 글 그대로(없는 근거로 걸린다)
+    const pick = (s) => (s.toUpperCase().match(/(?<![A-Z0-9])(?:[A-Z]\d+|[RA])(?![A-Z0-9])/g) ?? []).map((x) => x.replace(/^([A-Z])0+(?=\d)/, '$1'));
+    const ev = [...new Set(o.evidence.flatMap((e) => { const s = String(e), out = pick(s.replace(/[(（][^()（）]*[)）]/g, ' ')), all = out.length ? out : pick(s); return all.length ? all : [s.trim()]; }).filter(Boolean))];
     const unknown = ev.filter((e) => !ids.has(e));
     if (unknown.length) { dropped.push({ ...o, why: `없는 근거 번호: ${unknown.join(', ')}` }); continue; }
     if (!ev.some((e) => /^B\d+$/.test(e))) { dropped.push({ ...o, why: '개정 조항(B) 근거 없음' }); continue; }

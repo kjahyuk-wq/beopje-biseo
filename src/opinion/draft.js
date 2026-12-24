@@ -49,8 +49,21 @@ function wordingRows(result) {
     if (!x.lines) continue;
     const { want, got, base } = x.lines;
     const locs = lineLocs(want, base);
+    // 줄 수가 다르면 줄 머리(①ㆍ1.ㆍ가.)가 같은 것끼리 — 차례로 짝지으면 한 줄이 빠진 뒤의 멀쩡한 줄이 모두 어긋난다
+    const lead = (s) => compact(s).match(/^(?:제\d+조(?:의\d+)?|[①-⑳]|\d+(?:의\d+)?\.|[가-하]\.)/)?.[0] ?? '';
+    const at = want.map((_, i) => i);
+    if (want.length !== got.length) {
+      const N = want.length, M = got.length, T = Array.from({ length: N + 1 }, () => Array(M + 1).fill(0));
+      const score = (i, j) => (lead(want[i]) !== lead(got[j]) ? 0 : compact(want[i]) === compact(got[j]) ? 3 : 2);
+      for (let i = N - 1; i >= 0; i--) for (let j = M - 1; j >= 0; j--) T[i][j] = Math.max(T[i + 1][j], T[i][j + 1], score(i, j) ? score(i, j) + T[i + 1][j + 1] : 0);
+      at.fill(-1);
+      for (let i = 0, j = 0; i < N && j < M;) { const s = score(i, j); if (s && T[i][j] === s + T[i + 1][j + 1]) at[i++] = j++; else if (T[i][j] === T[i + 1][j]) i++; else j++; }
+      want.forEach((w, i) => { if (at[i] < 0) rowFor(locKey(locs[i]), w, w).reasons.push('개정문에 있는 이 줄이 신·구조문대비표에 없음 — 대비표에 넣을 필요'); });
+      const extra = got.filter((_, j) => !at.includes(j));
+      if (extra.length) { const row = rowFor(locKey(base ?? locs[0]), extra.join('\n'), '(개정문에 없는 줄)'); row.reasons.push('신·구조문대비표에만 있고 개정문에는 없는 줄 — 하나로 일치시킬 필요'); }
+    }
     want.forEach((w, i) => {
-      const g = got[i];
+      const g = got[at[i]];
       if (g == null || compact(w) === compact(g)) return;
       const label = locKey(locs[i]);
       const row = rowFor(label, g, w);
@@ -93,7 +106,7 @@ function impactRows(result) {
       if (c.parent) continue;
       for (const t of c.targets ?? []) {
         const g = groups.get(t) ?? { target: t, items: [], high: false };
-        g.items.push(`${o.org === home.org ? '' : orgLabel(o.org, home) + ' '}「${o.name}」 ${c.article.label}(${c.article.title})`);
+        g.items.push(`${o.org === home.org ? '' : orgLabel(o.org, home) + ' '}「${o.name}」 ${c.article.label}${c.article.title ? `(${c.article.title})` : ''}`);
         g.high ||= c.level === 'high';
         groups.set(t, g);
       }

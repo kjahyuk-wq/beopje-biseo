@@ -262,7 +262,7 @@ export async function recentLawChanges(args, api = DEFAULT_API, { limitMs = Infi
   const from = since || addDays(today, -days);
   const top = clampInt(args.max_laws, 10, 1, 30);
   const per = clampInt(args.max_items, 5, 1, 20);
-  const only = str(args.law).replace(/^「|」$/g, '');
+  const only = str(args.law).replace(/[「」]/g, '');
   const r = api.batchResult(home.org);
   if (!r) throw new ToolError(`“${home.org}”의 검진 결과가 저장본에 없습니다. 건강검진을 한 번 돌린 뒤 다시 불러 주세요.`);
   const base = { 지자체: home.org, ...(home.note ? { 이름_읽은_방법: home.note } : {}), 기간: `${dot(from)} ~ ${dot(today)}`, 검진일: dot(r.judgedAt ?? r.date) };

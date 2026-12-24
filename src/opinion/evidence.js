@@ -70,7 +70,7 @@ export async function collectEvidence(result, { topicSearch = true, maxOrdinance
 
   const LEVEL_KO = { high: '높음', medium: '중간', low: '낮음', none: '무관' };
   const citing = [...(result.impact?.ordinances ?? [])].sort((a, b) => SEVERITY[b.level] - SEVERITY[a.level] || (a.org === home.org ? -1 : 1));
-  const citeEntry = (o, c) => ({ key: `${o.name}|${c.article.label}`, name: o.name, org: o.org, article: `${c.article.label}(${c.article.title})`, text: clip(c.article.text ?? c.context, 900), why: `이 법 인용 (영향 ${LEVEL_KO[c.level] ?? c.level})` });
+  const citeEntry = (o, c) => ({ key: `${o.name}|${c.article.label}`, name: o.name, org: o.org, article: `${c.article.label}${c.article.title ? `(${c.article.title})` : ''}`, text: clip(c.article.text ?? c.context, 900), why: `이 법 인용 (영향 ${LEVEL_KO[c.level] ?? c.level})` });
 
   // ① 영향 높음·중간 인용 조문
   for (const o of citing) for (const c of o.citations) if (SEVERITY[c.level] >= SEVERITY.medium) addOrd(citeEntry(o, c));
@@ -91,7 +91,7 @@ export async function collectEvidence(result, { topicSearch = true, maxOrdinance
       for (const { a } of arts) {
         const words = terms.match.filter((w) => a.text.includes(w));
         // mst·link·words는 보고서(“같은 일을 하는 우리 조례”)용 — AI에 보내는 글(renderEvidence)에는 쓰지 않는다
-        addOrd({ key: `${ord.name}|${a.label}`, name: ord.name, org: ord.org, article: `${a.label}(${a.title})`, text: clip(a.text, 900), why: `주제어로 찾음 (${words.join(', ')})`, mst: ord.mst, link: ord.link, words });
+        addOrd({ key: `${ord.name}|${a.label}`, name: ord.name, org: ord.org, article: `${a.label}${a.title ? `(${a.title})` : ''}`, text: clip(a.text, 900), why: `주제어로 찾음 (${words.join(', ')})`, mst: ord.mst, link: ord.link, words });
       }
     }
   }

@@ -160,14 +160,18 @@ export async function runEnact({ name, purpose, laws = [], regions, outDir = 'ou
 
 export async function main(argv) {
   loadEnv();
-  const opts = (name) => { const out = []; for (let i = argv.indexOf(name); i >= 0; i = argv.indexOf(name)) out.push(argv.splice(i, 2)[1]); return out; };
+  const USAGE = '사용법: node src/cli.js enact "<조례 제명>" --purpose "제정 목적" [--law "법령명 제N조"]... [--regions 서울,세종]';
+  // 값이 없거나 모르는 옵션을 제명에 붙인 채 진행하지 않는다(2026. 12. 23., amend와 같게)
+  const opts = (name) => { const out = []; for (let i = argv.indexOf(name); i >= 0; i = argv.indexOf(name)) { if (argv[i + 1] == null || argv[i + 1].startsWith('--')) { console.error(`${name} 뒤에 값을 적어 주세요 — ${USAGE}`); process.exit(2); } out.push(argv.splice(i, 2)[1]); } return out; };
   const purpose = opts('--purpose')[0] ?? '';
   const laws = opts('--law');
   const regions = opts('--regions')[0]?.split(/[,\s]+/).filter(Boolean);
   const outDir = opts('--out')[0] ?? 'out/enact';
   const noticeDate = opts('--notice-date')[0] ?? null;
+  const odd = argv.find((x) => x.startsWith('--'));
+  if (odd) { console.error(`모르는 옵션입니다: ${odd} — ${USAGE}`); process.exit(2); }
   const name = argv.join(' ').trim().replace(/안$/, '');
-  if (!name || !purpose) { console.error('사용법: node src/cli.js enact "<조례 제명>" --purpose "제정 목적" [--law "법령명 제N조"]... [--regions 서울,세종]'); process.exit(2); }
+  if (!name || !purpose) { console.error(USAGE); process.exit(2); }
   if (noticeDate != null && !validNoticeDate(noticeDate)) { console.error(`--notice-date “${noticeDate}”를 날짜로 읽지 못했습니다 — 2026-10-16처럼 YYYY-MM-DD로 쓰세요`); process.exitCode = 2; return; }
 
   console.log(`■ ${name} 제정안`);

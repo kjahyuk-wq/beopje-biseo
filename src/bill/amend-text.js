@@ -13,7 +13,7 @@ import { parseLocAt, parseRel, levelOf, locKey } from './location.js';
 import { circledNum } from './text.js';
 
 const DOC_PREFIX = /^((?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+.+?\s*일부개정(?:법률|령|조례|규칙)?)\s+(?=제\d+조)/;
-const INSTR_START = /^(?:(?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+.+?일부개정\S*\s+)?(?:제\d+조|같은 (?:조|항|호)|제명\s*(?:중\s*)?[“"]|제\d+(?:장|절)(?:의\d+)?(?:제\d+절(?:의\d+)?)?(?:의 제목|\s*\(|\s*다음에\s|\s*(?:을|를)\s))/;
+const INSTR_START = /^(?:(?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+.+?일부개정\S*\s+)?(?:제\d+조|같은 (?:조|항|호|목)|제명\s*(?:중\s*)?[“"]|제\d+(?:편|장|절|관)(?:의\d+)?(?:제\d+(?:장|절|관)(?:의\d+)?)*(?:의 제목|\s*\(|\s*다음에\s|\s*(?:을|를)\s))/;
 const INSTR_END = /(?:신설한다|삭제한다|(?:으로|로) 한다|다음과 같이 한다)\.?$/;
 const QUALIFIER = /^\s*(의 제목|전단 및 후단|본문 및 단서|제목 외의 부분(?: (?:본문|단서|전단|후단))?|각 (?:호|목) 외의 부분(?: (?:본문|단서|전단|후단))?|본문|단서|전단|후단)/;
 // “A”를 “B”로 / “A” 및 “B”를 각각 “C” 및 “D”로 / “A”, “B” 및 “C”를 각각 “D”로(새 말이 하나면 모두 그 말로) / “A”를 삭제
@@ -44,22 +44,29 @@ const FORMER = /\s*\(종전의\s[^()]*\)/g;
 
 // 장·절 단위 지시: “제3장의2(제20조의2부터 제20조의3까지)를 다음과 같이 신설한다.”, “제2장제3절(제15조 및 제16조)을 삭제한다.”,
 // “제2장의 제목 “A”를 “B”로 한다.”
-const CH = String.raw`제\d+(?:장|절)(?:의\d+)?(?:제\d+절(?:의\d+)?)?`;
+const CH = String.raw`제\d+(?:편|장|절|관)(?:의\d+)?(?:제\d+(?:장|절|관)(?:의\d+)?)*`;
 const CH_UNIT = new RegExp(String.raw`^(?:(${CH})\s*다음에\s+)?(${CH})\s*\(([^()]+)\)\s*(?:을|를)\s*(?:각각\s*)?(다음과 같이 신설|삭제|다음과 같이)$`);
 const CH_TITLE = new RegExp(String.raw`^(${CH})의 제목\s*(?:중\s*)?(.*)$`);
+// 든 조를 적지 않은 장·절 신설 — “제3장의2를 다음과 같이 신설한다.” 조는 본문에서 읽는다(2026. 12. 23.)
+const CH_BARE = new RegExp(String.raw`^(?:(?:${CH})\s*다음에\s+)?(${CH})\s*(?:을|를)\s*다음과 같이 신설$`);
 /** 장·절 머리 줄(“제3장의2 소규모공연”) — 장·절 신설 본문에서 조 본문으로 넣지 않는다 */
 const CH_HEAD = /^제\d+(?:편|장|절|관)(?:의\d+)?(?:\s|$)/;
 
 // 부칙 개정 지시: “부칙 제2조 중 …”, “법률 제12345호 공연법 일부개정법률 부칙 제2조 중 …” — 본칙 조문과 섞지 않고 unknown으로 드러낸다
-const ADDENDA_INSTR = /^(?:(?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+\S.*?\s*)?부\s*칙\s*(?:\([^()]*\)\s*)?(?:제\d+조|중\s|(?:을|를)\s|에\s)/;
+const ADDENDA_INSTR = /^(?:(?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+\S.*?\s*)?부\s*칙\s*(?:\([^()]*\)\s*)?(?:제\d+[조항]|중\s|(?:을|를)\s|에\s)/;
 // 지시처럼 생긴 줄 — 어느 지시에도 붙지 못했거나 본문을 받지 않는 지시 뒤에 오면 말없이 버리지 않고 드러낸다
 const LOOKS_INSTR = /(?:을|를)\s.*(?:신설한다|삭제한다|(?:으로|로) 한다|다음과 같이 한다)\.?$/;
+
+// 조·장·제명으로 시작해 “…한다.”로 끝나는 줄(“제5조 본문 중 “가” 다음에 “나”를 추가한다.”) — 조 머리(“제5조(제목) …”)는 빼고(2026. 12. 23.)
+const LOOSE_INSTR = /^(?:제\d+(?:조|편|장|절|관)(?:의\d+)?(?!\s*\()|같은\s(?:조|항|호|목)|제명|본칙|제목)[^.]*[“"중를을에].*한다\.?$/;
 
 // 별표·서식 개정 지시: “별지 제13호서식 및 별지 제14호서식을 각각 별지와 같이 신설한다.”, “별표 1을 별표와 같이 한다.”
 // 내용이 첨부(표·서식)라 글자로 대조하지 않는다 — 앞 지시의 신설 본문으로 붙지 않게 지시로만 읽는다
 // 표준 밖 꼴(“별표 1의 … 최소 징계양정 기준을 감봉으로 상향한다.” — 지방공무원 징계규칙 일부개정안, “【별지 제1호서식】중 …” — 학교급식법 시행규칙 일부개정령안, 2026. 12. 입법예고)도 별표 지시로 드러낸다
 const ANNEX_INSTR = /^[【[]?\s*(?:별표|별지)\s*(?:제\s*)?\d.*?(?:신설한다|삭제한다|(?:으로|로) 한다|(?:와|과) 같이 한다|다음과 같이 한다|[가-힣]+한다)\.?$/;
-const isAnnexInstruction = (line) => ANNEX_INSTR.test(line.trim());
+// 번호 없는 별표ㆍ서식(“별표를 별지와 같이 한다.”, “별지 서식 중 “A”를 “B”로 한다.”) — “별표에 따른 …으로 한다.”는 신설 본문이므로 정해진 꼴만(2026. 12. 23.)
+const ANNEX_BARE = /^[【[]?\s*(?:별표|별지\s*서식)\s*[】\]]?\s*(?:(?:를|을)\s+(?:각각\s+)?(?:(?:별지|별표|다음)(?:와|과)?\s*같이\s*(?:신설)?한다|삭제한다)|(?:의\s[^“]*?)?\s*중\s*[“"].*(?:(?:으로|로)\s*한다|삭제한다|신설한다)|(?:및|ㆍ|,)\s*(?:별표|별지)[^“]*(?:같이\s*(?:신설)?한다|삭제한다))\.?$/;
+const isAnnexInstruction = (line) => ANNEX_INSTR.test(line.trim()) || ANNEX_BARE.test(line.trim());
 
 /**
  * 조문 머리("제2조의2(소득인정액의 산정) …", "제9조(종전의 위원회에 관한 경과조치) …")로 시작하는 줄은 신설 본문이지 지시문이 아니다.
@@ -68,6 +75,8 @@ const isAnnexInstruction = (line) => ANNEX_INSTR.test(line.trim());
  */
 function isInstruction(line) {
   const s = line.trim();
+  // “제3조에 따른 지원 대상은 … 자로 한다.”는 고쳐 쓰거나 새로 두는 본문이다 — 지시는 “제3조에 제2항을 …”처럼 이어진다
+  if (/^제\d+조(?:의\d+)?(?:제\d+[항호](?:의\d+)?)*에\s*(?:따른|따라|따르|의한|의하여|불구하고|해당하는)/.test(s)) return false;
   return INSTR_START.test(s) && INSTR_END.test(s) && !/^제\d+조(?:의\d+)?\s*\((?!종전의\s*제\d+조(?:의\d+)?\s*\))/.test(s);
 }
 
@@ -204,6 +213,9 @@ function parseClause(clause, ctx, quotes, doc) {
   }
   // 장·절 제목 개정 — 조문 위치가 없어 글자 대조·영향 판단은 하지 않고 지시로만 남긴다
   if ((m = rest.match(CH_TITLE))) {
+    // “제2장의 제목을 “통칙”으로 한다.”, “제2장의 제목을 다음과 같이 한다.” — 새 제목만 적은 꼴
+    const whole = m[2].match(/^(?:을|를)\s*(?:⟦(\d+)⟧\s*(?:으로|로)|다음과 같이(?:\s*한다)?)$/);
+    if (whole) return { ops: [{ type: 'heading', unit: m[1], pairs: [], to: whole[1] ? q(whole[1]).replace(new RegExp(`^${CH}\\s+`), '') : null, text: src }], ctx };
     const r = pairsOf(m[2]);
     if (r.mismatch) return mismatch(r);
     if (!r.pairs.length) return bad('장·절 제목 개정 문구를 읽지 못함');
@@ -217,6 +229,7 @@ function parseClause(clause, ctx, quotes, doc) {
     const type = m[4] === '삭제' ? 'delete' : m[4] === '다음과 같이' ? 'rewrite' : 'insert';
     return { ops: r.locs.map((loc) => ({ type, loc, part: null, ...(type === 'delete' ? {} : { body: [] }), chapter: m[2], text: src })), ctx: { ...r.locs.at(-1) } };
   }
+  if ((m = rest.match(CH_BARE))) return { ops: [{ type: 'unknown', text: src, why: '장·절 단위 지시를 읽지 못함', bareChapter: m[1] }], ctx };
   if (new RegExp(`^${CH}`).test(rest)) return bad('장·절 단위 지시를 읽지 못함');
   // 위치가 여럿이거나 범위일 수 있다: “제3조제1항 및 제5조 중 …”, “제12조부터 제14조까지를 …”
   const read = readLocs(rest, { ...ctx, doc });
@@ -263,6 +276,14 @@ function parseClause(clause, ctx, quotes, doc) {
   // “제1115조의 제목 및 제1항을 다음과 같이 한다.” — 제목 몫과 항 몫을 따로(2026. 12. 22.)
   if (locs.length > 1 && !part && locs.every((l) => !read.parts.get(l) || read.parts.get(l) === '제목') && read.parts.size && /^(?:을|를)\s*(?:각각\s*)?다음과 같이$/.test(rest)) {
     return { ops: locs.map((loc) => ({ type: 'rewrite', loc, part: read.parts.get(loc) ?? null, body: [], text: src })), ctx: nextCtx };
+  }
+  // “제5조의 제목을 “(원칙)”으로 한다.” — 새 제목만 적은 꼴
+  if (part === '제목' && (m = rest.match(/^(?:을|를)\s*⟦(\d+)⟧\s*(?:으로|로)$/))) {
+    return { ops: [{ type: 'rewrite', loc: base, part, body: [], newTitle: q(m[1]).trim().replace(/^\((.*)\)$/, '$1'), text: src }], ctx: nextCtx };
+  }
+  // “제5조제1항 각 호를 다음과 같이 한다.” — 호ㆍ목을 통째로 고쳐 씀(2026. 12. 23.)
+  if (!part && locs.length === 1 && (m = rest.match(/^(각 [호목])(?:을|를)\s*(?:각각\s*)?다음과 같이$/))) {
+    return { ops: [{ type: 'rewrite', loc: base, part: m[1], body: [], text: src }], ctx: nextCtx };
   }
   if (/^(?:을|를)\s*다음과 같이$/.test(rest)) {
     return { ops: [{ type: 'rewrite', loc: base, part, body: [], text: src }], ctx: nextCtx };
@@ -336,9 +357,21 @@ function leadMatches(lead, loc) {
 const normInstr = (s) => s
   .replace(/다음과\s*같이\s*개정한다(\.?)$/, '다음과 같이 한다$1')
   .replace(/다음과\s*같이\s*개정하고\s*,/g, '다음과 같이 하고,')
+  .replace(/^(\s*제\d+(?:편|장|절|관)(?:의\d+)?(?:제\d+(?:장|절|관)(?:의\d+)?)*)(?:의\s*(?:장|절|관|편)명|\s*제목|의\s+제목)\s*(?=([“"]|중\s)|을\s)/, (_, u, sp) => `${u}의 제목${sp ? ' ' : ''}`)
   .replace(/^(\s*)제\d+(?:장|절)(?:의\d+)?(?:제\d+절(?:의\d+)?)?에\s+(?=제\d+조(?:의\d+)?\s*(?:을|를)\s*(?:각각\s*)?다음과\s*같이\s*신설)/, '$1');
 
-export function parseAmendment(lines) {
+/** 줄바꿈으로 끊긴 지시(“제5조제1항 중 “A”를 “B”로 하고,” / “같은 조 제2항을 삭제한다.”)를 한 줄로 */
+function joinBroken(lines) {
+  const out = [];
+  for (const l of lines) {
+    const p = out.at(-1);
+    if (p != null && /^\s*제\d+조(?:의\d+)?(?!\s*\()/.test(p) && /(?:[“”"].*(?:하고|하며|삭제하고|삭제하며)|(?:신설|삭제)하[고며])\s*,\s*$/.test(p) && /^\s*(?:같은\s*(?:조|항|호)|제\d+조(?:의\d+)?(?!\s*\())/.test(l)) out[out.length - 1] = `${p.trimEnd()} ${l.trim()}`;
+    else out.push(l);
+  }
+  return out;
+}
+export function parseAmendment(given) {
+  const lines = joinBroken(given);
   const ops = [];
   const instructions = [];
   let ctx = null;
@@ -369,7 +402,7 @@ export function parseAmendment(lines) {
       continue;
     }
     // 지시처럼 생겼는데 읽지 못한 줄 — 어느 지시에도 붙지 못했거나 앞 지시가 본문을 받지 않으면(떠돌이 본문) 경고로 드러낸다
-    if (LOOKS_INSTR.test(line.trim()) && !CH_HEAD.test(line.trim()) && !(cur && cur.opIndexes.some((i) => ops[i].type === 'insert' || ops[i].type === 'rewrite'))) {
+    if ((LOOKS_INSTR.test(line.trim()) || LOOSE_INSTR.test(line.trim())) && !(CH_HEAD.test(line.trim()) && !/[“"]/.test(line)) && !(cur && cur.opIndexes.some((i) => ops[i].type === 'insert' || (ops[i].type === 'rewrite' && ops[i].newTitle == null)))) {
       ops.push({ type: 'unknown', text: line.trim(), why: '지시처럼 보이나 읽지 못한 줄' });
       cur = { text: line.trim(), opIndexes: [ops.length - 1], body: [] };
       instructions.push(cur);
@@ -401,9 +434,31 @@ export function parseAmendment(lines) {
     ops.length = 0; ops.push(...all);
   }
   for (const ins of instructions) delete ins.ops;
+  // 든 조를 적지 않은 장·절 신설 → 본문의 조 머리마다 신설 op로 편다. “제2장의 제목을 다음과 같이 한다.” → 본문의 머리 줄이 새 제목
+  if (ops.some((op) => op.bareChapter || (op.type === 'heading' && op.to === null))) {
+    const all = [];
+    for (const ins of instructions) {
+      const list = ins.opIndexes.map((i) => ops[i]);
+      const out = list.flatMap((op) => {
+        if (op.type === 'heading' && op.to === null) {
+          const h = ins.body.find((l) => CH_HEAD.test(l));
+          if (h) return [{ ...op, to: h.replace(CH_HEAD, '').trim() }];
+          return [{ type: 'unknown', text: op.text, why: '장·절의 새 제목을 읽지 못함' }];
+        }
+        if (!op.bareChapter) return [op];
+        const { bareChapter, ...rest } = op;
+        const jos = ins.body.map((l) => l.match(/^제(\d+)조(?:의(\d+))?\s*\(/)).filter(Boolean);
+        if (list.length !== 1 || !jos.length) return [rest];
+        return jos.map((j) => ({ type: 'insert', loc: { doc: null, jo: +j[1], joSub: +(j[2] || 0), hang: 0, ho: 0, hoSub: 0, mok: 0 }, part: null, body: [], chapter: bareChapter, text: op.text }));
+      });
+      ins.opIndexes = out.map((_, x) => all.length + x);
+      all.push(...out);
+    }
+    ops.length = 0; ops.push(...all);
+  }
   // 본문을 신설·전문개정 op에 나눠 준다
   for (const ins of instructions) {
-    const takers = ins.opIndexes.map((i) => ops[i]).filter((op) => op.type === 'insert' || op.type === 'rewrite');
+    const takers = ins.opIndexes.map((i) => ops[i]).filter((op) => op.type === 'insert' || (op.type === 'rewrite' && op.newTitle == null));
     if (!takers.length) {
       if (ins.body.length) ins.opIndexes.forEach((i) => { ops[i].strayBody = ins.body; });
       continue;
@@ -421,7 +476,7 @@ export function parseAmendment(lines) {
       //   “제1항에 제1호를 다음과 같이 신설하고, 같은 조 제2항에 단서를 다음과 같이 신설한다.”의 “다만, …”이 제1호 글로 붙지 않게
       const tail = /^다만\s*[,，]/.test(line) ? '단서' : /^이\s*경우/.test(line) ? '후단' : null;
       // “단서를 신설하고, 같은 조에 각 호를 …”의 “1. …” 줄은 각 호 지시 몫(2026. 12. 22.)
-      const fits = (op) => (tail ? op.part?.endsWith(tail) : op.part === '각 호' ? lead?.level === 'ho' : op.part === '제목' ? lead?.level === 'jo' && leadMatches(lead, op.loc) : !op.part && leadMatches(lead, op.loc));
+      const fits = (op) => (tail ? op.part?.endsWith(tail) : op.part === '각 호' ? lead?.level === 'ho' : op.part === '각 목' ? lead?.level === 'mok' : op.part === '제목' ? lead?.level === 'jo' && leadMatches(lead, op.loc) : !op.part && leadMatches(lead, op.loc));
       // “제1항에 제1호를 다음과 같이 신설하고, 같은 조 제2항을 다음과 같이 한다.”의 “② … 1. … 2. …” — 지금 받는 항에 딸린 호는 그 항의 글이다.
       //   앞 지시로는 돌아가지 않고, 뒤 지시(“제3항에 제1호를 신설”)의 몫은 그 번호가 더 나오지 않을 때만 넘긴다(전에는 “1. …”이 다른 항의 제1호로 붙었다, 2026. 12. 22.)
       const under = lead && target.body.length && !target.part && lead.level !== 'jo' && DEPTH[lead.level] > DEPTH[levelOf(target.loc)];
@@ -447,7 +502,7 @@ export function describeOp(op) {
     case 'rewrite': return `${where} 전부 고쳐 씀`;
     case 'move': return `${where} → ${locKey(op.to)} (번호 이동)`;
     case 'rename': return '제명: ' + op.pairs.map(([a, b]) => `“${a}” → “${b}”`).join(', ') + ' (법령 이름이 바뀜 — 인용한 조례 모두 정비 대상)';
-    case 'heading': return `${op.unit}의 제목: ` + op.pairs.map(([a, b]) => (b ? `“${a}” → “${b}”` : `“${a}” 삭제`)).join(', ') + ' (장·절 제목 — 조문 대조 안 함)';
+    case 'heading': return `${op.unit}의 제목: ` + (op.to != null ? `“${op.to}”(으)로 고침` : op.pairs.map(([a, b]) => (b ? `“${a}” → “${b}”` : `“${a}” 삭제`)).join(', ')) + ' (장·절 제목 — 조문 대조 안 함)';
     case 'annex': return `${op.text.replace(/\s*한다\.?$/, '')} (별표·서식 — 첨부라 글자 대조 안 함)`;
     default: return `해석 실패: ${op.why}`;
   }

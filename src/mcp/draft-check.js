@@ -15,6 +15,7 @@
  *                 참고로 낮춘 줄 → 참고 · 규칙으로 가를 수 없어 담당자 확인인 항목(5번 등) → 자동 판정이 어려운 것
  *   용어          건강검진과 같은 rowBucket(틀림 → 고쳐야 할 것, 나머지 → 확인이 필요한 것)
  */
+import { splitJoLines } from '../bill/text.js';
 import { draftFromBlocks, inspectDraft } from '../enact/inspect.js';
 import { splitDetail } from '../enact/selfcheck-all.js';
 import { termRefsOf, aliasRefsOf } from '../checkup/terms.js';
@@ -34,7 +35,7 @@ const TITLE_LINE = /(조례|규칙)\s*(?:\(\s*안\s*\)|안)$/;
 export function readDraftText(text, title = '') {
   let body = String(text ?? '').replace(/\r\n?/g, '\n');
   // 줄바꿈 없이 한 덩어리로 온 글 — 조 머리(“제N조(”) 앞에서 줄을 나눈다. 줄이 이미 나뉜 글은 그대로
-  if ((body.match(/\n/g) ?? []).length < 3) body = body.replace(/\s+(?=제\d+조(?:의\d+)?\s*\()/g, '\n').replace(/\s+(?=부\s*칙(?:\s|$))/g, '\n');
+  if ((body.match(/\n/g) ?? []).length < 3) body = splitJoLines(body);
   const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
   const t = str(title);
   if (t) lines.unshift(TITLE_LINE.test(t) ? t : `${t}안`); // 본문에 제명 줄이 있으면 그 줄이 쓰인다(제1조에 가장 가까운 제명)

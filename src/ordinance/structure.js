@@ -65,7 +65,7 @@ function splitSeq(text, kind, glued = false) {
   //   숫자로 끝난 문장에 이어지는 단서ㆍ후단(“100분의 12. 다만, …”)은 호 번호가 아니다. 목도 마찬가지(“2분의 1나. 2층은 …”)
   const gluedAt = (n) => {
     if (!glued) return null;
-    const re = kind === 'mok' ? new RegExp(`(?<=\\d)${MOK[n - 1]}\\.\\s*`, 'g') : new RegExp(`(?<=(?<![\\d.,])\\d{1,3})${n}\\.\\s*(?=[가-힣「“(])(?!다만|단\\s*,|이\\s*경우)`, 'g');
+    const re = kind === 'mok' ? new RegExp(`(?<=\\d)${MOK[n - 1]}\\.\\s*`, 'g') : new RegExp(`(?<=(?<![\\d.,])\\d{1,3}(?:\\.\\d{1,2})?)${n}\\.\\s*(?=[가-힣「“(])(?!다만|단\\s*,|이\\s*경우)`, 'g');
     return at(re);
   };
 

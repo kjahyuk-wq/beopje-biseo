@@ -41,7 +41,10 @@ export function pickLines(text, hangs = []) {
 }
 
 // 조문 줄 바로 뒤에 조 없이 이어 적은 항 — “제13조제1항 및 제3항”, “제13조제1항부터 제3항까지”, 그 뒤의 조(“…, 제28조”)까지
-const TAIL = /^(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*(?:제\d+조(?:의\d+)?(?:\s*제\d+항)?(?:\s*제\d+호(?:의\d+)?)?|(?:같은\s*조\s*)?제\d+항(?:\s*제\d+호(?:의\d+)?)?|제\d+호(?:의\d+)?))*(?:\s*까지)?/;
+//   항 뒤에 “본문ㆍ단서ㆍ전단ㆍ후단ㆍ각 호 외의 부분”이나 괄호가 끼어도, “내지”로 이어도 이어 읽는다(2026. 12. 23.)
+const PART = '(?:\\s*(?:각\\s*호\\s*외의\\s*부분|각\\s*호))?(?:\\s*(?:본문|단서|전단|후단))?(?:\\s*\\([^()]{0,80}\\))?';
+const HO_ = '(?:\\s*제\\s*\\d+\\s*호(?:의\\d+)?)?';
+const TAIL = new RegExp(`^${PART}(?:\\s*(?:까지\\s*)?(?:및|ㆍ|·|,|와|과|또는|부터|내지)\\s*(?:제\\d+조(?:의\\d+)?(?:\\s*제\\s*\\d+\\s*항)?${HO_}|(?:같은\\s*조\\s*)?제\\s*\\d+\\s*항${HO_}|제\\d+호(?:의\\d+)?)${PART})*(?:\\s*까지)?`);
 const labelOf = (p) => `제${p[1]}조${p[2] ? '의' + p[2] : ''}`;
 /**
  * 이 법령을 인용한 조와 항 — { labels: 조 label들, hangs: Map(조 label → 항 번호들) }. 그 법령 뒤에 이어 적은 조문 줄에서만 본다:
@@ -53,8 +56,9 @@ export function citedParts(text, lawName, abbrs) {
   const hangs = new Map(), whole = new Set(), labels = new Set();
   const add = (label, n) => hangs.set(label, (hangs.get(label) ?? new Set()).add(n));
   for (const span of citedChainSpans(text, lawName, abbrs)) {
-    const run = span.chain + (span.cut ? '' : String(text).slice(span.end, span.end + 200).match(TAIL)[0]);
-    const parts = [...run.matchAll(/제(\d+)조(?:의(\d+))?(?:\s*제(\d+)항)?|제(\d+)항|부터/g)];
+    const tail = span.cut ? '' : String(text).slice(span.end, span.end + 300).match(TAIL)[0];
+    const run = (span.chain + tail).replace(/\([^()]*\)/g, (m) => ' '.repeat(m.length)).replace(/내지/g, '부터'); // 괄호 안의 조는 이 줄의 조가 아니다
+    const parts = [...run.matchAll(/제(\d+)조(?:의(\d+))?(?:\s*제\s*(\d+)\s*항)?|제\s*(\d+)\s*항|부터/g)];
     let cur = null, last = 0; // 지금 조, 그 조에서 마지막으로 적은 항
     parts.forEach((p, i) => {
       if (p[0] === '부터') return;

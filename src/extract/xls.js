@@ -45,7 +45,7 @@ function shortStr(b, at) {
   const len = b.readUInt16LE(at), wide = b[at + 2] & 1;
   return wide ? b.toString('utf16le', at + 3, at + 3 + len * 2) : b.toString('latin1', at + 3, at + 3 + len);
 }
-const rk = (v) => { let n = v & 2 ? v >> 2 : (() => { const f = Buffer.alloc(8); f.writeUInt32LE(v & 0xfffffffc, 4); return f.readDoubleLE(0); })(); return v & 1 ? n / 100 : n; };
+const rk = (v) => { let n = v & 2 ? v >> 2 : (() => { const f = Buffer.alloc(8); f.writeUInt32LE((v & 0xfffffffc) >>> 0, 4); return f.readDoubleLE(0); })(); return v & 1 ? n / 100 : n; };
 
 /** .xls → 첫 시트의 줄들 [[칸 글, ...], ...] */
 export function readXlsRows(buf) {

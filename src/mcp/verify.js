@@ -18,6 +18,7 @@
 import { citedLaws } from '../impact/citations.js';
 import { findPrecedent, findConstDecision } from '../law/api.js';
 import { citedCases, checkCase } from './case-cite.js';
+import { parseArticle } from '../ordinance/structure.js';
 import { findLaw, findAdminRule, listOrgOrdinances, getOrdinance, pastVersions, loadVersion, lawOc, maskOc, REGIONS } from '../law/api.js';
 import { locIssue, contentDrift, splitFor, successorFor, lawNameKind } from '../checkup/index.js';
 import { localOrgOf, closestName } from '../ordinance/cite-check.js';
@@ -45,7 +46,7 @@ export const STATUS = {
 // 자치법규 이름: “○○ 조례”, “○○ 조례 시행규칙”, 지자체 이름으로 시작하는 “○○ 규칙” (cite-check.js와 같은 규칙)
 const SIGUNGU_HEAD = /^[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|통합특별시|도|시|군|구)\s/;
 const isLocal = (nm) => /조례(?:\s*시행규칙)?$/.test(nm) || (/규칙$/.test(nm) && !/시행규칙$/.test(nm) && SIGUNGU_HEAD.test(nm) && !/^도시\s/.test(nm));
-const STATUTE = /(?:법|법률|령|시행규칙)$/;
+const STATUTE = /(?:법|법률|(?<!훈)령|시행규칙)$/;
 const nameKey = (n) => compact(n).replace(/[ㆍ·•․]/g, '');
 const hoKey = (l) => `${l.ho}${l.hoSub ? '의' + l.hoSub : ''}`;
 // 가지번호는 “호” 뒤에 — 제2호의2 (제2의2호가 아니다)
@@ -149,7 +150,9 @@ export function nearLoc(context, loc, display = '') {
     const q = at ? marks[at - 1] : null; // 이 자리 앞의 가장 가까운 이름
     if (q?.name && want && q.name !== want && !want.startsWith(q.name)) continue;
     const rest = ctx.slice(m.index + m[0].length, m.index + m[0].length + 400); // 볼 것은 80자 안
-    const title = rest.match(/^\s*\(([^()]{2,40})\)/)?.[1] ?? null; // “제34조(과태료)”처럼 적은 조 제목
+    // 줄 맨 앞의 “제3조(평가기준)”은 그 글 자신의 조 머리이지 인용한 법의 조 제목이 아니다(2026. 12. 23.)
+    if (!q && !ctx.slice(0, m.index).trim() && /^\s*\(/.test(rest)) continue;
+    const title = rest.match(/^\s*\((?![^()]*(?:다|경우|한함|한정|(?:은|는|을|를)\s*(?:제외|포함)|\s포함)\.?\))([^()]{2,40})\)/)?.[1] ?? null; // “(보육시설은 제외한다)”는 제목이 아니다 // “제34조(과태료)”처럼 적은 조 제목
     const stop = rest.search(/제\s*\d+\s*조|「|(?<=다)\.|[①-⑳]/);
     out.push({ title, tail: rest.slice(0, stop < 0 ? 80 : Math.min(stop, 80)) });
   }
@@ -228,7 +231,7 @@ function rangeOf(law, loc, type) {
 export function readDay(v) {
   const s = str(v);
   if (!s) return null;
-  const m = s.match(/^(\d{4})\s*[-.\/년]\s*(\d{1,2})\s*[-.\/월]\s*(\d{1,2})\s*(?:일|\.)?$/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  const m = s.match(/^(\d{4})\s*[-.\/년]\s*(\d{1,2})\s*[-.\/월]\s*(\d{1,2})\s*(?:일자?|\.)?\s*(?:\([월화수목금토일]\))?$/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
   if (!m) return null;
   const d = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
   return validDay(+m[1], +m[2], +m[3]) ? d : null;
@@ -246,6 +249,8 @@ function ordinanceLoc(ord, loc) {
   if (/^\s*제\d+조(?:의\d+)?\s*(?:\([^)]*\))?\s*삭제/.test(body)) return { type: 'deleted', why: cut(body, 80) };
   if (loc.hang) {
     const marks = [...new Set([...body].filter((ch) => CIRCLED.includes(ch)).map((ch) => CIRCLED.indexOf(ch) + 1))].sort((x, y) => x - y);
+    // 항으로 나뉘지 않은 조를 “제1항”이라 적은 것 — 법령 쪽과 같이 ‘있음’에 알림만
+    if (!marks.length && loc.hang === 1) { const r = ordinanceLoc(ord, { ...loc, hang: 0 }); return r ?? { type: 'soleHang' }; }
     if (!marks.includes(loc.hang)) return { type: 'noLoc', why: marks.length ? `${joLabel(loc)}는 제${marks.at(-1)}항까지 있습니다.` : `${joLabel(loc)}는 항으로 나뉘지 않았습니다.` };
   }
   if (loc.ho) {
@@ -256,7 +261,14 @@ function ordinanceLoc(ord, loc) {
     let last = 0;
     const glued = [...seg.matchAll(/(?<!\d)(?<!\d\.)(?<!\d{4}\.\s*)(?<!\d{4}\.\s*\d{1,2}\.\s*)(\d{1,3})(?:의(\d+))?\.(?!\d)/g)].filter((m) => (m[2] ? +m[1] === last : +m[1] === last + 1) && (last = +m[1])).map((m) => `${+m[1]}${m[2] ? '의' + +m[2] : ''}`);
     if (glued.length) hos.splice(0, hos.length, ...glued);
+    // 앞 호가 숫자로 끝나 번호가 붙은 자리(“100분의 102. 누수 신고”)는 조문 나누기로 한 번 더 본다(대전광역시 상수도급수 조례 제44조, 2026. 12. 23.)
+    const parsed = hos.includes(hoKey(loc)) ? [] : parseArticle(a, { glued: true }).units.filter((u) => u.level === 'ho' && (!loc.hang || u.loc.hang === loc.hang));
+    if (parsed.length > hos.length) hos.splice(0, hos.length, ...parsed.map((u) => `${u.loc.ho}${u.loc.hoSub ? '의' + u.loc.hoSub : ''}`));
     if (!hos.includes(hoKey(loc))) return { type: 'noLoc', why: hos.length ? `그 자리에는 ${hoOf(hos.at(-1))}까지 있습니다.` : '그 자리에는 호가 없습니다.' };
+    if (loc.mok) {
+      const units = parseArticle(a, { glued: true }).units.filter((u) => u.level === 'mok' && u.loc.ho === loc.ho && (u.loc.hoSub || 0) === (loc.hoSub || 0) && (!loc.hang || u.loc.hang === loc.hang));
+      if (!units.some((u) => u.loc.mok === loc.mok)) return { type: 'noLoc', why: units.length ? `그 호에는 ${MOK[Math.max(...units.map((u) => u.loc.mok)) - 1]}목까지 있습니다.` : '그 호는 목으로 나뉘지 않았습니다.' };
+    }
   }
   return null;
 }
@@ -268,6 +280,82 @@ function ordinanceLoc(ord, loc) {
  *   keyless: 법제처 키 없음 여부(확인 못 함 까닭), lookups: 시험용 조회 함수 바꿔 끼우기 }
  * @returns { items: [...], counts }
  */
+/**
+ * “같은 조례 제13조제3항”ㆍ“같은 조례 시행규칙 제2조” — 그 줄 앞에서 인용한 조례 이름으로 읽는다(2026. 12. 23.)
+ * 전에는 말없이 건너뛰어 없는 조를 인용해도 알리지 않았다. 앞에 조례 인용이 없으면 그대로 둔다
+ */
+export function sameOrdinance(line) {
+  let last = null;
+  return line.replace(/「([^」]*조례)(?:\s*시행규칙)?」|(?<![가-힣])(?:같은|동)\s*조례(\s*시행규칙)?(?=\s*(?:제\s*\d|별표))/g, (m, name, rule) => {
+    if (name) { last = name; return m; }
+    return last ? `「${last}${rule ? ' 시행규칙' : ''}」` : m;
+  });
+}
+
+/**
+ * AI가 쓴 글의 인용 꼴을 법제처 표기로 다듬어 읽는다(2026. 12. 23.) — 못 읽으면 법 이름만 ‘있음’으로 나와 없는 조를 확인한 것처럼 보였다.
+ *   “**「건축법」** 제120조”, “| 「건축법」 | 제120조 |”, “「건축법」의 제120조”, “「건축법」 120조”ㆍ“§120”, “「건축법 제120조」”, 전각 숫자,
+ *   “(이하 법이라 한다)”ㆍ“(이하 “법”)”, “제3조(정의) 및 제120조”ㆍ“제3조 단서 및 제120조”ㆍ“제3조~제120조”(뒤의 조에도 이름을 이어 붙인다)
+ */
+const STEP = '제\\d+조(?:의\\d+)?(?:제\\d+항)?(?:제\\d+호(?:의\\d+)?)?(?:[가나다라마바사아자차카타파하]목)?';
+export function plainCites(line) {
+  if (!/[「<'‘*§]|법|조례|규칙/.test(line)) return line;
+  let t = line.replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xFEE0)).replace(/\*\*|__(?=[「가-힣])|(?<=[」가-힣])__/g, '')
+    .replace(/\(이하\s*["“'‘]?\s*([가-힣]{1,8}?)\s*["”'’]?\s*(?:이?라\s*(?:한다|함|칭한다|칭함|합니다))?\.?\)/g, (m, a) => (/["“'‘]|이?라\s*(?:한다|함|칭|합니다)/.test(m) ? `(이하 “${a}”이라 한다)` : m))
+    .replace(/「([^「」]{1,80}?(?:법|법률|령|규칙|규정|조례))\s*(제\s*\d+\s*조[제\d조항호의\s가-하목]*)」/g, '「$1」 $2')
+    .replace(/[<〈'‘"“]([가-힣ㆍ· ]{2,60}?(?:법|법률)(?:\s*시행(?:령|규칙))?)[>〉'’"”](?=\s*(?:제\s*)?\d+\s*조)/g, '「$1」')
+    // “제11조의 3가지 요건”ㆍ“제28조의 2개 단서”의 숫자는 가지번호가 아니다
+    .replace(/제\s*(\d+)\s*조(?:\s*의(?!\s+\d+\s*(?:가지|번째|단계|개월|차례|(?:개|건|종|명|차|배|년|천|만|억)(?=[^가-힣]|$|(?:을|를|이|은|는|과|와|로|에|씩|원|여)(?![가-힣]))))\s*(\d+)(?!\d|\s*[항호]))?/g, (_, a, b) => `제${a}조${b ? `의${b}` : ''}`)
+    .replace(/(제\d+조(?:의\d+)?)\s*제?\s*(\d+)\s*항/g, '$1제$2항').replace(/((?:제\d+조(?:의\d+)?|항))\s*제?\s*(\d+)\s*호(?![가-힣]{2})/g, '$1제$2호')
+    .replace(/(제\d+조(?:의\d+)?)([①-⑳])(?=\s*(?:에|의|을|를|은|는|과|와|및|또는|,|$))/g, (_, a, c) => `${a}제${CIRCLED.indexOf(c) + 1}항`)
+    // 이름과 조 사이에 낀 말ㆍ표의 칸막이
+    .replace(/」((?:\s*\([^()]*\))?)\s*(?:의|상의?|중|[,:：|])\s*(?=(?:제\s*|§\s*)?\d+\s*조|§\s*\d)/g, '」$1 ')
+    .replace(/」((?:\s*\([^()]*\))?)\s*(?:§\s*(\d+)(?:조)?|(\d+)조(?!\s*(?:원|[\d,.]+\s*[십백천]*\s*[억만]|[십백천]*[억만])))/g, (_, p, a, b) => `」${p} 제${a ?? b}조`);
+  if (!t.includes('「')) return t;
+  // 제목ㆍ단서나 “내지ㆍ~”가 끼어 이어 읽지 못하는 뒤의 조에 법 이름을 붙인다
+  const step = new RegExp(`\\s*(${STEP})(\\s*\\([^()「」]{1,40}\\))?(\\s*(?:본문|단서|전단|후단|각\\s*호(?:\\s*외의\\s*부분)?))?`, 'y');
+  const join = /\s*(까지)?\s*(및|또는|,|ㆍ|·|와|과|나|이나|\/|~|∼|～|-|내지|부터)?\s*(?=제\d+[조항])/y;
+  let out = '', at = 0;
+  for (const m of t.matchAll(/「([^「」]{2,100})」(?:\s*시행(?:령|규칙))?(?:\s*\(이하[^()]*\))?/g)) {
+    if (m.index < at) continue;
+    out += t.slice(at, m.index + m[0].length);
+    at = m.index + m[0].length;
+    const nm = m[0].replace(/\s*\(이하[^()]*\)$/, '');
+    let jo = null, odd = false, first = true;
+    for (;;) {
+      step.lastIndex = at;
+      let s = step.exec(t), rel = null;
+      if (!s && jo && !first) { const r = /\s*(제\d+항(?:제\d+호(?:의\d+)?)?)()()/y; r.lastIndex = at; s = r.exec(t); if (s) rel = s[1]; }
+      if (!s) break;
+      if (!rel) jo = s[1].match(/^제\d+조(?:의\d+)?/)[0];
+      out += odd ? ` ${nm} ${rel ? jo + rel : s[1]}${s[2] ?? ''}${s[3] ?? ''}` : t.slice(at, at + s[0].length);
+      at += s[0].length;
+      first = false;
+      join.lastIndex = at;
+      const j = join.exec(t);
+      if (!j) break;
+      odd = !!(s[2] || s[3]) || /^(?:나|이나|\/|~|∼|～|-|내지)$/.test(j[2] ?? '');
+      if (!j[2] && !(s[2] && /^제\d+항/.test(t.slice(at + j[0].length)))) break;
+      out += odd && !j[2] ? ',' : t.slice(at, at + j[0].length);
+      at += j[0].length;
+    }
+  }
+  return out + t.slice(at);
+}
+/** 긴 줄을 문장 끝(없으면 빈칸)에서 나눈다 */
+function pieces(s, max = 6000) {
+  if (s.length <= max) return [s];
+  const out = [];
+  let rest = s;
+  while (rest.length > max) {
+    const head = rest.slice(0, max);
+    const cutAt = Math.max(head.lastIndexOf('다. ') + 2, 0) > max / 2 ? head.lastIndexOf('다. ') + 2 : head.lastIndexOf(' 「') > max / 2 ? head.lastIndexOf(' 「') : head.lastIndexOf(' ') > 0 ? head.lastIndexOf(' ') : max;
+    out.push(rest.slice(0, cutAt));
+    rest = rest.slice(cutAt);
+  }
+  return [...out, rest];
+}
+
 export async function verifyCitations(text, { home = null, asOf = null, today = kstToday(), keyless = !lawOc(), lookups = {} } = {}) {
   const L = { findLaw, findAdminRule, listOrgOrdinances, getOrdinance, pastVersions, loadVersion, findPrecedent, findConstDecision, ...lookups };
   const day = asOf ?? today;
@@ -277,13 +365,19 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
   const bare = new Set();
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   const articles = [];
+  const rawOf = new Map(); // 다듬어 읽은 줄 → 원래 글(보여 줄 때)
   const cases = [];
   lines.forEach((raw, i) => {
     if (!raw.trim()) return;
     for (const c of citedCases(raw)) cases.push({ ...c, where: `${i + 1}번째 줄`, sentence: cut(raw, 160) });
-    const { text: t, names } = bracketBare(raw);
-    names.forEach((n) => bare.add(n));
-    articles.push({ label: `${i + 1}번째 줄`, title: '', text: t });
+    const plain = plainCites(raw);
+    if (plain !== raw) rawOf.set(`${i + 1}번째 줄`, raw);
+    // 아주 긴 줄은 문장 끝에서 나눠 읽는다 — 한 줄 10만 자에 인용이 몰리면 20초 넘게 멈추던 것
+    for (const piece of pieces(plain)) {
+      const { text: t, names } = bracketBare(piece);
+      names.forEach((n) => bare.add(n));
+      articles.push({ label: `${i + 1}번째 줄`, title: '', text: sameOrdinance(t) });
+    }
   });
 
   const memo = new Map();
@@ -332,10 +426,12 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
     if (lawNameKind(compact(shown)) === 'no' && !isLocal(shown)) continue;
     if (c.pastVersion) continue; // 공포번호로 옛 판을 밝힌 인용은 현행과 맞대지 않는다
     const where = c.article?.label ?? null;
-    const quote = (loc) => aroundCite(c.context, shown, loc ? locText(loc) : '');
+    const quote = (loc) => aroundCite(rawOf.get(where) ?? c.context, shown, loc ? locText(loc) : '');
     const locs = (c.locs ?? []).filter((l) => l.jo && !l.annex && !l.inRange);
     const base = (loc) => ({ cited: `「${shown}」${loc ? ' ' + locText(loc) : ''}`, where, sentence: quote(loc), ...(c.sameRef ? { note: `“${c.sameRef.word}”을(를) 앞 인용 「${shown.replace(/\s*시행(?:령|규칙)$/, '')}」${c.sameRef.word.includes('시행') || /영|규칙/.test(c.sameRef.word) ? '의 하위법령' : ''}으로 읽었습니다${c.sameRef.guessed ? '(짐작 — 원문에서 가리키는 법령을 확인하세요)' : ''}.` } : {}), ...(/^약칭/.test(c.via ?? '') ? { note: `글에서 정한 ${c.via}을(를) 「${shown}」로 읽었습니다.` } : {}) });
     const keyOf = (loc) => `${compact(shown)}|${loc ? locText(loc) : ''}`;
+    // 별표ㆍ부칙은 맞대지 않는다 — 이름만 확인했다고 밝힌다
+    const aside = (x) => { const s = String(x.context ?? ''), i = s.indexOf(`「${shown}」`), m = i < 0 ? null : s.slice(i + shown.length + 2).match(/^\s*(별표\s*\d*|부칙(?:\s*제\d+조)?|별지)/); return m ? ` 이름만 확인했고 ${m[1].trim()}은(는) 대조하지 않았습니다.` : ''; };
     const forEachLoc = (fn) => (locs.length ? locs.forEach(fn) : fn(null));
 
     // ── 자치법규 ──
@@ -360,17 +456,17 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
         continue;
       }
       const link = `https://www.law.go.kr/LSW/ordinInfoP.do?ordinSeq=${encodeURIComponent(hit.mst)}`;
-      if (!locs.length) { push(keyOf(null), { ...base(null), status: 'ok', why: `현행 자치법규에 있습니다(시행 ${dot(hit.effective)}).`, link, ...(hit.name !== shown ? { nowName: hit.name } : {}) }); continue; }
+      if (!locs.length) { push(keyOf(null), { ...base(null), status: 'ok', why: `현행 자치법규에 있습니다(시행 ${dot(hit.effective)}).${aside(c)}`, link, ...(hit.name !== shown ? { nowName: hit.name } : {}) }); continue; }
       const ord = await once(`ord|${hit.mst}`, () => L.getOrdinance(hit.mst));
       for (const loc of locs) {
         if (ord.e) { push(keyOf(loc), { ...base(loc), status: 'unknown', why: `자치법규는 있지만 조문을 받지 못했습니다. ${failWhy(ord.e)}`, link }); continue; }
-        const bad = ordinanceLoc(ord.v, loc);
+        const bad0 = ordinanceLoc(ord.v, loc), sole = bad0?.type === 'soleHang', bad = sole ? null : bad0;
         const a = ord.v.articles.find((x) => x.jo === loc.jo && (x.joSub || 0) === (loc.joSub || 0));
         const ev = a ? cut(`${a.label}${a.title ? `(${a.title})` : ''} ${String(a.text).replace(/^\s*제\d+조(?:의\d+)?\s*(?:\([^)]*\))?\s*/, '')}`, 140) : null;
         if (bad) { push(keyOf(loc), { ...base(loc), status: bad.type, why: bad.type === 'deleted' ? '삭제된 조입니다.' : bad.why, evidence: bad.type === 'deleted' ? bad.why : ev, link }); continue; }
         const { title: tm, miss } = near(c, loc, shown, a?.title, a?.text ?? '');
         if (miss.length || tm) push(keyOf(loc), { ...base(loc), status: 'drift', why: [tm ? `적은 조 제목 “${tm}”과(와) 지금 조 제목 “${a.title}”이(가) 다릅니다.` : '', miss.length ? `인용 뒤에 적은 ${miss.map((x) => `“${x.shown}”`).join(', ')}이(가) 그 조문에 없습니다.` : ''].filter(Boolean).join(' '), evidence: ev, link });
-        else push(keyOf(loc), { ...base(loc), status: 'ok', evidence: ev, link });
+        else push(keyOf(loc), { ...base(loc), status: 'ok', ...(sole ? { why: `${joLabel(loc)}는 항으로 나뉘지 않은 조입니다. “제1항”은 빼고 적어도 됩니다.` } : {}), evidence: ev, link });
       }
       continue;
     }
@@ -414,7 +510,7 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
       });
       continue;
     }
-    if (!locs.length) { push(keyOf(null), { ...base(null), status: 'ok', why: `현행 법령입니다(${dot(law.effective)} 시행).`, link: lawLink, ...extra }); continue; }
+    if (!locs.length) { push(keyOf(null), { ...base(null), status: 'ok', why: `현행 법령입니다(${dot(law.effective)} 시행).${aside(c)}`, link: lawLink, ...extra }); continue; }
     for (const loc of locs) {
       const t = locIssue(law, loc);
       const ev = evidenceOf(law, loc);
@@ -492,14 +588,14 @@ export function verifyOut({ items, counts }, { asOf, today, max = 100 } = {}) {
 
 /** MCP 도구 본체 */
 async function verifyTool(args) {
-  const text = String(args.text ?? '');
+  const text = String(args.text ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u200b-\u200d\u2060\ufeff]/g, ''); // 보이지 않는 글자
   if (!text.trim()) throw new ToolError('검증할 글(text)을 넣어 주세요. 예) 「주차장법」 제14조제2항에 따라 …');
   if (text.length > MAX_TEXT) throw new ToolError(`글이 너무 깁니다(${text.length.toLocaleString()}자). ${MAX_TEXT.toLocaleString()}자 이하로 나눠 넣어 주세요.`);
   const home = str(args.jurisdiction) ? homeOf(args.jurisdiction) : null;
   const today = kstToday();
   let asOf = null;
-  if (str(args.as_of)) {
-    asOf = readDay(args.as_of);
+  if (str(String(args.as_of ?? ''))) {
+    asOf = readDay(String(args.as_of));
     if (!asOf) throw new ToolError('기준일(as_of)을 읽지 못했습니다. 2025-03-01 또는 2025. 3. 1. 처럼 적어 주세요.');
     if (asOf >= today) asOf = null; // 오늘이나 앞날은 현행으로
   }

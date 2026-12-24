@@ -26,8 +26,9 @@ if (!isMainThread && parentPort) {
   const { loadEnv } = await import('../config.js');
   loadEnv();
   const { runCheckup } = await import('./index.js');
-  const { trackDataRange, trackFallback } = await import('../law/api.js');
+  const { trackDataRange, trackFallback, useLawIndex } = await import('../law/api.js');
   const log = (s) => parentPort.postMessage({ log: s });
+  useLawIndex({ log }); // 법령마다 하나씩 묻지 않고 전체 목록 한 번으로 — 판정은 같다
   const progress = (...a) => parentPort.postMessage({ progress: a });
   // 법제처에 닿지 못해 지난 자료로 답한 수도 여기서 세어 넘긴다(서버의 trackFallback은 이 일꾼 안을 못 본다)
   const go = () => trackFallback(() => trackDataRange(() => runCheckup({ log, progress }))).then(({ result, fallback }) => ({ ...result, fallback }));

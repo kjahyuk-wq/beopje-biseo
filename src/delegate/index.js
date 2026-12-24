@@ -18,6 +18,7 @@ import { compareTable } from './compare.js';
 import { buildSkeleton, DRAFT_NOTE } from './skeleton.js';
 import { coverage } from './cover.js';
 import { getHome } from '../home.js';
+import { lawOc } from '../law/api.js';
 
 export const KIT_CAUTION = '초안입니다. 법률 자문이 아닙니다. 맡긴 일, 다른 지자체 조례, 확인 표시를 모두 본 뒤 쓰세요.';
 export const NO_DELEGATION = '이 법은 조례로 정하라고 맡긴 조문이 없습니다.';
@@ -130,9 +131,13 @@ export async function delegateKit({ law: lawIn, at: atIn = null, on = null, home
   let renamed = null;
   if (!bundle.laws.length && L.findLaw) {
     const f = await L.findLaw(baseLawName(asked)).catch(() => null);
-    if (f?.law?.name && key(f.law.name) !== key(asked)) { renamed = { from: asked, to: f.law.name }; bundle = await lawBundle(f.law.name, L); }
+    if (f?.law?.name) {
+      if (key(f.law.name) !== key(asked)) renamed = { from: asked, to: f.law.name };
+      // 이름으로는 못 받고 찾기로만 닿는 법령(키 없는 저장본)은 찾은 본문을 그대로 쓴다(2026. 12. 23.)
+      bundle = await lawBundle(f.law.name, { getLaw: async (n) => (key(n) === key(f.law.name) && f.law.articles?.length ? f.law : L.getLaw(n)) });
+    }
   }
-  if (!bundle.laws.length) throw new Error(`「${asked}」${eulReul(asked)} 찾지 못했습니다. 법령 이름을 확인해 주세요.`);
+  if (!bundle.laws.length) throw new Error(`「${asked}」${eulReul(asked)} 찾지 못했습니다. ${lawOc() ? '법령 이름을 확인해 주세요.' : '저장본에 없는 법령이거나 이름이 다릅니다. 법제처 인증키(LAW_OC)를 넣으면 모든 법령을 찾습니다.'}`);
   const laws = bundle.laws;
   const base = laws[0].name;
   let m = linkDecree(mandates(laws, home), laws);

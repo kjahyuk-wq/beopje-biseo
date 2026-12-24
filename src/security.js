@@ -55,7 +55,8 @@ export function requestAllowed(req, allowText = process.env.ADMIN_ALLOW_IPS) {
   return saidIps(req).every((ip) => ipAllowed(ip, allowText));
 }
 /** 접속한 곳 — 틀린 횟수·보낸 횟수를 사람마다 세는 열쇠. 중계 서버를 거치면 중계 서버가 적어 준 주소(모두 127.0.0.1로 묶이면 한 사람이 모두를 잠근다) */
-export const clientIp = (req) => [...new Set(saidIps(req))].map((ip) => plain(ip).slice(0, 60)).join(' ') || '?';
+//   머리말 하나(맨 앞 — X-Forwarded-For 끝 값)만 쓴다. 이어 붙이면 중계 서버가 손대지 않는 머리말만 바꿔도 매번 새 사람이 되어 잠금을 피한다(2026. 12. 23.)
+export const clientIp = (req) => plain(saidIps(req)[0]).slice(0, 60) || '?';
 function saidIps(req) {
   const direct = plain(req.socket?.remoteAddress);
   const h = req.headers ?? {};

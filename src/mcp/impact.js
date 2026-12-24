@@ -161,9 +161,10 @@ const DEFAULT_API = { findLaw, listOrgOrdinances, getOrdinance, searchOrdinanceC
 /** 도구 본체 — api는 시험에서 가짜로 바꿔 넣는다 */
 export async function ordinanceImpact(args, api = DEFAULT_API) {
   const home = homeOf(args.jurisdiction);
-  const given = str(args.law).replace(/^「|」$/g, '');
+  // “「주차장법」 제19조”처럼 조까지 한 칸에 적은 것은 조문 칸으로 나눈다
+  const [, given, inJo] = str(args.law).replace(/[「」]/g, '').trim().match(/^(.*?)(?:\s*(제\s*\d+\s*조[제\d조항호의\s]*))?$/);
   if (!given) throw new ToolError('법령 이름을 적어 주세요. 예) 주차장법, 공원녹지법(약칭도 됨)');
-  const want = parseArticle(args.article);
+  const want = parseArticle(typeof args.article === 'number' ? `제${args.article}조` : str(args.article) || inJo);
   const top = clampInt(args.max_items, 30, 1, 100);
   const others = args.include_other_regions === true ? 3 : clampInt(args.include_other_regions, 0, 0, 5);
   const base = { 지자체: home.org, ...(home.note ? { 이름_읽은_방법: home.note } : {}), 찾은_법령: given, ...(want ? { 조문: want.label } : { 조문: '법 전체' }) };
@@ -188,7 +189,13 @@ export async function ordinanceImpact(args, api = DEFAULT_API) {
     let src;
     if (api.hasKey()) { try { src = await searchIndex(home, law.name, api); } catch { src = null; } }
     if (!src) src = await buildIndex(home, api);
-    const groups = impactOf(src.idx, names, want);
+    let groups = impactOf(src.idx, names, want);
+    // 법에 없는 조를 물으면 그렇다고 알리고, 그 조를 인용하지 않은 자치법규는 늘어놓지 않는다(2026. 12. 23.)
+    if (want && law.articles?.length && !law.articles.some((a) => a.jo === want.jo && (a.joSub || 0) === (want.joSub || 0))) {
+      const last = law.articles.reduce((m, a) => Math.max(m, a.jo || 0), 0);
+      about = [about, `「${law.name}」에는 제${want.jo}조${want.joSub ? `의${want.joSub}` : ''}가 없습니다(제${last}조까지 있음). 조 번호를 확인하세요. 아래는 이 번호로 인용한 자치법규만입니다.`].filter(Boolean).join(' ');
+      groups = groups.filter((g) => g.cites.length);
+    }
     let more = [];
     if (others) { try { more = await otherRegions(home, law, want, others, api); } catch { more = null; } }
     return { law, about, src, groups, more };
@@ -237,12 +244,13 @@ export async function ordinanceImpact(args, api = DEFAULT_API) {
     };
   } else gapPart = { 위임_공백: null, 위임_알림: '이 지자체의 저장된 검진 결과가 없어 위임 공백은 보지 못했습니다.' };
 
+  const missed = src.failed.length, read = src.total - missed; // 못 읽은 것이 있으면 ‘없음’이라 하지 않는다(2026. 12. 24.)
   const cites = groups.reduce((n, g) => n + g.cites.length, 0);
   return {
     ...base,
     법령: law.name,
     ...(about ? { 알림: about } : {}),
-    찾은_방법: src.via === 'search' ? `법제처 본문검색 후보 ${src.total}건을 읽어 인용을 확인` : `자치법규 ${src.total}건 전체를 읽어 인용을 확인`,
+    찾은_방법: missed * 10 > src.total ? `${src.via === 'search' ? '법제처 본문검색 후보' : '자치법규'} ${src.total}건 가운데 ${read}건만 읽어 인용을 확인` : src.via === 'search' ? `법제처 본문검색 후보 ${src.total}건을 읽어 인용을 확인` : `자치법규 ${src.total}건 전체를 읽어 인용을 확인${missed ? `(${missed}건은 읽지 못함)` : ''}`,
     ...(src.failed.length ? { 읽지_못한_자치법규: `${src.failed.length}건 (${src.failed.slice(0, 5).join(', ')}${src.failed.length > 5 ? ' 등' : ''})` } : {}),
     ...(src.truncated ? { 잘림: '본문검색 후보가 많아 일부만 확인했습니다. 빠진 조례가 있을 수 있습니다.' } : {}),
     영향받는_자치법규_수: groups.length,
@@ -250,7 +258,7 @@ export async function ordinanceImpact(args, api = DEFAULT_API) {
     위임_조례_수: groups.filter((g) => g.basis).length,
     자치법규: shown,
     ...(groups.length > shown.length ? { 더_있음: `${groups.length - shown.length}건 더 있습니다. max_items를 늘려 다시 불러 주세요.` } : {}),
-    ...(!groups.length ? { 결과: want ? `${want.label}를 인용한 자치법규를 찾지 못했습니다. 조를 빼고 법 전체로 찾아보세요.` : '이 법을 인용한 자치법규를 찾지 못했습니다.' } : {}),
+    ...(!groups.length ? { 결과: missed ? `확인하지 못했습니다. ${src.total}건 가운데 ${missed}건을 읽지 못해, 인용한 자치법규가 없다고 할 수 없습니다.` : want ? `${want.label}를 인용한 자치법규를 찾지 못했습니다. 조를 빼고 법 전체로 찾아보세요.` : '이 법을 인용한 자치법규를 찾지 못했습니다.' } : {}),
     ...gapPart,
     ...(others ? (more === null || (keyless && !more.length)
       ? { 다른_지자체: null, 다른_지자체_알림: '다른 지자체는 법제처 키(LAW_OC)가 있어야 찾습니다.' }

@@ -12,19 +12,21 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CIRCLED, mokNum } from '../bill/text.js';
-import { kstDate } from '../config.js';
+import { kstDate, writeWhole, readWhole } from '../config.js';
 import { currentRemote } from '../context.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // LAW_CACHE_DIR: 받아 둔 응답을 둘 곳 (시험에서 흉내 응답을 실제 저장본과 섞지 않으려고 — 보통은 out/.cache)
 const CACHE_DIR = process.env.LAW_CACHE_DIR ? path.resolve(process.env.LAW_CACHE_DIR) : path.join(ROOT, 'out', '.cache');
 const CACHE_TTL = 12 * 60 * 60 * 1000;
-// 일련번호(MST)로 받는 본문(조례·법령·신구법 비교)은 그 판의 글이라 거의 바뀌지 않는다 — 7일 동안 다시 받지 않는다.
+// 일련번호(MST)로 받는 본문(조례·법령·신구법 비교)은 그 판의 글이라 거의 바뀌지 않는다 — 7~14일 동안 다시 받지 않는다.
 // 하루 첫 건강검진(대전 본청 21분, 2026. 11. 23.)이 법제처 3,332번을 0.3초 간격으로 묻느라 걸리던 것을 줄인다.
 // 검색(새 판이 나왔는지)은 그대로 12시간이라 새 개정은 놓치지 않는다. 같은 판 본문을 법제처가 조용히 고치는 일
-// (10. 7. 저장본과 견주니 대부분 연락처·띄어쓰기)은 7일 안에 따라잡는다. 호출 간격은 법제처 허용 한도를 확인하지 못해 그대로 둔다
+// (10. 7. 저장본과 견주니 대부분 연락처·띄어쓰기)은 늦어도 14일 안에 따라잡는다. 호출 간격은 법제처 허용 한도를 확인하지 못해 그대로 둔다
 const BODY_TTL = 7 * 24 * 60 * 60 * 1000;
 export const cacheTtlOf = (pathname, params) => (pathname === '/DRF/lawService.do' && params.MST ? BODY_TTL : CACHE_TTL);
+// 같은 날 받은 본문 1,800건이 7일 뒤 한꺼번에 만료되면 그날 검진만 다시 십 분 가까이 걸린다 — 본문마다 7~14일로 흩어 날마다 조금씩 받는다(2026. 12. 23.)
+export const spreadTtl = (ttl, cacheKey) => (ttl === BODY_TTL ? ttl + Math.floor((parseInt(String(cacheKey).slice(0, 8), 16) / 2 ** 32) * BODY_TTL) : ttl);
 const HOST = 'https://www.law.go.kr';
 
 /**
@@ -32,7 +34,9 @@ const HOST = 'https://www.law.go.kr';
  * 시·도 코드는 소속 시·군·구 법규까지 함께 돌려주므로 본청만 보려면 기관명(name)으로 거른다.
  * 강원·전북은 특별자치도 전환으로 코드가 바뀌었다(6530000·6540000).
  * 광주·전남은 2026년 “전남광주통합특별시”로 통합 — 옛 코드(6290000·6460000)는 “(구)” 자료만 주고
- * 새 코드는 아직 확인되지 않아 org 없이 검색해 기관명으로 거른다(org: null).
+ * 새 코드는 6130000(2026. 12. 23. 확인 — 본청과 시·군·구 27곳 18,270건). 그 전에는 이름으로 찾아 제명에 기관명이 없는
+ * 조례(「재단법인 목포국제축구센터 설립 및 운영 지원 조례」 등 241건)를 놓쳤다.
+ * merging: 통합 직후라 본청 조례가 아직 다 새로 만들어지지 않은 곳 — 본청의 없는 조례ㆍ위임 공백은 ‘확인할 것’으로 둔다(isMerging)
  */
 export const REGIONS = {
   서울: { name: '서울특별시', org: '6110000' },
@@ -47,11 +51,14 @@ export const REGIONS = {
   충북: { name: '충청북도', org: '6430000' },
   충남: { name: '충청남도', org: '6440000' },
   전북: { name: '전북특별자치도', org: '6540000' },
-  전남광주: { name: '전남광주통합특별시', org: null },
+  전남광주: { name: '전남광주통합특별시', org: '6130000', merging: true },
   경북: { name: '경상북도', org: '6470000' },
   경남: { name: '경상남도', org: '6480000' },
   제주: { name: '제주특별자치도', org: '6500000' },
 };
+
+/** 통합 직후라 옛 광역시·도 조례를 봐야 할 수 있는 곳 — 본청만. 시·군·구 조례는 통합 전 그대로 옮겨져 있다 */
+export const isMerging = (home) => home?.level === 'sido' && !!REGIONS[home.sidoKey]?.merging;
 
 /**
  * 기관명 거르기
@@ -198,15 +205,19 @@ export async function trackFallback(fn) {
   const result = await fallbackScope.run(s, fn);
   return { result, fallback: s };
 }
-function fromSaved(cacheKey, cacheFile) {
+// spare: 법령 전체 목록에서 찾아 둔 그 이름의 줄(useLawIndex) — 이름별 조회 파일보다 새것이면 그것으로
+function fromSaved(cacheKey, cacheFile, spare = null) {
   // 지난 조회 저장본(12시간 지난 것도) → 묶음 저장본
-  const stale = !OFFLINE && fs.statSync(cacheFile, { throwIfNoEntry: false });
-  const text = stale ? fs.readFileSync(cacheFile, 'utf8') : loadSnapshot()?.data(cacheKey);
-  if (!text) return null;
+  let stale = !OFFLINE && fs.statSync(cacheFile, { throwIfNoEntry: false });
+  const old = stale ? readWhole(cacheFile) : undefined;
+  if (old === undefined) stale = false; // 반쪽 파일이면 묶음 저장본으로
+  if (spare && spare.at > (stale?.mtimeMs ?? 0)) { note(spare.at); return spare.body; }
+  const text = stale ? null : loadSnapshot()?.data(cacheKey);
+  if (!stale && !text) return null;
   // 자료 날짜: 지난 조회면 그 파일을 받은 날, 묶음 저장본이면 저장본 날짜
   if (stale) note(stale.mtimeMs);
   else { const d = snapshotDay(); if (d) note(Date.parse(d + 'T12:00:00+09:00'), true); }
-  return JSON.parse(text);
+  return stale ? old : JSON.parse(text);
 }
 
 let lastCall = 0, gate = Promise.resolve();
@@ -257,7 +268,7 @@ export const dotDate = (ymd) => {
   const m = String(ymd ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[1]}. ${+m[2]}. ${+m[3]}.` : String(ymd ?? '');
 };
-async function callApi(pathname, params) {
+async function callApi(pathname, params, spare = null) {
   const oc = lawOc();
   const url = new URL(pathname, HOST);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
@@ -267,9 +278,10 @@ async function callApi(pathname, params) {
   // LAW_CACHE_ANY=1: 받아 둔 응답은 오래됐어도 그대로 (일괄 검진 결과를 판정 규칙만 바꿔 다시 낼 때 — src/checkup-batch.js --rejudge)
   // 파일 상태는 한 번만 본다 (있는지·언제 받았는지)
   const st = !OFFLINE && fs.statSync(cacheFile, { throwIfNoEntry: false });
-  if (st && (process.env.LAW_CACHE_ANY || Date.now() - st.mtimeMs < cacheTtlOf(pathname, params))) {
-    note(st.mtimeMs);
-    return JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  if (process.env.LAW_CACHE_ANY && spare && spare.at > (st?.mtimeMs ?? 0)) { note(spare.at); return spare.body; }
+  if (st && (process.env.LAW_CACHE_ANY || Date.now() - st.mtimeMs < spreadTtl(cacheTtlOf(pathname, params), cacheKey))) {
+    const kept = readWhole(cacheFile); // 쓰다 끊긴 반쪽 파일이면 다시 받는다
+    if (kept !== undefined) { note(st.mtimeMs); return kept; }
   }
   if (!oc) {
     const saved = fromSaved(cacheKey, cacheFile);
@@ -290,7 +302,7 @@ async function callApi(pathname, params) {
     return res;
   } catch (e) {
     // 인증 실패(IP 미등록)·인터넷 끊김이면 저장본으로 — 법제처가 돌려준 오류 코드는 그대로 알린다
-    const saved = /오류\(/.test(e.message) ? null : fromSaved(cacheKey, cacheFile);
+    const saved = /오류\(/.test(e.message) ? null : fromSaved(cacheKey, cacheFile, spare);
     if (saved) { noteFallback(e.message); return saved; }
     throw e;
   }
@@ -317,9 +329,9 @@ async function fetchApi(url, oc, cacheFile) {
   // HTTP 200이어도 검색 결과가 오류 코드일 수 있다 — 캐시하지 않고 오류로 (빈 결과로 보면 “찾을 수 없음”으로 오판한다)
   const body = Object.values(json)[0];
   if (body && typeof body === 'object' && body.resultCode && body.resultCode !== '00') throw new Error(`법제처 API 오류(${body.resultCode}): ${body.resultMsg ?? ''}`);
-  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  if (!cacheFile) return json;
   // 응답 속 링크(자치법규상세링크 등)에 인증키가 OC=…로 들어 있다 — 저장본에는 가린다
-  fs.writeFileSync(cacheFile, maskOc(text));
+  writeWhole(cacheFile, maskOc(text));
   return json;
 }
 
@@ -475,10 +487,28 @@ export async function getLaw(name) {
  */
 const circledHang = (v) => String(v ?? '').replace(/^\s*<(\d{1,2})>/, (m, n) => CIRCLED[n - 1] ?? m);
 
+/**
+ * 법령 본문 — 시행일 기준(eflaw)으로 받는다. 공포 기준(law) 본문에는 먼저 공포됐지만 아직 시행되지 않은 개정이 섞여 온다:
+ * 「평생교육법」 제20조의2는 2027. 5. 12. 삭제되는데 2026. 12. 3. 시행 판의 공포 기준 본문에 벌써 “삭제”로 적혀, 살아 있는 조를 “삭제된 조문”으로 띄웠다(2026. 12. 23.).
+ * 시행일 기준 본문을 받지 못하면(키 없는 PC의 저장본 등) 예전처럼 공포 기준 본문을 쓴다.
+ */
+async function lawBody(pick) {
+  const MST = pick.법령일련번호, efYd = String(pick.시행일자 ?? '').replace(/\D/g, '');
+  // 잠깐 끊긴 것이면 두 번 더 — 조용히 공포 기준 본문으로 넘어가면 시행 전 개정이 다시 섞인다
+  for (let n = 0; /^\d{8}$/.test(efYd) && n < 3; n++) {
+    try {
+      const L = (await callApi('/DRF/lawService.do', { target: 'eflaw', type: 'JSON', MST, efYd })).법령;
+      if (arr(L?.조문?.조문단위).length) return L;
+      break;
+    } catch { if (!lawOc() || OFFLINE) break; if (n < 2) await new Promise((r) => setTimeout(r, 700 * (n + 1))); }
+  }
+  if (lawOc() && !OFFLINE && efYd) console.error(`시행일 기준 본문을 받지 못해 공포 기준 본문으로 봅니다: ${pick.법령명한글} (${MST}, ${efYd})`);
+  return (await callApi('/DRF/lawService.do', { target: 'law', type: 'JSON', MST })).법령 || {};
+}
+
 /** 검색 결과 한 줄(법령일련번호·법령명한글·시행일자·소관부처명) → 본문 */
 async function loadLaw(pick) {
-  const j = await callApi('/DRF/lawService.do', { target: 'law', type: 'JSON', MST: pick.법령일련번호 });
-  const L = j.법령 || {};
+  const L = await lawBody(pick);
   const articles = arr(L.조문?.조문단위).filter((a) => a.조문여부 === '조문').map((a) => {
     const lines = [stripTags(a.조문내용).trim()];
     for (const hg of arr(a.항)) {
@@ -595,11 +625,13 @@ export async function getOldAndNew(name, lawId = null) {
 }
 
 /** 그 날짜 뒤에 시행된 개정 수 (같은 법령ID, 연혁 기준) — 신구법 비교는 가장 최근 개정 하나만 보여 주므로 */
-export async function revisionsSince(name, lawId, date) {
+// 연혁 검색에는 현행 판이 들어 있지 않다 — 현행 판(cur)도 그 날짜 뒤 시행이면 함께 센다(전에는 늘 하나 적어 “여러 번 개정됨” 안내가 빠졌다, 2026. 12. 23.)
+export async function revisionsSince(name, lawId, date, cur = null) {
   const want = String(date ?? '').replace(/-/g, '');
   const seen = new Set();
+  if (cur?.mst && String(cur.effective ?? '').replace(/-/g, '') > want) seen.add(String(cur.mst));
   for (const r of await lawHistory(name)) {
-    if (String(r.법령ID) === String(lawId) && String(r.시행일자) > want) seen.add(r.법령일련번호);
+    if (String(r.법령ID) === String(lawId) && String(r.시행일자) > want) seen.add(String(r.법령일련번호));
   }
   return seen.size;
 }
@@ -624,11 +656,107 @@ export async function pastVersions(law) {
 /** 지난 판 하나의 본문 (pastVersions 의 한 줄) — 현행 본문과 같은 꼴(structure 포함) */
 export const loadVersion = (v) => loadLaw({ 법령일련번호: v.mst, 법령명한글: v.name, 시행일자: String(v.effective ?? '').replace(/-/g, ''), 법령ID: v.lawId });
 
+/* ── 법령 전체 목록으로 한꺼번에 (건강검진) ─────────────────────────────── */
+/**
+ * 건강검진은 인용한 법령마다 “현행 판은 무엇인지”, “시행 예정 판이 있는지”를 이름으로 하나씩 물었다(대전 1,645번, 0.3초 간격이라 8분 남짓).
+ * 이름 없이 검색하면 법제처가 현행 법령 전체와 시행 예정 전체를 100건씩 준다 — 수십 번이면 끝난다(2026. 12. 23.).
+ *   · 검진(src/checkup/worker.js)과 일괄 검진(src/checkup-batch.js)만 useLawIndex()로 켠다. 나머지 화면·MCP는 그대로 하나씩 묻는다
+ *   · 받은 줄 수가 법제처가 알린 전체 건수와 꼭 맞을 때만 쓴다. 어긋나면 처음부터 한 번 더 받고, 그래도 안 맞거나 실패하면 예전처럼 하나씩 묻는다
+ *   · 목록에 그 이름이 없으면(약칭·옛 이름·오타) 예전 검색을 그대로 한다 — ‘없는 법령’ 판단을 목록만 보고 하지 않는다
+ *   · 12시간 지나면 새로 받는다(검색 결과를 두는 시간과 같음). LAW_INDEX=0이면 쓰지 않는다
+ */
+const INDEX_FILE = path.join(CACHE_DIR, 'law-index.json');
+const INDEX_MIN = { law: 3000, eflaw: 1 }; // 현행 법령은 5천 건 남짓 — 너무 적게 오면 전체 목록이 아니다
+const INDEX_FIELDS = ['법령일련번호', '법령ID', '법령명한글', '법령약칭명', '시행일자', '공포일자', '제개정구분명', '소관부처명', '현행연혁코드'];
+let indexOn = false, indexLog = () => {}, indexNow = null; // indexNow: Promise<{ at, law: Map, eflaw: Map } | null>, .until
+export function useLawIndex({ log = () => {} } = {}) { indexOn = process.env.LAW_INDEX !== '0'; indexLog = log; }
+// LAW_CACHE_ANY(--rejudge): 목록은 그 뒤 다른 기관 검진이 새로 받았을 수 있다 — 쓰지 않고, 검진 때 이름마다 적어 둔 줄(keepNamed)로 답한다
+const indexUsable = () => indexOn && !!lawOc() && !process.env.LAW_CACHE_ANY && !OFFLINE && !process.env.LAW_RECORD && !currentRemote();
+async function fetchWhole(target) {
+  const rows = [];
+  let total = null;
+  for (let page = 1; page <= 200; page++) {
+    const url = new URL('/DRF/lawSearch.do', HOST);
+    for (const [k, v] of Object.entries({ target, type: 'JSON', display: 100, page, ...(target === 'eflaw' ? { nw: 2 } : {}) })) url.searchParams.set(k, String(v));
+    const body = (await fetchApi(url, lawOc(), null)).LawSearch ?? {};
+    const n = Number(body.totalCnt), got = arr(body.law);
+    if (!Number.isInteger(n) || (total != null && n !== total)) return null; // 받는 사이 목록이 바뀌었다
+    total = n;
+    rows.push(...got);
+    if (rows.length >= total || !got.length) break;
+  }
+  const uniq = new Set(rows.map((r) => `${r.법령일련번호}|${r.시행일자}`));
+  if (rows.length !== total || uniq.size !== total || total < INDEX_MIN[target] || rows.some((r) => !r.법령일련번호 || !r.법령명한글)) return null;
+  return rows.map((r) => Object.fromEntries(INDEX_FIELDS.map((k) => [k, r[k]])));
+}
+// 시행 예정 목록은 “없으면 시행 예정 판이 없다”로 읽는다 — 쪽을 넘기는 사이 한 건이 빠지고 한 건이 생기면 건수는 맞는데 한 줄을 놓친다. 잇따라 두 번 받은 것이 같을 때만 쓴다
+// (현행 목록에서 빠진 이름은 예전 검색으로 넘어가므로 한 번이면 된다)
+async function fetchSettled(target) {
+  if (target === 'law') return (await fetchWhole(target)) ?? (await fetchWhole(target));
+  const sig = (rows) => rows && rows.map((r) => `${r.법령일련번호}|${r.시행일자}`).sort().join('\n');
+  let prev = await fetchWhole(target);
+  for (let i = 0; i < 2; i++) {
+    const next = await fetchWhole(target);
+    if (next && sig(next) === sig(prev)) return next;
+    prev = next;
+  }
+  return null;
+}
+/**
+ * 목록에서 찾은 줄을 이름마다 따로 적어 둔다 — 예전에 이름별 조회가 남기던 파일의 몫.
+ * 인터넷이 끊겼을 때 지난 조회로 버티고(fromSaved), 판정만 다시(--rejudge) 할 때 그 검진이 본 판 그대로 답하는 데 쓴다.
+ */
+const namedFile = (target, key) => path.join(CACHE_DIR, `ix-${crypto.createHash('sha1').update(`${target}|${key}`).digest('hex')}.json`);
+const namedDone = new Map(); // 파일 → 적은 목록의 받은 때
+function keepNamed(target, key, at, rows) {
+  const f = namedFile(target, key);
+  if (namedDone.get(f) === at) return;
+  namedDone.set(f, at);
+  try { const tmp = `${f}.${crypto.randomUUID()}.tmp`; fs.writeFileSync(tmp, JSON.stringify({ at, rows })); fs.renameSync(tmp, f); } catch { /* 못 적어도 이번 검진에는 지장 없다 */ }
+}
+function namedSpare(target, key) {
+  // 검진이 이름별 조회 파일을 더 남기지 않으므로, 목록을 쓰지 않는 화면(의견조회ㆍ조례 고치기)도 끊겼을 때 이것을 본다
+  if (process.env.LAW_INDEX === '0' || OFFLINE) return null;
+  try { const s = JSON.parse(fs.readFileSync(namedFile(target, key), 'utf8')); return Array.isArray(s.rows) && s.at <= Date.now() ? { at: s.at, body: { LawSearch: { law: s.rows } } } : null; } catch { return null; }
+}
+const byLawKey = (rows) => { const m = new Map(); for (const r of rows) { const k = lawKey(r.법령명한글); (m.get(k) ?? m.set(k, []).get(k)).push(r); } return m; };
+async function loadIndex() {
+  let saved = null;
+  try { saved = JSON.parse(fs.readFileSync(INDEX_FILE, 'utf8')); } catch { /* 처음이거나 깨짐 — 새로 받는다 */ }
+  const whole = Array.isArray(saved?.law) && Array.isArray(saved.eflaw) && saved.at <= Date.now();
+  if (!whole || saved.at <= Date.now() - CACHE_TTL) {
+    const at = Date.now(), got = {};
+    for (const target of ['law', 'eflaw']) {
+      got[target] = await fetchSettled(target);
+      if (!got[target]) { indexLog('법령 전체 목록이 온전히 오지 않아 법령마다 하나씩 확인합니다'); return null; }
+    }
+    saved = { at, ...got };
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    const tmp = `${INDEX_FILE}.${crypto.randomUUID()}.tmp`; // 일괄 검진과 화면 검진, 한 서버의 두 기관 검진(일꾼)이 함께 써도 반쪽 파일이 남지 않게
+    fs.writeFileSync(tmp, JSON.stringify(saved));
+    fs.renameSync(tmp, INDEX_FILE);
+    indexLog(`법령 전체 목록을 받았습니다 — 현행 ${got.law.length}건, 시행 예정 ${got.eflaw.length}건`);
+  }
+  return { at: saved.at, law: byLawKey(saved.law), eflaw: byLawKey(saved.eflaw) };
+}
+async function lawIndex() {
+  if (!indexUsable()) return null;
+  if (!indexNow || Date.now() > indexNow.until) {
+    const mine = { until: Date.now() + CACHE_TTL };
+    mine.p = loadIndex().then((x) => { if (x) mine.until = x.at + CACHE_TTL; return x; }, (e) => { mine.until = Date.now() + 10 * 60e3; /* 잠깐 끊긴 것일 수 있다 — 10분 뒤 다시 */ indexLog(`법령 전체 목록을 받지 못해 하나씩 확인합니다 (${e.message})`); return null; });
+    indexNow = mine;
+  }
+  return indexNow.p;
+}
+
 /** 현행 법령 검색 결과 중 이름이 정확히 같은 것 (띄어쓰기·가운뎃점 차이는 같음) */
 async function exactLaw(name) {
   const key = lawKey(name);
+  const whole = await lawIndex(), same = whole?.law.get(key);
+  if (same) { note(whole.at); keepNamed('law', key, whole.at, same); return { hit: same[0], rows: same }; }
+  const spare = whole ? null : namedSpare('law', key);
   for (const query of [...new Set([name.replace(/[·‧∙•]/g, 'ㆍ'), name])]) {
-    const s = await callApi('/DRF/lawSearch.do', { target: 'law', type: 'JSON', query, display: 100 });
+    const s = await callApi('/DRF/lawSearch.do', { target: 'law', type: 'JSON', query, display: 100 }, spare);
     const rows = arr((s.LawSearch || {}).law);
     const hit = rows.find((r) => lawKey(r.법령명한글) === key);
     if (hit) return { hit, rows };
@@ -667,10 +795,13 @@ export async function recentLaws({ from, to, by = 'anc', kind = null, maxPages =
  */
 export async function upcomingVersions(law, today = kstDate(Date.now())) {
   const key = lawKey(law.name), day = today.replace(/-/g, '');
-  const rows = arr((await callApi('/DRF/lawSearch.do', { target: 'eflaw', type: 'JSON', query: String(law.name).trim(), nw: 2, display: 100 })).LawSearch?.law)
-    .filter((r) => lawKey(r.법령명한글) === key && String(r.시행일자) > day && (!law.lawId || !r.법령ID || String(r.법령ID) === String(law.lawId)) && String(r.법령일련번호) !== String(law.mst));
+  const whole = await lawIndex();
+  if (whole) { note(whole.at); keepNamed('eflaw', key, whole.at, whole.eflaw.get(key) ?? []); }
+  const rows = (whole ? whole.eflaw.get(key) ?? [] : arr((await callApi('/DRF/lawSearch.do', { target: 'eflaw', type: 'JSON', query: String(law.name).trim(), nw: 2, display: 100 }, namedSpare('eflaw', key))).LawSearch?.law))
+    .filter((r) => lawKey(r.법령명한글) === key && String(r.시행일자) > day && (!law.lawId || !r.법령ID || String(r.법령ID) === String(law.lawId)) && !(String(r.법령일련번호) === String(law.mst) && String(r.시행일자) === String(law.effective ?? r.시행일자).replace(/-/g, '')));
   const out = [];
-  for (const r of [...new Map(rows.map((r) => [r.법령일련번호, r])).values()].sort((a, b) => String(a.시행일자).localeCompare(String(b.시행일자))).slice(0, 3)) out.push(await loadLaw(r));
+  // 한 공포본이 날을 나누어 시행되면 시행일마다 다른 판이다(「대기환경보전법 시행령」 2026. 12. 22. 공포, 일부는 2027. 1. 8. 시행)
+  for (const r of [...new Map(rows.map((r) => [`${r.법령일련번호}|${r.시행일자}`, r])).values()].sort((a, b) => String(a.시행일자).localeCompare(String(b.시행일자))).slice(0, 3)) out.push(await loadLaw(r));
   return out;
 }
 
@@ -953,6 +1084,9 @@ const ordKind = (name, articles) => {
   return /이\s*규칙[은에의]/.test(articles.slice(0, 5).map((a) => a.text).join('\n')) ? '규칙' : '조례';
 };
 
+// 항 번호를 ①과 닮은 글자(ⓛ, ➀~➉)로 적은 원문 — ①~⑩으로 읽는다. 전에는 「대전광역시 성별영향평가 조례」 제11조제1항을 없는 항이라 했다(2026. 12. 23.)
+const circled = (s) => s.replace(/[ⓛ➀-➉]/g, (c) => String.fromCodePoint(c === 'ⓛ' ? 0x2460 : c.codePointAt(0) - 0x2780 + 0x2460));
+
 export async function getOrdinance(mst) {
   // 훈령·예규(“elis:자치법규번호”)는 법제처가 아니라 자치법규정보시스템(ELIS)에서 — 화면의 ‘조례 고치기’에서 고른 훈령(2026. 12. 8.)
   if (/^elis:\d+$/.test(String(mst))) {
@@ -964,7 +1098,7 @@ export async function getOrdinance(mst) {
   const info = svc.자치법규기본정보 || {};
   const articles = arr(svc.조문?.조).filter((a) => a.조문여부 !== 'N').map((a) => {
     const no = articleNo(a.조문번호);
-    return { ...no, label: no ? `제${no.jo}조${no.joSub ? '의' + no.joSub : ''}` : '', title: a.조제목 ?? '', text: stripTags(a.조내용).trim() };
+    return { ...no, label: no ? `제${no.jo}조${no.joSub ? '의' + no.joSub : ''}` : '', title: a.조제목 ?? '', text: circled(stripTags(a.조내용).trim()) };
   }).filter((a) => a.text);
   // 장·절 제목(조문여부 N) — “제2장 영천시 장애인복지위원회 설치 및 운영”처럼 위원회 이름이 장 제목에만 있기도 하다
   const chapters = arr(svc.조문?.조).filter((a) => a.조문여부 === 'N').map((a) => stripTags(a.조내용 || a.조제목 || '').trim()).filter(Boolean);
@@ -1024,8 +1158,9 @@ export async function getAnnex(url) {
     if (+(res.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('별표 파일이 너무 큽니다');
     buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > 20 * 1024 * 1024) throw new Error('별표 파일이 너무 큽니다');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, buf);
+    // 점검 안내 화면이 오면 저장하지 않는다 — 별표는 다시 받지 않아 그대로 굳는다
+    if (!buf.length || /^\s*<(?:!doctype|html|script|head)/i.test(buf.subarray(0, 64).toString('latin1'))) throw new Error('법제처가 별표 파일 대신 안내 화면을 돌려줬습니다. 잠시 뒤 다시 해 보세요');
+    writeWhole(file, buf);
   } catch (e) {
     // 인터넷이 막힌 PC면 저장본에서
     buf = saved();

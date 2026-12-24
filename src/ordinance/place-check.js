@@ -11,11 +11,17 @@ import { eulReul, iGa } from './josa.js';
 // 가지번호 “의2” 뒤에 단위 말이 붙으면(“제6조의 1주일”) 가지번호가 아니다(전반검토3 페이블 19)
 const LOC = /제\s*(\d+)\s*조(?:\s*의\s*(\d+)(?![\d.]|(?:주일|주|개월|월|일|년|명|회|시간|분|번|차|개|건|원|퍼센트|%)))?(?:\s*제\s*(\d+)\s*항)?(?:\s*제\s*(\d+)\s*호(?:\s*의(\d+))?)?/g;
 const sq = (s) => String(s ?? '').replace(/\s+/g, '');
+const LOC1 = String.raw`제\s*\d+\s*조(?:\s*의\s*\d+)?(?:\s*제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호(?:\s*의\d+)?)?`;
+const LAW_LOC = new RegExp(String.raw`(?:「(?!\s*(?:[가-힣]{2,}(?:시|도|군|구)|[동서남북중]구)\s)[^」]*(?:법|법률|령|규정)」|(?<![가-힣])(?:(?:상위|같은|동)\s*)?(?:법|영|시행령)|[가-힣]*(?:(?<!방)법|법률)(?:\s*시행(?:령|규칙))?)\s*${LOC1}(?:\s*(?:및|ㆍ|·)\s*${LOC1})*`, 'g');
+/** “및 제7조의 위원회를 …”처럼 이어진 자리 목록이 인용(“에 따라”)이나 범위로 끝나지 않는 것 */
+const LISTED = new RegExp(String.raw`^(?:\s*(?:및|ㆍ|·)\s*${LOC1})+(?!\s*(?:\d|에\s*따[라른]|부터|까지|및|ㆍ|·|제\s*\d))`);
 
 /** 글에서 조·항·호 자리 → [{ text, jo, joSub, hang, ho, hoSub, key }] (같은 자리는 한 번) */
 export function mentionedPlaces(text, { request = false } = {}) {
   const out = new Map();
-  const t = String(text ?? '');
+  let t = String(text ?? '');
+  // 상위법 조문(“「지방자치법」 제28조가 개정되어”, “법 제12조제3항이 바뀌었으니”)은 우리 조례의 자리가 아니다(2026. 12. 23.)
+  if (request) t = t.replace(LAW_LOC, (m) => ' '.repeat(m.length));
   for (const m of t.matchAll(LOC)) {
     // 요청 글에서는 ‘고칠 자리’만 — 따옴표 안 글자, 서식·별표 안 글자, “제9조에 따라”처럼 인용한 조는 자리가 아니다
     if (request) {
@@ -23,7 +29,9 @@ export function mentionedPlaces(text, { request = false } = {}) {
       const open = (before.match(/[“‘]/g) ?? []).length - (before.match(/[”’]/g) ?? []).length;
       if (open > 0 || (before.match(/"/g) ?? []).length % 2) continue;
       if (/(?:별지|별표|서식)[^,.\n]{0,12}$/.test(before)) continue;
-      if (/^\s*(?:에\s*따[라른]|및|ㆍ|·|부터|까지)/.test(after)) continue;
+      // “제9조 및 제11조에 따라”는 인용이고 “제3조 및 제7조의 위원회를 바꿔 줘”는 두 곳 다 고칠 자리다
+      if (/^\s*(?:에\s*따[라른]|부터|까지)/.test(after)) continue;
+      if (/^\s*(?:및|ㆍ|·)/.test(after) && !LISTED.test(after)) continue;
     }
     const [, jo, joSub, hang, ho, hoSub] = m;
     const key = `제${jo}조${joSub ? `의${joSub}` : ''}${hang ? `제${hang}항` : ''}${ho ? `제${ho}호${hoSub ? `의${hoSub}` : ''}` : ''}`;
@@ -214,7 +222,7 @@ export function dropRepeatedInserts(kept, fresh, { away = [] } = {}) {
   const dropped = [];
   // 다른 조의 비슷한 맺음말(“그 밖에 필요한 사항은 …”)이나 기간만 다른 글(2년ㆍ3년)은 옮긴 것이 아니다 — 같은 조 안에서 옮긴 때만, 숫자까지 같을 때만(2026. 12. 22.)
   const strict = (x) => String(x ?? '').replace(/제\s*\d+\s*[조항호](?:\s*의\s*\d+)?|^\s*\d+\.|[\s.,·ㆍ“”"'()\[\]①-⑳]/gm, '');
-  const sameJoText = (e) => { const p = placeOf(e.target); return strict(fresh.filter((x) => { const q = placeOf(x.target); return p && q && p.jo === q.jo; }).map((x) => `${x.text ?? ''}\n${x.replace ?? ''}`).join('\n')); };
+  const sameJoText = (e) => { const p = placeOf(e.target); return strict(fresh.filter((x) => { const q = placeOf(x.target); return p && q && p.jo === q.jo && !(p.ho && q.hang && p.hang !== q.hang); }).map((x) => `${x.text ?? ''}\n${x.replace ?? ''}`).join('\n')); };
   // 요청이 “○○ 말고”로 물린 자리(away)의 앞선 신설 — 다른 자리의 신설·고쳐 쓰기에 대부분 같은 글이 있으면 옮긴 것으로 보고 뺀다(전반검토3 7번)
   //   “6조의2 말고 제6조 밑에 항으로” → AI가 글을 조금 줄여 제6조제2항으로 신설. 전에는 글이 꼭 같을 때만 빼서 제6조 ②와 제6조의2가 둘 다 실렸다
   //   견줄 곳은 이번 지시와, 앞선 지시 가운데 물린 자리 밖의 것(되돌리기를 다시 눌렀을 때 이미 옮겨져 있는 글)
@@ -284,33 +292,52 @@ export const lostLine = (x) => `요청한 내용이 빠졌습니다 — ${x.plac
  * @param places 최종 조문에 있는 자리 열쇠 Set(제4조, 제4조제1항 …) — 개정은 structureWith(st, edits), 제정은 새 조문
  * @param gone 거부되거나 뺀 지시 [{ target }]
  */
-export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = {}, places, gone = [], removed = new Set()) {
+/** 지시의 행 이름·바꿀 글 가운데 상대 쪽 지시에는 없는 말 — 같은 별표의 두 행을 같은 금액으로 고치면 금액으로는 가리지 못한다 */
+const ownWords = (e, others = []) => {
+  const w = (x) => [x.row, x.find].map(sq).filter((s) => s.length >= 2), taken = new Set(others.flatMap(w));
+  return w(e).filter((s) => !taken.has(s));
+};
+/** 주요내용에서 뺀 지시의 항목만 덜어 낸다 — 뺀 지시와 남은 지시를 함께 말하는 항목은 둔다(결재 전 확인에 뜬다) (2026. 12. 24.) */
+export function pointsWithout(points, kept, dropped) {
+  // 자리(“(안 제5조제2항 신설)”)를 먼저 본다 — 뺀 지시의 흔한 낱말(“시장”)이 남은 지시의 항목에 나온다고 지우지 않게. 자리를 적지 않은 항목은 둔다
+  const covers = (at, e) => { const t = sq(e.target); return t === at || (t.startsWith(at) && !/^의\d/.test(t.slice(at.length))); };
+  return (points ?? []).filter((p) => {
+    const t = sq(p), says = (list, other) => list.some((e) => ownWords(e, other).some((w) => t.includes(w)));
+    const at = sq(String(p).match(/\(안\s*([^()]*)\)\s*\.?\s*$/)?.[1]).replace(/(?:신설|삭제|개정)$/, '');
+    if (!at || !dropped.some((e) => covers(at, e))) return true;
+    if (!kept.some((e) => covers(at, e))) return false;
+    return says(kept, dropped) || !says(dropped, kept);
+  });
+}
+export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = {}, places, gone = [], removed = new Set(), kept = []) {
   const out = [];
   const say = (where, text) => {
-    const t = String(text ?? '');
+    // 상위법 조문(“민원 처리에 관한 법률 제20조”, “법 제12조 제2항”)은 자리로 읽지 않는다(2026. 12. 23.)
+    const t0 = String(text ?? ''), t = t0.replace(LAW_LOC, (m) => ' '.repeat(m.length));
     // “(안 제4조)”가 붙은 항목은 그 안의 “제9항”도 그 조의 항으로 읽는다
     const jo = t.match(/안\s*(제\s*\d+\s*조(?:\s*의\s*\d+)?)/)?.[1]?.replace(/\s+/g, '');
     const keys = new Set(mentionedPlaces(t).map((p) => p.key));
-    if (jo) for (const m of t.matchAll(/(?<![조\d])제\s*(\d+)\s*항/g)) keys.add(`${jo}제${m[1]}항`);
+    if (jo) for (const m of t.matchAll(/(?<![조\d]|같은\s*조\s*)제\s*(\d+)\s*항/g)) keys.add(`${jo}제${m[1]}항`);
     for (const k of keys) {
       // 상위 법령 인용(「…」 제38조, 법 제38조, 영 제50조, 시행규칙 제3조)은 이 자치법규 자리가 아니다 — 나온 곳이 모두 그러면 뺀다
       const jk = k.replace(/^(제\d+조(?:의\d+)?).*$/, '$1');
       const ats = [...t.matchAll(new RegExp(jk.replace(/(\d+)/g, '\\s*$1\\s*'), 'g'))].map((m) => m.index);
-      const outside = (i) => /(?:」|법|영|령|규칙|조례|규정)\s*$|부\s*칙\s*$/.test(t.slice(Math.max(0, i - 12), i));
+      const outside = (i) => !/(?<![가-힣])이\s*(?:조례|규칙|규정)\s*$/.test(t.slice(Math.max(0, i - 12), i)) && /(?:」|법|영|령|규칙|조례|규정)\s*$|부\s*칙\s*$/.test(t.slice(Math.max(0, i - 12), i));
       if (ats.length && ats.every(outside)) continue;
       // 이번에 삭제하는 조ㆍ항을 삭제한다고 적은 글(“규정 삭제(안 제3조)”)은 맞는 글이다(2026. 12. 22.)
       if (removed.has(k) && /삭제|폐지|없앰|없앤/.test(t)) continue;
-      if (!places.has(k)) out.push({ where, place: k, text: t, kind: 'missing' });
+      if (!places.has(k)) out.push({ where, place: k, text: t0, kind: 'missing' });
     }
     for (const g of gone) {
       const gk = sq(g.target);
       if (!gk) continue;
       // 별표 행·글자 바꾸기는 그 행 이름이나 바꿀 글이 의안 글에 나오면
-      const word = [g.row, g.find].map((w) => sq(w)).find((w) => w.length >= 2 && sq(t).includes(w));
+      const word = ownWords(g, kept).find((w) => sq(t).includes(w));
       // 별표·별지 서식 자리 이름(“(안 별표 1)”)이 의안 글에 나와도 — 별표 지시를 뺐는데 주요내용에 남던 것(Antigravity 5)
-      const annexAt = /^별[표지]/.test(gk) && sq(t).includes(gk.replace(/[“”"]/g, ''));
+      //   같은 별표에 남은 지시가 있으면 자리 이름만으로는 뺀 내용이라 할 수 없다
+      const annexAt = /^별[표지]/.test(gk) && !kept.some((e) => sq(e.target) === gk) && sq(t).includes(gk.replace(/[“”"]/g, ''));
       if ((gk === '제명' && /제명|명칭/.test(t)) || (gk !== '제명' && keys.has(gk)) || word || annexAt) {
-        out.push({ where, place: g.target, text: t, kind: 'gone' });
+        out.push({ where, place: g.target, text: t0, kind: 'gone' });
       }
     }
   };

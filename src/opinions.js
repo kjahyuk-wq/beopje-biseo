@@ -171,8 +171,11 @@ export function readEvents(org, { dir } = {}) {
 function append(org, ev, { dir, now = new Date() } = {}) {
   const f = fileOf(org, dir);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  const e = { seq: readEvents(org, { dir }).length + 1, at: now.toISOString(), org, ...ev };
-  fs.appendFileSync(f, JSON.stringify(e) + '\n');
+  const seen = readEvents(org, { dir });
+  const e = { seq: seen.reduce((m, x) => Math.max(m, +x.seq || 0), seen.length) + 1, at: now.toISOString(), org, ...ev };
+  // 앞 줄이 쓰다 끊겼으면 줄부터 바꾼다 — 그 뒤에 붙으면 이번 것까지 못 읽는 줄이 된다(2026. 12. 24.)
+  const cutOff = fs.existsSync(f) && fs.statSync(f).size > 0 && fs.readFileSync(f).at(-1) !== 10;
+  fs.appendFileSync(f, (cutOff ? '\n' : '') + JSON.stringify(e) + '\n');
   cache.delete(f);
   return e;
 }
@@ -236,7 +239,10 @@ export function decide(org, body, { who, items, asOf = null, dir, now } = {}) {
     return { event: append(org, { kind: 'undo', item: id, label, who: name, why }, { dir, now }) };
   }
   if (s?.released) throw new Error('이미 검토 완료(해당 없음)로 옮겨진 항목입니다.');
-  if (!(s?.opinions ?? []).some((o) => o.status === 'wait')) throw new Error('검토를 기다리는 의견이 없습니다.');
+  const waiting = (s?.opinions ?? []).filter((o) => o.status === 'wait').length;
+  if (!waiting) throw new Error('검토를 기다리는 의견이 없습니다.');
+  // 화면에서 본 의견 수(seen)와 다르면 멈춘다 — 못 본 의견까지 함께 처리되지 않게(2026. 12. 24.)
+  if (b.seen != null && +b.seen !== waiting) throw new Error(`화면을 연 뒤 의견이 바뀌었습니다(지금 ${waiting}건). 새로 고쳐 의견을 확인한 뒤 다시 결정하세요.`);
   if (action === 'reject') return { event: append(org, { kind: 'reject', item: id, label, who: name, why }, { dir, now }) };
   if (!it) throw new Error('지금 검진 결과에 없는 항목이라 해제할 수 없습니다. 반려하거나 다음 검진 뒤에 다시 보세요.');
   const event = append(org, { kind: 'approve', item: id, label, who: name, why, basis: it.basis, ...(asOf ? { asOf } : {}) }, { dir, now });

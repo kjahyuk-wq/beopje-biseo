@@ -78,7 +78,46 @@ export function splitAiOpinions(ai, evidence) {
   return { rows: [], notes: [...rows, ...notes].map((r) => ({ ...r, reason: `(AI가 회신 불필요로 판정 — 참고만) ${r.reason}` })) };
 }
 
-export async function writeOpinion(result, outDir, author = loadAuthor(), { llm = null } = {}) {
+const opinionFileName = (law, author) => `[검토의견]_${safe(law)}_${safe(author.org + ' ' + author.dept)}.hwpx`;
+/** 이번에 만드는 파일끼리 이름이 겹치면 뒤에 번호 — 같은 법률의 의안 두 건을 함께 올리면 앞 의견서를 덮어쓰던 것(2026. 12. 24.) */
+function freePath(dir, law, author, taken) {
+  let p = path.join(dir, opinionFileName(law, author));
+  for (let n = 2; taken?.has(p); n++) p = path.join(dir, opinionFileName(`${law} (${n})`, author));
+  taken?.add(p);
+  return p;
+}
+
+/** 결과 화면의 ‘고른 의견으로 다시 만들기’에 쓸 것 — 의견조회 작업마다 opinions.json으로 남긴다. form은 올린 폴더(root)에서의 자리 */
+export function opinionRecord(results, root) {
+  const list = results.map((r, n) => ({ r, n })).filter(({ r }) => r.opinion?.rows?.length && r.opinion.formPath)
+    .map(({ r, n }) => ({ n, title: r.bill.title ?? r.file, bill: { title: r.bill.title ?? null, lawName: r.bill.lawName ?? null, amendKind: r.bill.amendKind ?? null }, file: r.file ?? null, out: path.basename(r.opinion.file ?? ''), form: path.relative(root, r.opinion.formPath), rows: r.opinion.rows }));
+  // 제목이 같은 의안(같은 법률의 의원안 두 건)은 올린 폴더나 파일 이름으로 가린다
+  const same = (b) => list.filter((x) => x.title === b.title);
+  return list.map((b) => {
+    if (same(b).length < 2) return b;
+    const dir = path.dirname(b.form), dirs = new Set(same(b).map((x) => path.dirname(x.form)));
+    return { ...b, name: `${b.title} (${dirs.size === same(b).length && dir !== '.' ? dir : b.file ?? b.n + 1})` };
+  });
+}
+
+/**
+ * 남긴 의견(opinionRecord)에서 고른 것만 넣어 서식을 다시 채운다 — AI를 부르지 않는다. 담당자는 지금 설정으로
+ * @param drop 뺄 의견 번호 Set('법안 차례-의견 차례')
+ * @returns 법안마다 만든 파일(모두 뺐으면 null)
+ */
+export function rewriteOpinions(list, root, outDir, { drop = new Set(), author = loadAuthor() } = {}) {
+  const taken = new Set();
+  return list.map((b, i) => {
+    const out = freePath(outDir, b.bill.lawName ?? b.file ?? b.title, author, taken); // 다 뺀 의안도 번호는 차지한다 — 다른 의안이 그 이름을 물려받지 않게
+    const rows = b.rows.filter((_, k) => !drop.has(`${i}-${k}`));
+    if (!rows.length) return null;
+    fs.mkdirSync(outDir, { recursive: true });
+    fillOpinionForm(path.join(root, b.form), out, rows, author, b.bill);
+    return out;
+  });
+}
+
+export async function writeOpinion(result, outDir, author = loadAuthor(), { llm = null, taken = null } = {}) {
   const rule = draftOpinions(result);
   const op = { rows: [], notes: [...rule.notes], form: null, file: null, skipped: null, ai: null, related: [] };
   if (result.check.summary.mode !== 'article') { op.skipped = '지침형 — 개정문이 없어 자동 의견 대상 아님'; return op; }
@@ -105,6 +144,7 @@ export async function writeOpinion(result, outDir, author = loadAuthor(), { llm 
   const why = [];
   const form = findForm(result.path, why);
   op.form = form && path.basename(form);
+  op.formPath = form ?? null;
   if (!op.rows.length) {
     // 부처에 낼 의견은 없어도 조례 위임이 새로 생기거나 없어지면 우리 할 일(조례 제정ㆍ정비)이 남는다 — ‘회신 불필요’로만 끝내지 않는다
     const todo = todoLine(result);
@@ -114,7 +154,7 @@ export async function writeOpinion(result, outDir, author = loadAuthor(), { llm 
   }
   if (!form) { op.skipped = `의견은 있으나 같은 폴더에서 검토의견 서식을 찾지 못함${why.length ? ` (서식 아님 — ${why.join('; ')})` : ''}`; return op; }
   fs.mkdirSync(outDir, { recursive: true });
-  const out = path.join(outDir, `[검토의견]_${safe(result.bill.lawName ?? result.file)}_${safe(author.org + ' ' + author.dept)}.hwpx`);
+  const out = freePath(outDir, result.bill.lawName ?? result.file, author, taken);
   const { otherLaw } = fillOpinionForm(form, out, op.rows, author, result.bill);
   if (otherLaw) op.formWarning = `서식 제목이 다른 법률(「${otherLaw}」)로 적혀 있어 그대로 두었습니다 — 한글에서 제목을 고치세요`;
   op.file = out;

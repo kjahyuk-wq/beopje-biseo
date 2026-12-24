@@ -39,7 +39,12 @@ function placeCell(t) {
   for (let k = 0; k < Math.max(1, t.span); k++) row[t.addr + k] = t.cell;
 }
 
-function sectionBlocks(xml, blocks, count = cellBudget()) {
+function sectionBlocks(given, blocks, count = cellBudget()) {
+  // 주석은 빼고 CDATA는 보통 글로
+  const xml = given.includes('<!') ? given.replace(/<!--[\s\S]*?-->/g, '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')) : given;
+  // 변경 추적으로 지운 글(deleteBegin … deleteEnd)은 읽지 않는다 — 짝이 맞을 때만(한쪽이 없으면 뒤의 글이 모두 사라진다)
+  const tracked = (xml.match(/<hp:deleteBegin\b/g) ?? []).length, pairedDel = tracked > 0 && tracked === (xml.match(/<hp:deleteEnd\b/g) ?? []).length;
+  let del = 0;
   const paras = [];   // 열린 문단의 텍스트 버퍼 (표 안 문단이 바깥 문단 위에 쌓인다)
   const tables = [];  // 열린 표 { rows, cell }
   let skip = 0, inT = 0, memo = 0;
@@ -59,11 +64,13 @@ function sectionBlocks(xml, blocks, count = cellBudget()) {
 
   for (const m of xml.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>|([^<]+)/g)) {
     const [, close, tag, self, text] = m;
-    if (text !== undefined) { if (inT && !skip && paras.length) paras[paras.length - 1] += decode(text); continue; }
+    if (pairedDel && !close && tag === 'hp:deleteBegin') { del++; continue; }
+    if (pairedDel && !close && tag === 'hp:deleteEnd') { del = Math.max(0, del - 1); continue; }
+    if (text !== undefined) { if (inT && !skip && !del && paras.length) paras[paras.length - 1] += decode(text); continue; }
     if (SKIP.has(tag)) { if (!self) skip += close ? -1 : 1; continue; }
     if (tag === 'hp:fieldBegin' && !self && (memo || /\btype="MEMO"/.test(m[0]))) { memo += close ? -1 : 1; skip += close ? -1 : 1; continue; }
     if (skip) continue;
-    if (tag === 'hp:t' || tag === 'hp:script') { // hp:script = 수식 글(“사용료 산정식: ”만 남고 식이 빠지지 않게)
+    if (tag === 'hp:t' || tag === 'hp:script' || tag === 'hp:mainText') { // hp:script = 수식 글(“사용료 산정식: ”만 남고 식이 빠지지 않게)
       if (!self) inT += close ? -1 : 1; continue; }
     if (!paras.length && tag !== 'hp:p') continue;
     switch (tag) {

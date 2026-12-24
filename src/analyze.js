@@ -22,6 +22,18 @@ export const wholeBill = (bill) => ['전부', '제정', '폐지'].includes(bill?
  */
 export const reviewable = (bill, amend) => bill.tables.length > 0 || (!!bill.lawName && (bill.amendKind === '제정' || bill.amendKind === '폐지' || (amend?.ops?.length ?? 0) > 0));
 
+/** 부칙이 “제○조의 개정규정”이라 한 조 가운데 개정문에 나오지 않는 조(2026. 12. 24.) */
+function strayRefs(bill) {
+  const body = (bill.amendLines ?? []).join('\n').replace(/\s+/g, ''), out = new Set();
+  if (!body) return [];
+  const spans = [...body.matchAll(/제(\d+)조(?:의\d+)?(?:제\d+[항호])*(?:부터|내지)제(\d+)조/g)].map((m) => [+m[1], +m[2]]);
+  for (const m of (bill.addenda ?? []).join('\n').matchAll(/(?<!(?:법|법률|영|령|규칙|조례|부칙|」)\s*)제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:\s*제\s*\d+\s*[항호](?:의\s*\d+)?)*\s*의\s*개정규정/g)) {
+    const L = `제${m[1]}조${m[2] ? `의${m[2]}` : ''}`;
+    if (!new RegExp(`${L}(?!의?\\d)`).test(body) && !spans.some(([a, b]) => +m[1] >= a && +m[1] <= b)) out.add(L);
+  }
+  return [...out];
+}
+
 /**
  * 나눈 의안 → 개정문 읽기ㆍ대비표 읽기ㆍ대조 { amend, table, check }
  *   전부개정ㆍ제정안: 새 조문을 조마다 ‘신설’로 읽는다(articleOps) — 조례 위임ㆍ지자체 사무를 보게. 대비표와 글자 대조는 하지 않는다
@@ -33,7 +45,18 @@ export function readBill(bill) {
     let table = parseCompareTables(bill.tables);
     // 대비표 없이 개정문만 있는 안(별표만 고치는 안 등 — 환경정책기본법 시행령 일부개정령안, 2026. 12. 입법예고)도 조문형: 지침형으로 보면 의견ㆍ지자체 조항을 보지 않는다
     if (table.mode === 'guideline' && (renameOnly(amend) || (!bill.tables.length && amend.ops.length))) table = parseCompareTables(bill.tables, { article: true });
-    return { amend, table, check: verifyBill(amend, table) };
+    const check = verifyBill(amend, table);
+    if (!bill.others?.length) for (const at of strayRefs(bill)) {
+      check.issues.push({ level: 'warn', title: `부칙의 “${at}의 개정규정”이 가리키는 조를 개정문이 고치지 않습니다`, detail: '조 번호를 확인하세요.', ops: [] });
+      if (check.summary) check.summary.warnings = (check.summary.warnings ?? 0) + 1;
+    }
+    // 일괄개정안의 다른 법령 — 제 대비표가 있으면 따로 대조해 오류ㆍ경고를 함께 보인다
+    for (const o of (bill.others ?? []).filter((x) => x.table)) {
+      const c = verifyBill(parseAmendment(o.amendLines), parseCompareTables([o.table]));
+      for (const x of c.issues.filter((y) => y.level !== 'info')) check.issues.push({ level: x.level, title: `「${o.lawName}」 ${x.title}`, detail: x.detail ?? null, context: x.context, ops: [] });
+      if (check.summary) { check.summary.errors = (check.summary.errors ?? 0) + c.issues.filter((y) => y.level === 'error').length; check.summary.warnings = (check.summary.warnings ?? 0) + c.issues.filter((y) => y.level === 'warn').length; }
+    }
+    return { amend, table, check };
   }
   amend = { ...amend, ops: bill.amendKind === '폐지' ? [] : articleOps(bill.amendLines) };
   const table = parseCompareTables(bill.tables, { article: true });

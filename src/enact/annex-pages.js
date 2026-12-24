@@ -9,6 +9,10 @@ import { parseAnnexLabel } from '../ordinance/annex.js';
 import { parseFormLabel, formBlocks, formOrder } from '../ordinance/forms.js';
 
 const ANNEX_REF = /별표\s*(\d+)?(?:\s*의\s*(\d+))?/g;
+// “별표 1부터 별표 3까지”, “별지 제1호서식부터 제3호서식까지” — 사이 번호도 인용한 것이다
+const ANNEX_RANGE = /별표\s*(\d+)\s*부터\s*(?:별표\s*)?(\d+)\s*까지/g;
+const ANNEX_SUB_RANGE = /별표\s*(\d+)\s*의\s*(\d+)\s*부터\s*별표\s*\1\s*의\s*(\d+)\s*까지/g; // “별표 1의2부터 별표 1의4까지”
+const FORM_RANGE = /별지\s*제\s*(\d+)\s*호\s*(?:서식)?\s*부터\s*(?:별지\s*)?제\s*(\d+)\s*호\s*서식\s*까지/g;
 const FORM_REF = /별지\s*(?:제\s*(\d+)\s*호(?:\s*의\s*(\d+))?\s*)?서식/g;
 const annexKey = (n, sub) => (n ? `별표 ${n}${sub ? '의' + sub : ''}` : '별표');
 const annexOrder = (label) => { const p = parseAnnexLabel(label); return p ? (p.n || 1) * 1000 + p.sub : 1e9; };
@@ -28,7 +32,11 @@ export function citedAnnexes(lines) {
       return !/이\s*(?:조례|규칙)\s*$/.test(b) && /(?:」|법|령|규칙|조례|(?<![가-힣])영)\s*(?:제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?\s*(?:및|의|관련)?\s*)?$/.test(b);
     };
     for (const m of t.matchAll(ANNEX_REF)) { if (other(m)) continue; const k = annexKey(+m[1] || 0, +m[2] || 0); if (!annex.has(k)) annex.set(k, jo); }
+    for (const m of t.matchAll(ANNEX_SUB_RANGE)) { if (other(m)) continue; for (let n = +m[2]; n <= Math.min(+m[3], +m[2] + 50); n++) if (!annex.has(annexKey(+m[1], n))) annex.set(annexKey(+m[1], n), jo); }
     for (const m of t.matchAll(FORM_REF)) { if (other(m)) continue; const k = m[1] ? `별지 제${m[1]}호${m[2] ? '의' + m[2] : ''}서식` : '별지 서식'; if (!form.has(k)) form.set(k, jo); }
+    for (const [re, map, name] of [[ANNEX_RANGE, annex, (n) => annexKey(n, 0)], [FORM_RANGE, form, (n) => `별지 제${n}호서식`]]) {
+      for (const m of t.matchAll(re)) { if (other(m) || m[2] - m[1] > 50) continue; for (let n = +m[1]; n <= +m[2]; n++) if (!map.has(name(n))) map.set(name(n), jo); }
+    }
   }
   return { annex, form };
 }

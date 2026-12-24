@@ -21,10 +21,21 @@ export function openaiCompatibleProvider({ baseURL, model, apiKey }) {
         : `AI 서버(${baseURL})에 연결하지 못했습니다 — 서버(Ollama 등)가 켜져 있는지, .env의 LLM_BASE_URL이 맞는지 확인하세요${e.cause?.code ? ` (${e.cause.code})` : ''}.`);
     }
     const text = await res.text();
-    if (!res.ok) { const err = new Error(`LLM 서버 HTTP ${res.status}: ${text.slice(0, 200)}`); err.status = res.status; throw err; }
-    return JSON.parse(text);
+    if (!res.ok) { const err = new Error(`LLM 서버 HTTP ${res.status}: ${(apiKey ? text.split(apiKey).join('(키 가림)') : text).slice(0, 200)}`); err.status = res.status; throw err; }
+    let j;
+    try { j = JSON.parse(text); } catch { throw new Error(`AI 서버(${baseURL})가 JSON이 아닌 답을 보냈습니다 — 주소(LLM_BASE_URL)가 /v1로 끝나는지 확인하세요.`); }
+    if (j?.error && !j.choices) throw new Error(`AI 서버가 오류를 알렸습니다: ${String(j.error.message ?? j.error).split(apiKey || '\u0000').join('(키 가림)').slice(0, 200)}`);
+    return j;
   };
-  const parse = (content) => JSON.parse(String(content).replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, ''));
+  const parse = (content) => {
+    const s = (Array.isArray(content) ? content.map((c) => c?.text ?? '').join('') : String(content)).replace(/^\uFEFF/, '').replace(/^\s*<think>[\s\S]*?<\/think>/i, '').replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, '');
+    try { return JSON.parse(s); } catch (e) {
+      // 앞뒤에 풀이 글을 붙인 답 — 바깥 중괄호만 읽어 본다
+      const a = s.indexOf('{'), b = s.lastIndexOf('}');
+      if (a > 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch { /* 아래에서 처음 오류로 */ } }
+      throw e;
+    }
+  };
 
   return {
     name: 'openai',
@@ -47,6 +58,7 @@ export function openaiCompatibleProvider({ baseURL, model, apiKey }) {
       const read = (j) => {
         const choice = j.choices?.[0];
         if (choice?.finish_reason === 'length') throw new Error('AI 답이 길이 제한에 걸려 잘렸습니다 — 요청을 줄이거나 답 길이가 넉넉한 모델을 쓰세요.');
+        if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') throw new Error('모델이 응답을 거절했습니다.');
         return parse(choice?.message?.content ?? '');
       };
       let data;

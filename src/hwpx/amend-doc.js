@@ -125,6 +125,7 @@ function tableParagraph(sec2, rows, opt = {}) {
   const tcOf = (tr) => tr.match(/<hp:tc\b[\s\S]*?<\/hp:tc>/)[0];
   const headTc = tcOf(trs[0]), dataTc = tcOf(trs[2] ?? trs[0]);
   const border = headTc.match(/borderFillIDRef="(\d+)"/)[1];
+  if (!rows.length) rows = [['']]; // 빈 표(“읽은 칸 없음”)에서 멈추지 않게
   const width = opt.width ?? +sec2.slice(openEnd, firstTr).match(/<hp:sz width="(\d+)"/)[1];
   // r.spans: 칸마다 차지하는 열 수(가로로 합친 칸 — 대비표 칸 안의 별표 표). 없으면 칸마다 한 열
   const spansOf = (r) => r.spans ?? r.map(() => 1);
@@ -341,7 +342,7 @@ function finalize(pkg, sections, title, previewLines, outFile) {
       .replace(new RegExp(`<rdf:Description rdf:about="${drop(i).replace('/', '\\/')}">[\\s\\S]*?</rdf:Description>`), '');
   }
   hpf = hpf.replace(/<opf:itemref idref="section(\d+)"\s*\/>/g, '<opf:itemref idref="section$1" linear="yes"/>')
-    .replace(/<opf:title>[^<]*<\/opf:title>/, `<opf:title>${esc(title)}</opf:title>`);
+    .replace(/<opf:title>[^<]*<\/opf:title>/, () => `<opf:title>${esc(title)}</opf:title>`);
   pkg.set('Contents/content.hpf', hpf);
   pkg.set('META-INF/container.rdf', rdf);
   pkg.set('settings.xml', pkg.get('settings.xml').replace(/<ha:CaretPosition[^>]*\/>/, '<ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/>'));
@@ -618,7 +619,7 @@ export function amendParts(doc) {
   const gridStyle = { char: small.id, ul: smallUl.id, center: st.center, headFill: st.headFill };
   const diagStyle = { back: st.diagBack, slash: st.diagSlash, left: st.diagLeft, right: st.diagRight };
   const annexPages = (doc.annexPages ?? []).map((a) => (a.table?.layout ? { ...a, table: { ...a.table, diagStyle } } : a.tables ? { ...a, tables: a.tables.map((t) => (t.table?.layout ? { ...t, table: { ...t.table, diagStyle } } : t)) } : a));
-  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, year: doc.cover?.year, annexPages, titleCharId: fit.charId, sec2, formPara }));
+  const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, year: doc.cover?.year ?? doc.year, annexPages, titleCharId: fit.charId, sec2, formPara }));
   const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((b) => (b.rows ? b.rows.map((r) => r.join(' | ')) : [b.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };

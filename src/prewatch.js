@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lawKey } from './law/api.js';
-import { kstToday, ROOT } from './config.js';
+import { kstToday, ROOT, writeWhole } from './config.js';
 import { locKey, within } from './bill/location.js';
 import { billChanges, assessCitation, withRename, withWhole, withUnsure } from './impact/assess.js';
 import { parseAmendment } from './bill/amend-text.js';
@@ -33,7 +33,9 @@ const safe = (s) => String(s).replace(/[\\/:*?"<>|]/g, '_');
 export const preFile = (org, dir = WATCH_DIR) => path.join(dir, `${safe(org)}.pre.json`);
 export const addDays = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const day = (s) => (DAY.test(String(s ?? '').slice(0, 10)) ? String(s).slice(0, 10) : null);
+// 국회 자료의 날짜 — “2026-12-11”, “20261211”, “2026.12.11”, “2026. 12. 11.”
+export const day = (s) => { const m = String(s ?? '').trim().match(/^(\d{4})(?:-(\d{2})-(\d{2})|(\d{2})(\d{2})(?!\d)|\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2}))/); if (!m) return null; const s2 = `${m[1]}-${(m[2] ?? m[4] ?? m[6]).padStart(2, '0')}-${(m[3] ?? m[5] ?? m[7]).padStart(2, '0')}`; return DAY.test(s2) ? s2 : null; };
+const once = (rows) => [...new Map((rows ?? []).map((r) => [r.BILL_NO ?? r.BILL_ID ?? r, r])).values()]; // 쪽을 넘기는 사이 목록이 바뀌면 같은 안이 두 번 온다
 /** 「대한민국헌법」 제53조제1항 — 정부에 이송된 법률안은 15일 이내에 공포한다 */
 export const PROMULGATE_DAYS = 15;
 const GONE_DAYS = 7;
@@ -48,10 +50,11 @@ const ADDENDA_MAX = 80;
 export function billLawName(billName) {
   let s = String(billName ?? '').replace(/\s+/g, ' ').trim();
   for (let i = 0; i < 4 && /\)\s*$/.test(s); i++) {
-    const m = s.match(/\s*\(([^()]*)\)\s*$/);
+    const m = s.match(/\s*\((?:[^()]|\([^()]*\))*\)\s*$/); // “(홍길동의원 등 10인(재발의))”처럼 겹친 괄호도
     if (!m) break;
     s = s.slice(0, m.index).trim();
   }
+  s = s.replace(/(법률안)에\s*대한\s*수정안$/, '$1');
   let m = s.match(/^(.+?)\s*(일부|전부)\s*개정\s*법률안$/);
   if (m) return { law: m[1].trim(), kind: `${m[2]}개정` };
   m = s.match(/^(.+?)\s*폐지\s*법률안$/);
@@ -264,6 +267,14 @@ export async function buildPre(org, { dir = WATCH_DIR, api = null } = {}) {
   const notes = [];
 
   const passed = await api.passedBills(age);
+  // 국회 대수가 바뀐 직후 — 앞 대수 막바지에 가결되어 아직 공포되지 않은 법률이 새 대수 목록에는 없다(이송 뒤 15일 안에 공포). 45일 동안은 함께 본다
+  const before = api.assemblyAge(addDays(today, -45));
+  if (before !== age) {
+    try {
+      const old = await api.passedBills(before), have = new Set(passed.rows.map((x) => String(x.BILL_NO)));
+      passed.rows = [...passed.rows, ...old.rows.filter((x) => !have.has(String(x.BILL_NO)))];
+    } catch (e) { notes.push(`제${before}대 국회 막바지에 가결된 법률은 보지 못했습니다(${e.message}). 아직 공포되지 않은 것이 있는지 확인하세요.`); }
+  }
   if (!passed.keyed) notes.push('열린국회정보 인증키가 없어 국회 목록을 최근 5건만 보았습니다. .env에 ASSEMBLY_KEY를 넣으면 모두 봅니다.');
   else if (passed.partial) notes.push(`국회 목록이 많아 ${passed.rows.length}건까지만 보았습니다(모두 ${passed.total}건).`);
 
@@ -316,7 +327,7 @@ export async function buildPre(org, { dir = WATCH_DIR, api = null } = {}) {
   };
 
   const items = [], gone = [], later = [];
-  for (const row of passed.rows) {
+  for (const row of once(passed.rows)) {
     const nm = billLawName(row.BILL_NM);
     if (!nm) continue;
     const hits = matchLaw(nm.law, ctx);
@@ -359,7 +370,7 @@ export async function buildPre(org, { dir = WATCH_DIR, api = null } = {}) {
   const pending = [];
   try {
     const p = await api.pendingBills(age);
-    for (const row of p.rows) {
+    for (const row of once(p.rows)) {
       if (day(row.PROC_DT)) continue;
       const nm = billLawName(row.BILL_NAME ?? row.BILL_NM);
       const hits = nm ? matchLaw(nm.law, ctx) : [];
@@ -380,7 +391,7 @@ export async function buildPre(org, { dir = WATCH_DIR, api = null } = {}) {
     notes,
   };
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(preFile(org, dir), JSON.stringify(out));
+  writeWhole(preFile(org, dir), JSON.stringify(out));
   return out;
 }
 

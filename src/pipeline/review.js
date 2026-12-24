@@ -74,10 +74,11 @@ export async function runReview({ target, impact = 'all', amend = false, opinion
 
   if (opinionDir) {
     if (author.missing) log(authorMissingNote(author, { screen }));
+    const taken = new Set(); // 이번에 만든 의견서 이름 — 같은 법률의 의안끼리 덮어쓰지 않게
     for (const r of results) {
       const ask = llm && r.bill.lawName && !r.bill.meta?.promulgated && r.check.summary.mode === 'article';
       if (ask) log(`의견 초안: ${r.bill.lawName} — 근거 수집 후 ${isReplay(llm) ? 'AI 답 읽는 중…' : 'AI 작성 중… (보통 1~3분)'}`);
-      try { r.opinion = await writeOpinion(r, opinionDir, author, { llm }); }
+      try { r.opinion = await writeOpinion(r, opinionDir, author, { llm, taken }); }
       catch (e) { r.opinion = { rows: [], notes: [], error: e.message }; }
       const ai = r.opinion.ai;
       if (ask) log(ai?.error ? `  실패: ${ai.error}` : `  ${r.opinion.rows.length ? `회신 의견 ${r.opinion.rows.length}건` : '회신 불필요'}${ai && aiSourceTag(ai, llm) ? ` (${aiSourceTag(ai, llm)})` : ''}`);

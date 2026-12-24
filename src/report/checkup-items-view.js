@@ -36,6 +36,7 @@ export function itemHtml(x, { tags = {} } = {}) {
     ...(x.check ? ['data-check="1"'] : []), ...(x.tier ? [`data-tier="${x.tier}"`] : []), ...(x.fold ? ['data-fold="1"'] : []),
     ...(x.kit ? [`data-kit-law="${esc(x.kit.law)}"`, `data-kit-at="${esc(x.kit.at)}"`] : []),
   ].join(' ');
+  const fixTag = x.fix ? `<span class="kt fx" title="${esc(x.fixTip)}">${esc(x.fix)}</span>` : '';
   const extra = x.src === 'rights' && x.cite ? `<span class="kt">${esc(x.cite)}</span>` : '';
   const gb = x.fold ? 4 : x.bucket;
   const grade = `<span class="gr g${gb}">${GRADE_ICO[gb]}${GRADE[gb]}</span>`;
@@ -44,7 +45,7 @@ export function itemHtml(x, { tags = {} } = {}) {
 <div class="it-where">${x.isNew ? '<em class="nw">새로</em>' : ''}${esc(x.where)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>
 <div class="it-main">
 <p class="it-prob">${esc(x.prob)}</p>
-<p class="it-tags">${grade}<span class="kt">${esc(label)}</span>${tags[x.tag] ? `<button class="kq" type="button" data-tag="${esc(x.tag)}" aria-expanded="false" aria-label="${esc(label)} 설명 보기">?</button>` : ''}${extra}</p>
+<p class="it-tags">${grade}<span class="kt">${esc(label)}</span>${tags[x.tag] ? `<button class="kq" type="button" data-tag="${esc(x.tag)}" aria-expanded="false" aria-label="${esc(label)} 설명 보기">?</button>` : ''}${extra}${fixTag}</p>
 <div class="it-basis">${(x.basis ?? []).filter(([, v]) => v).map(([k, v]) => `<div><b>${esc(k)}</b><span>${esc(v)}</span></div>`).join('')}</div>
 <p class="it-todo"><b>이렇게 하세요</b>${esc(x.todo)}</p>
 <div class="it-foot">${x.more?.length ? '<button type="button" data-act="more" aria-expanded="false">자세히</button>' : ''}${links}</div>
@@ -58,7 +59,7 @@ export function groupHtml(g, { tags = {}, kinds = {}, open = false, bucket = 0 }
   const gist = g.gist ?? (g.items.slice(0, 3).map((x) => `${x.where} ${tags[x.tag]?.[0] ?? ''}`.trim()).join(', ') + (g.items.length > 3 ? ` 등 ${g.items.length}가지` : ''));
   const also = Object.entries(g.also ?? {}).map(([b, n]) => `‘${BUCKET_UI[b].title}’에도 ${n}건`).join(', ');
   const same = Object.entries(g.same ?? {}).map(([c, n]) => `‘${kinds[c]?.[0] ?? c}’에도 ${n}건`).join(', ');
-  return `<details class="ord" data-g="${esc(g.key)}"${open ? ' open' : ''}>
+  return `<details class="ord" data-g="${esc(g.key)}" data-name="${esc(g.name)}"${open ? ' open' : ''}>
 <summary><span class="o-name"><span class="o-kind">${esc(g.kind)}</span>${esc(g.name)}</span><span class="o-n"><b data-gn>${g.n}</b>건</span>
 <span class="o-gist">${esc(gist)}${g.dept ? ` · ${esc(g.dept)}` : ''}</span></summary>
 ${g.notices ? `<p class="o-ntc">다른 지자체 ${g.notices.n}곳이 같은 이름의 ${g.kind === '규칙' ? '규칙' : '자치법규'}를 최근 입법예고했습니다(${esc(g.notices.orgs.slice(0, 3).join(', '))}${g.notices.n > 3 ? ' 등' : ''}). <a href="${esc(g.notices.href)}" target="_blank" rel="noopener">예고문 보기</a></p>` : ''}

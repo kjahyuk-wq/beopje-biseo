@@ -9,13 +9,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadEnv } from './config.js';
+import { loadEnv, kstToday } from './config.js';
 import { getOrdinance, searchOrdinanceByTitle, dotDate, getLaw, findLaw, lawKey, getAnnex } from './law/api.js';
 import { searchOrgDirectives } from './law/elis.js';
 import { structureOrdinance } from './ordinance/structure.js';
-import { applyEdits, isUnder, findAll } from './ordinance/edits.js';
+import { applyEdits, isUnder, findAll, insideNumber } from './ordinance/edits.js';
 import { buildAmendment, buildCompareRows, selfCheck, addendaForKind, selfWordOf, numberAddenda, nameLine, nameRow } from './ordinance/render.js';
-import { curlyQuotes, nospace, escRe, safeFileName } from './bill/text.js';
+import { curlyQuotes, nospace, escRe, safeFileName, CIRCLED } from './bill/text.js';
 import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet } from './notice/index.js';
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
@@ -23,10 +23,11 @@ import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit, toEdit 
 import { placeDeviations, foldPinned, withoutPins, dropRepeatedInserts, movedAwayPlaces, lostRequests, lostLine, billTextPlaces, billTextPlaceLine } from './ordinance/place-check.js';
 import { hangRewriteNote, composeArticleEdits, structureWith } from './ordinance/edits.js';
 import { fixPlainWords, plainText, PLAIN_BASIS, checkTerms, TERMS_BASIS } from './ordinance/plain-words.js';
+import { emptyLists } from './ordinance/edits.js';
 import { checkAddenda } from './ordinance/addenda-check.js';
 import { checkDroppedHangs, checkCiteHangs, fixCiteHangs } from './ordinance/cite-narrow.js';
 import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels, loadFormTexts, checkForms, hasFormSource } from './ordinance/forms.js';
-import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck } from './ordinance/annex.js';
+import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck, annexesCut } from './ordinance/annex.js';
 import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
 import { llmFromEnv } from './llm/index.js';
@@ -38,7 +39,7 @@ import { getHome, homeScope, resolveHome } from './home.js';
 import { findLocalRules } from './procedure/local-rules.js';
 import { loadOrgProcedure } from './procedure/org-rules.js';
 import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
-import { eulReulOr, eulReul, euroRo } from './ordinance/josa.js';
+import { eulReulOr, eulReul, euroRo, eunNeun, iGa, finalConsonant } from './ordinance/josa.js';
 import { checkCitations } from './ordinance/cite-check.js';
 import { amendDeptNotes } from './ordinance/dept-name.js';
 import { amendDelegateNotes } from './ordinance/delegate-head.js';
@@ -377,7 +378,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   // 함께 고칠 곳 — 같은 조례 안(relatedFixes)과 이 조례를 인용한 다른 자치법규(citedBy). 개정문에는 넣지 않는다. 같은 조례 안의 ‘고쳐야 함’만 아래 warnings에 한 줄(전반검토3 페이블 24)
   // citedByFrom: 시험용 — 받아 둔 자치법규 목록을 주면 법제처를 조회하지 않는다
   const relatedFixes = xref ? findRelatedFixes(st, applied, { edits: articleEdits, annexes, annexApplied }) : [];
-  const warnings0 = [];
+  const warnings0 = articleEdits.map((e) => e.numJosa).filter(Boolean);
   // 조 전체를 고쳐 쓰면서 현행 항이 줄면 — 새 글에 없는 항은 삭제된다. 뜻한 삭제인지 확인(전반검토3 페이블 1)
   for (const a of applied.filter((x) => x.isRewrite)) {
     const n0 = a.old.filter((u) => u.level === 'hang' && !u.deleted).length, n1 = a.new.filter((u) => u.level === 'hang' && u.status !== 'deleted').length;
@@ -406,7 +407,8 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const termList = termHits.filter((x) => !termSeen.has(x.term) && termSeen.add(x.term));
   if (termList.length) warnings0.push(`정비용어 확인 — ${termList.map((x) => `“${x.term}” → “${x.to.join('”, “')}”`).join(', ')}: 쉬운 말로 바꿀지 확인하세요. 근거: ${TERMS_BASIS}`);
   // 부칙·개정 방식 확인(질의답변 근거 — 확인 필요로만)
-  warnings0.push(...checkAddenda({ kind, addenda: draft.addenda, changedText: rowsNew.map((r) => r.new).join('\n'), changedArticles: applied.length, totalArticles: st.articles.filter((a) => !a.deleted).length, changedLabels: applied.filter((a) => !a.isNew).map((a) => `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`) }).map((x) => `확인 필요 — ${x.message}`));
+  warnings0.push(...emptyLists(applied));
+  warnings0.push(...checkAddenda({ kind, today: kstToday(), addenda: draft.addenda, changedText: rowsNew.map((r) => r.new).join('\n'), changedArticles: applied.length, totalArticles: st.articles.filter((a) => !a.deleted).length, changedLabels: applied.filter((a) => !a.isNew).map((a) => `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`) }).map((x) => `확인 필요 — ${x.message}`));
   // 인용한 「이름」만 바꾸는 개정(건강검진 정비안)은 조 번호·뜻이 그대로라 다른 자치법규 판정이 모두 “그대로 둬도 됨”이 된다 — 찾지 않는다(시간 절약)
   const trusted = draft.trustedNames ?? [];
   // 제명을 바꾸면 이 조례를 인용한 다른 자치법규가 모두 함께 고칠 곳이다 — 늘 찾는다(newName)
@@ -422,7 +424,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
     const DEF = /\(이하\s*[“"‘']([^”"’']{1,20})[”"’']\s*(?:이)?라\s*한다\)/g;
     for (const e of articleEdits) {
       for (const m of String(e.text ?? e.replace ?? '').matchAll(DEF)) {
-        const other = st.units.filter((u) => !u.deleted && u.key !== e.key && [...String(u.text ?? '').matchAll(DEF)].some((x) => x[1] === m[1]));
+        const other = st.units.filter((u) => !u.deleted && u.key !== e.key && !(e.type === 'rewrite' && e.loc && isUnder(u.loc, e.loc)) && [...String(u.text ?? '').matchAll(DEF)].some((x) => x[1] === m[1]));
         if (other.length && !relatedFixes.some((y) => y.kind === 'dupDefinition' && y.target === m[1])) relatedFixes.push({ where: other.map((u) => u.key).join(', '), text: other[0].text.slice(0, 60), verdict: 'fix', kind: 'dupDefinition', target: m[1],
           reason: `“${m[1]}” 약칭을 ${e.target}에서 새로 정의하는데 ${other.map((u) => u.key).join(', ')}에도 같은 정의가 있습니다 — 처음 쓰는 곳 한 곳에만 두고 다른 곳은 정의를 빼세요` });
       }
@@ -492,6 +494,8 @@ export async function composeAmendPackage(st, draft, opts = {}) {
     annexNotes.push(...r.notes);
     for (const f of r.fixes) if (!relatedFixes.some((y) => y.where === f.where && y.target === f.target)) relatedFixes.push(f);
   }
+  // “별표 1 중 A를 B로”를 글자대로 읽으면 별표 제목의 A도 바뀐다 — 제목은 그대로 두므로 알린다
+  for (const x of annexApplied.filter((y) => !y.insert && !y.rewrite && y.title)) for (const e of x.edits.filter((y) => y.find && !y.row && !y.noteAt && x.title.includes(y.find))) warnings0.push(`${x.label}의 제목(“${x.title}”)에도 “${e.find}”${iGa(e.find)} 있습니다 — 개정문은 제목까지 바꾸는 것으로 읽히는데 이 도구는 표와 비고만 고쳤습니다. 제목도 바꿀 것이면 별표를 새로 쓰는 지시(annex_rewrite)로, 아니면 란 이름을 주세요`);
   const amendLines = [...articleLines, ...buildAnnexAmendment(annexApplied), ...buildFormAmendment(formEdits)];
   const compareRows = [...articleRows, ...buildAnnexCompareRows(annexApplied), ...buildFormCompareRows(formEdits)];
   // 별지와 같이 바꾸는 별표는 새 표를 붙인다
@@ -529,7 +533,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const textPlaces = billTextPlaces({ mainPoints, reason: draft.reason, summary: draft.summary }, new Set(structureWith(st, (draft.edits ?? []).map(toEdit)).units.filter((u) => !u.deleted).map((u) => u.key)),
     // 거부된 지시(첫 시도에서 거부되고 AI가 다시 내지 않은 것 포함), 담당자가 뺀 지시 — 최종 지시에 같은 자리가 있으면 바로잡은 것이니 뺀다(페이블 4)
     [...(draft.rejected ?? []).map((r) => r.edit), ...(draft.firstRejected ?? []), ...(draft.dropped ?? [])].filter((g) => g && !(draft.edits ?? []).some((e) => sq(e.target) === sq(g.target) && (e.row ?? '') === (g.row ?? ''))),
-    new Set(st.units.filter((u) => !u.deleted).map((u) => u.key)));
+    new Set(st.units.filter((u) => !u.deleted).map((u) => u.key)), draft.edits ?? []);
   if (textPlaces.length) warnings.unshift(...textPlaces.map(billTextPlaceLine));
   // 담당자가 지시를 뺐는데 대조로 걸린 곳이 없어도, 이유·주요내용 글은 앞선 회차 그대로다 — 뺀 내용이 글에 남았는지 늘 한 줄 알린다
   //   (별표 사용료 인상을 뺐는데 “시설 사용료 현실화”가 이유와 입법예고문에 그대로 나가던 것, 전반검토3 Antigravity 5 — 놓침 금지)
@@ -568,8 +572,22 @@ export async function citeCheckFor(st, edits, lookups = {}, trusted = []) {
   try { home = st.org ? resolveHome(st.org) : getHome(); } catch { home = getHome(); }
   if (home.invalid) home = getHome();
   const out = [...await definedElsewhere(st, all, home, lookups)];
-  if (!articles.length) return out;
-  try { return [...out, ...await checkCitations(articles, { home, lookups, trusted })]; }
+  // 「법령 이름」은 두고 조 번호만 바꾼 곳 — 이름이 바꾸는 글 밖에 있으므로, 고치기 전ㆍ후 단위 글을 함께 확인해 새로 생긴 것만 알린다
+  const byUnit = new Map();
+  for (const e of edits) if (e.type === 'replace' && e.unit?.text && e.find) byUnit.set(e.key, { e, list: [...(byUnit.get(e.key)?.list ?? []), e] });
+  const moved = [...byUnit.values()].filter(({ e, list }) => /「/.test(e.unit.text) && list.some((x) => /제\s*\d+\s*[조항호]|\d/.test(x.replace ?? '') && !/「/.test(x.replace ?? '')))
+    .map(({ e, list }) => ({ label: `안 ${e.target}`, before: e.unit.text, text: list.reduce((t, x) => t.split(x.find).join(x.replace ?? ''), e.unit.text) }));
+  const movedIssues = async () => {
+    const got = [];
+    for (const m of moved) {
+      const [was, now] = await Promise.all([m.before, m.text].map((text) => checkCitations([{ label: m.label, text }], { home, lookups, trusted })));
+      const k = (x) => `${x.kind}|${x.title}`;
+      got.push(...now.filter((x) => !was.some((y) => k(y) === k(x)) && !out.some((y) => k(y) === k(x))));
+    }
+    return got;
+  };
+  if (!articles.length && !moved.length) return out;
+  try { const a = articles.length ? await checkCitations(articles, { home, lookups, trusted }) : []; return [...out, ...a, ...(await movedIssues()).filter((x) => !a.some((y) => y.title === x.title))]; }
   catch (e) { return [...out, { level: 'info', kind: 'unverified', name: '', article: null, title: `확인하지 못함: 새 문구의 인용을 조회하지 못했습니다 — ${e.message}`, detail: null }]; }
 }
 
@@ -752,6 +770,11 @@ export async function runAmend({ query, intent = '', billPath = null, upstream =
     // 이어서 고치기: AI는 앞선 지시를 적용한 “지금 조문”을 보고 그것으로 검증받는다(전반검토3) — 합칠 때 현행 기준으로 다시 바꾼다(mergeBase)
     const stNow = base ? structureWith(st, base.edits.map(toEdit)) : st;
     draft = await draftOrdinanceEdits(stNow, llm, { intent, context, annexes, formLabels: curForms.labels, formTexts });
+    if (/별표/.test(intent ?? '') && annexesCut(annexes, intent)) {
+      const line = '별표가 길어 AI가 뒤쪽 행을 보지 못했습니다 — 고칠 행이 빠지지 않았는지 현행 별표와 맞춰 보고, 요청에 고칠 별표 번호와 란 이름을 적어 다시 하세요';
+      log(`⚠ ${line}`);
+      draft.warnings = [...(draft.warnings ?? []), line];
+    }
     if (base) draft = mergeBase(st, annexes, base, draft, { formLabels: curForms.labels, formTexts, log, intent });
     // 빼 달라는 요청인데 지시가 줄지 않았으면(AI가 ‘바꿀 것 없음’으로 답하거나 없는 자리를 delete로 답함) — 뺄 지시 고르기를 쓰라고 알린다(전반검토3 페이블 20, 우리 판단)
     if (base && /빼\s*(?:줘|주세요|달라|라)|빼고|취소|없던\s*(?:것|걸)로|지워\s*(?:줘|주세요)/.test(intent) && (draft.edits?.length ?? 0) >= (base.edits?.length ?? 0)) {
@@ -837,6 +860,41 @@ export function keepAddenda(base, draft, intent, log = () => {}) {
   return base.addenda;
 }
 
+const joKeyOf = (a) => `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`;
+/** 새 글에서 말을 바꾸고 바로 뒤 조사도 새 말에 맞춘다 — “비용을” → “비용의 전부 또는 일부를” */
+function swapWord(text, find, to = '') {
+  const josa = [[/^[을를]$/, eulReul], [/^[은는]$/, eunNeun], [/^[이가]$/, iGa], [/^[과와]$/, (w) => (finalConsonant(w) ? '과' : '와')], [/^(?:으로|로)$/, euroRo]];
+  return text.replace(new RegExp(`${escRe(find)}(?:(으로|[을를은는이가과와로])(?![가-힣]))?`, 'g'), (_, j) => {
+    const fix = j && to && finalConsonant(to) != null ? josa.find(([re]) => re.test(j))[1](to) : j ?? '';
+    return `${to ?? ''}${fix}`;
+  });
+}
+
+/** 앞 회차가 새로 둔 조(제9조의3)의 항ㆍ호를 이번에 글자만 바꾸면 그 새 글의 그 줄에서 바로 바꾼다 → 바꿨으면 true(2026. 12. 24.) */
+function intoNew(base, f) {
+  if (f.type !== 'replace' || !f.find || f.row) return false;
+  const m = sq(f.target).match(/^(제\d+조(?:의\d+)?)(?:제(\d+)항)?(?:제(\d+(?:호의\d+)?)호?)?$/);
+  const b = m && (m[2] || m[3]) ? base.find((x) => x.type === 'insert' && sq(x.target) === m[1]) : null;
+  if (!b) return false;
+  const lines = String(b.text ?? '').split('\n');
+  let from = 0, to = lines.length;
+  if (m[2]) {
+    from = lines.findIndex((l) => l.trim().startsWith(CIRCLED[m[2] - 1]));
+    if (from < 0) return false;
+    const next = lines.findIndex((l, i) => i > from && CIRCLED.includes(l.trim()[0]));
+    if (next > 0) to = next;
+  }
+  if (m[3]) {
+    const no = m[3].replace('호의', '의');
+    from = lines.findIndex((l, i) => i >= from && i < to && l.trim().startsWith(`${no}.`));
+    if (from < 0) return false;
+  }
+  if (!lines[from].includes(f.find)) return false;
+  lines[from] = swapWord(lines[from], f.find, f.replace);
+  b.text = lines.join('\n');
+  return true;
+}
+
 /** 이어서 고치기 — 앞선 지시 + 이번 지시. 같은 자리를 다시 쓴 앞선 지시는 뺀다 */
 export function mergeBase(st, annexes, base, draft, { formLabels = [], formTexts = null, log = () => {}, intent = '' } = {}) {
   if (draft.failed && !base.edits.length) return draft;
@@ -845,10 +903,17 @@ export function mergeBase(st, annexes, base, draft, { formLabels = [], formTexts
   //   현행에 없는 자리를 고치는 지시가 남으면 조 전체 고쳐 쓰기로 합쳐져 “제8조를 다음과 같이 한다”가 나왔다(Codex 깨뜨려 보기 x-20)
   const baseIn = base.edits.map(toEdit);
   const freshIn = [];
-  for (const f of (draft.edits ?? []).map(toEdit)) {
+  for (const f0 of (draft.edits ?? []).map(toEdit)) {
+    // 앞 회차가 지운 자리에 다시 넣는 것 = 그 자리를 고쳐 쓰는 것. 현행에는 있는 자리라 신설로 두면 거부되고 앞선 삭제까지 사라진다(2026. 12. 24.)
+    const back = f0.type === 'insert' && st.byKey?.get(sq(f0.target)) && baseIn.some((x) => x.type === 'delete' && sq(x.target) === sq(f0.target));
+    const f = back ? { ...f0, type: 'rewrite' } : f0;
+    // 앞 회차가 새로 둔 조를 이번에 지우면 둘 다 없던 일이다 — 현행에 없는 조라 삭제 지시로 두면 거부된다
+    const undo = f0.type === 'delete' && /^제\d+조(?:의\d+)?$/.test(sq(f0.target)) && !st.articles?.some((a) => joKeyOf(a) === sq(f0.target)) ? baseIn.findIndex((x) => x.type === 'insert' && sq(x.target) === sq(f0.target)) : -1;
+    if (undo >= 0) { baseIn.splice(undo, 1); log(`· ${sq(f0.target)}: 앞 회차가 새로 둔 조를 뺐습니다`); continue; }
+    if (intoNew(baseIn, f)) { log(`· ${sq(f.target)}: 앞 회차가 새로 둔 조의 “${f.find}”를 “${f.replace ?? ''}”로 바로 고쳤습니다`); continue; }
     const b = /replace$/.test(f.type) && f.find && !f.row ? baseIn.find((x) => ['insert', 'rewrite'].includes(x.type) && sq(x.target) === sq(f.target) && String(x.text ?? '').includes(f.find)) : null;
     if (!b) { freshIn.push(f); continue; }
-    b.text = String(b.text).replaceAll(f.find, () => f.replace ?? '');
+    b.text = swapWord(String(b.text), f.find, f.replace);
     log(`· ${sq(f.target)}: 앞 회차가 새로 둔 글의 “${f.find}”를 “${f.replace ?? ''}”로 바로 고쳤습니다`);
   }
   // 앞선 지시의 새 글과 현행에 원래 있던 글을 이번 지시가 함께 고치면(“1명”→“15명” 뒤에 “15명”→“15명 이상”) 지금 조문에 얹어 셈한다 —
@@ -868,37 +933,54 @@ export function mergeBase(st, annexes, base, draft, { formLabels = [], formTexts
   // 앞선 회차가 바꾼 글자를 이번 회차가 다시 바꾸면(“14일”→“21일” 뒤에 “21일”→“30일”) 한 지시로 잇는다 —
   //   현행 글은 “14일”이니 개정문은 “14일”을 “30일”로 한 줄이어야 한다. 전에는 두 지시가 다 남아 “21일”을 “30일”로 고치는 틀린 개정문이 나갔다(개정 정답지 r-10)
   const spot = (e) => `${e.type}|${sq(e.target)}|${sq(e.row ?? '')}|${sq(e.label ?? '')}`;
-  const chained = new Set();
+  const chained = new Map(); // 앞선 지시 → 이은 지시(없앤 것은 null). 이은 지시는 앞선 지시의 차례에 둔다 — 뒤로 밀면 “앞 지시가 새로 넣은 글”에 걸려 함께 거부된다(2026. 12. 23.)
   const fresh = comp.fresh.flatMap((f) => {
     if (!/replace$/.test(f.type) || !f.find) return f;
-    const b = comp.base.find((x) => !chained.has(x) && spot(x) === spot(f) && x.find && x.replace && String(x.replace).includes(f.find));
-    if (!b) return f;
-    chained.add(b);
-    // 지우는 지시는 새 글(replace)이 없다 — 그대로 이으면 조문에 “undefined”가 들어갔다(2026. 12. 22.)
-    const to0 = String(b.replace).replaceAll(f.find, () => f.replace ?? '');
-    const to = f.replace ? to0 : to0.replace(/ {2,}/g, ' '); // 가운데 낱말을 지우고 남은 겹친 빈칸
-    log(`· ${sq(f.target)}: 앞선 지시(“${b.find}”→“${b.replace}”)에 이번 지시를 이어 “${b.find}”→“${to}” 한 줄로 합쳤습니다`);
-    // 앞선 지시가 고친 자리 밖의 현행 글에도 같은 말이 있으면 그것도 함께 고친다 — 이은 한 줄만 남기면 말없이 빠진다(2026. 12. 22.)
-    const unit = f.type === 'replace' ? st.byKey?.get(sq(f.target)) : null;
-    const rest = unit && !unit.deleted && String(unit.text ?? '').split(b.find).join('\n').includes(f.find) && !b.find.includes(f.find) && !to.includes(f.find);
-    return [{ ...f, find: b.find, replace: to }, ...(rest ? [f] : [])];
+    // 새 글에 그 말이 든 앞선 지시가 여럿이면 모두 잇는다
+    const bs = comp.base.filter((x) => !chained.has(x) && spot(x) === spot(f) && x.find && x.replace && String(x.replace).includes(f.find));
+    if (!bs.length) return f;
+    let outside = f.type === 'replace' ? st.byKey?.get(sq(f.target)) : null;
+    outside = outside && !outside.deleted ? bs.reduce((s, b) => s.split(b.find).join('\n'), String(outside.text ?? '')) : '';
+    const made = bs.map((b) => {
+      // 지우는 지시는 새 글(replace)이 없다 — 그대로 이으면 조문에 “undefined”가 들어갔다(2026. 12. 22.)
+      const to0 = String(b.replace).replaceAll(f.find, () => f.replace ?? '');
+      const to = f.replace ? to0 : to0.replace(/ {2,}/g, ' '); // 가운데 낱말을 지우고 남은 겹친 빈칸
+      // 도로 물린 것(“2년”→“3년” 뒤에 “3년”→“2년”)은 고칠 것이 없다 — 두 지시를 함께 뺀다
+      if (to === b.find) { chained.set(b, null); log(`· ${sq(f.target)}: 앞선 지시(“${b.find}”→“${b.replace}”)를 이번 지시로 도로 물려 뺐습니다`); return { b, to }; }
+      chained.set(b, { ...f, find: b.find, replace: to });
+      log(`· ${sq(f.target)}: 앞선 지시(“${b.find}”→“${b.replace}”)에 이번 지시를 이어 “${b.find}”→“${to}” 한 줄로 합쳤습니다`);
+      // 앞선 지시가 고친 자리 밖의 현행 글에도 같은 말이 있으면 그것도 함께 고친다 — 이은 한 줄만 남기면 말없이 빠진다(2026. 12. 22.)
+      return { b, to };
+    });
+    const rest = outside.includes(f.find) && !made.some(({ b, to }) => b.find.includes(f.find) || to.includes(f.find));
+    return rest ? [f] : [];
   });
   const baseEdits = comp.base.filter((x) => !chained.has(x));
-  const keys = new Set(fresh.map(editKey));
+  const linked = [...chained.values()].filter(Boolean);
+  const keys = new Set([...fresh, ...linked].map(editKey));
   // 제목 바꾸기는 그 조를 통째로 다시 쓰는 지시가 아니다 — 앞선 항 신설 등을 지우지 않는다(Codex 1)
   const whole = new Set(fresh.filter((e) => !e.find && !e.row && e.type !== 'title' && !isFormEdit(e) && !isAnnexEdit(e)).map((e) => sq(e.target)));
-  const kept0 = baseEdits.filter((e) => !keys.has(editKey(e)) && !(whole.has(sq(e.target)) && !isFormEdit(e) && !isAnnexEdit(e)));
+  // 이번에 조ㆍ항을 다시 쓰거나 지우면 그 아래 항ㆍ호의 앞선 지시도 빠진다(전에는 “함께 쓰세요”라는 거부로 나왔다, 2026. 12. 23.)
+  const over = fresh.filter((e) => ['rewrite', 'delete'].includes(e.type) && !e.find).map((e) => `${sq(e.target)}제`);
+  const covered = (e) => over.some((k) => sq(e.target).startsWith(k));
+  for (const e of baseEdits) if (!isFormEdit(e) && !isAnnexEdit(e) && covered(e)) log(`· 앞선 지시 ${sq(e.target)}은(는) 이번에 그 조ㆍ항을 다시 쓰거나 지워 뺐습니다`);
+  const kept0 = baseEdits.filter((e) => !keys.has(editKey(e)) && !((whole.has(sq(e.target)) || covered(e)) && !isFormEdit(e) && !isAnnexEdit(e)));
   // 앞선 지시가 새로 둔 글이 이번 지시에 다른 자리로 다 들어가 있으면 앞선 지시는 뺀다(같은 글 두 번 금지)
   //   요청이 “○○ 말고”로 자리를 옮겨 달라고 했으면 글이 대부분 같아도 옮긴 것으로 본다 — 글이 조금 달라졌으니 확인을 부탁한다(전반검토3 7번)
-  const rep = dropRepeatedInserts(kept0, fresh, { away: movedAwayPlaces(intent) });
+  const rep = dropRepeatedInserts(kept0, [...fresh, ...linked], { away: movedAwayPlaces(intent) });
   const kept = rep.kept;
   const movedNotes = (rep.similar ?? []).map((m) => `요청한 자리로 옮김 — 앞선 ${m.from} 신설은 뺐습니다(같은 내용이 ${m.to.join(', ')}에 들어가 있음). 옮기면서 글이 조금 달라졌으니 맞는지 확인하세요`);
   for (const d of rep.dropped.filter((x) => !(rep.similar ?? []).some((m) => m.from === x))) log(`· 앞선 지시 ${d} 신설은 뺐습니다 — 같은 글이 이번 지시에 다른 자리로 들어가 있음`);
   for (const l of movedNotes) log(`· ${l}`);
   const replaced = baseEdits.length - kept.length + comp.composed.reduce((n, c) => n + c.from.base, 0);
-  const { ok, errors } = validateAll(st, annexes, [...kept.map(toEdit), ...fresh.map(toEdit)], { formLabels, formTexts });
-  log(`이어서 고치기: 앞선 지시 ${kept.length}건 유지${replaced ? ` · ${replaced}건은 새 지시로 바뀜` : ''} · 새 지시 ${fresh.length}건`);
-  return { ...draft, ...(movedNotes.length ? { warnings: [...(draft.warnings ?? []), ...movedNotes] } : {}), mergeInfo: { kept: kept.length, replaced, fresh: fresh.length }, edits: ok, rejected: [...(draft.rejected ?? []), ...errors], noChange: !ok.length && !errors.length, failed: !ok.length && errors.length > 0,
+  const inOrder = [...comp.base.flatMap((b) => (chained.get(b) ? [chained.get(b)] : kept.includes(b) ? [b] : [])), ...kept.filter((e) => !comp.base.includes(e))];
+  // 이번 지시 하나가 이어지며 새로 넣은 글에 다른 이번 지시의 말이 들어 있으면, 현행 글을 고치는 그 지시를 앞에 둔다(2026. 12. 23.)
+  const early = (f) => f.type === 'replace' && f.find && String(st.byKey?.get(sq(f.target))?.text ?? '').includes(f.find)
+    && [...chained].some(([b, l]) => l && sq(l.target) === sq(f.target) && String(l.replace ?? '').includes(f.find) && !String(b.replace ?? '').includes(f.find));
+  const ahead = fresh.filter(early);
+  const { ok, errors } = validateAll(st, annexes, [...ahead.map(toEdit), ...inOrder.map(toEdit), ...fresh.filter((f) => !ahead.includes(f)).map(toEdit)], { formLabels, formTexts });
+  log(`이어서 고치기: 앞선 지시 ${kept.length}건 유지${replaced ? ` · ${replaced}건은 새 지시로 바뀜` : ''} · 새 지시 ${fresh.length + linked.length}건`);
+  return { ...draft, ...(movedNotes.length ? { warnings: [...(draft.warnings ?? []), ...movedNotes] } : {}), mergeInfo: { kept: kept.length, replaced, fresh: fresh.length + linked.length }, edits: ok, rejected: [...(draft.rejected ?? []), ...errors], noChange: !ok.length && !errors.length, failed: !ok.length && errors.length > 0,
     addenda: keepAddenda(base, draft, intent, log), reason: draft.reason || base.reason, summary: draft.summary || base.summary };
 }
 
@@ -907,12 +989,17 @@ export function addMissedForms(st, annexes, draft, formTexts, { formLabels = [],
   const reps = (draft.edits ?? []).filter((e) => e.type === 'form_replace' && e.find);
   if (!reps.length || !formTexts?.forms?.size) return [];
   const have = new Set(reps.map((e) => `${sq(e.label ?? e.target)}|${sq(e.find)}`));
-  const cands = [], onlyNote = [];
+  const cands = [], onlyNote = [], mixed = [];
   for (const e of reps) {
     for (const [label, text] of formTexts.forms) {
       const k = `${sq(label)}|${sq(e.find)}`;
       if (have.has(k) || !sq(text).includes(sq(e.find))) continue;
       have.add(k);
+      // “114일” 안의 “14일”, 이미 새 글(“교육운영과장”)인 자리의 “과장”은 고칠 글자가 아니다 — 그런 자리만 있으면 두고, 섞여 있으면 알리기만 한다(2026. 12. 23.)
+      const hits = findAll(text, e.find), done = String(e.replace ?? '').includes(e.find) ? findAll(text, e.replace) : [];
+      const skip = hits.filter((h) => insideNumber(text, h, e.find) || done.some((d) => h.index >= d.index && h.index + h.len <= d.index + d.len));
+      if (skip.length === hits.length && hits.length) continue;
+      if (skip.length) { mixed.push(`${label} “${e.find}”`); continue; }
       // 담당자가 서식의 특정 란(“처리계획란”)을 짚어 고친 지시는 다른 서식까지 넓히지 않고 알리기만 한다 — 범위를 지정한 요청은 그 범위대로(Codex 정답지 검증 g-05ㆍg-06, 우리 판단)
       //   란 이름은 담당자가 말했을 때만 범위로 본다 — AI가 스스로 붙인 란(“처리계획란”)으로 다른 서식을 빠뜨리지 않게(정답지 r-01, 사용자 실제 지적). 요청 글을 모르면(직접 준 지시) 란을 따른다
       const said = (w) => !sq(intent ?? '') || sq(w).replace(/란$/, '').split(/\s*중\s*|\s+/).filter((x) => x.length >= 2).some((x) => sq(intent).includes(sq(x).replace(/란$/, '')));
@@ -922,6 +1009,11 @@ export function addMissedForms(st, annexes, draft, formTexts, { formLabels = [],
   }
   if (onlyNote.length) {
     const note = `다른 서식에도 같은 글자가 있습니다 — ${onlyNote.join(', ')}. 요청한 란만 고쳤으니 함께 고칠지 확인하세요`;
+    draft.warnings = [...(draft.warnings ?? []), note];
+    log(`· ${note}`);
+  }
+  if (mixed.length) {
+    const note = `다른 서식에도 같은 글자가 있으나 다른 숫자나 이미 고친 글과 섞여 있어 고치지 않았습니다 — ${mixed.join(', ')}. 직접 확인하세요`;
     draft.warnings = [...(draft.warnings ?? []), note];
     log(`· ${note}`);
   }
@@ -954,13 +1046,19 @@ export async function main(argv) {
   const outDir = opt('--out') ?? 'out/amend';
   const noLlm = flag('--no-llm');
   const noticeDate = opt('--notice-date');
+  const odd = argv.find((x) => x.startsWith('--'));
+  if (odd) { console.error(`모르는 옵션입니다: ${odd} — 사용법: node src/cli.js amend <조례명|자치법규일련번호> --intent "개정 요청"`); process.exit(2); }
   const query = argv.join(' ').trim();
   if (!query) { console.error('사용법: node src/cli.js amend <조례명|자치법규일련번호> --intent "개정 요청" [--bill 의안원문] [--edits 지시.json] [--out 폴더]'); process.exit(2); }
   if (noticeDate != null && !validNoticeDate(noticeDate)) { console.error(`--notice-date “${noticeDate}”를 날짜로 읽지 못했습니다 — 2026-10-16처럼 YYYY-MM-DD로 쓰세요`); process.exitCode = 2; return; }
 
   let res;
   try {
-    const edits = editsPath ? JSON.parse(fs.readFileSync(editsPath, 'utf8')) : null;
+    let edits = null;
+    if (editsPath) {
+      if (!fs.existsSync(editsPath)) throw new Error(`지시 파일이 없습니다: ${editsPath}`);
+      try { edits = JSON.parse(fs.readFileSync(editsPath, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { throw new Error(`지시 파일을 JSON으로 읽지 못했습니다(${path.basename(editsPath)}): ${e.message}`); }
+    }
     res = await runAmend({ query, intent, billPath, edits, ...(editsPath ? { editsFrom: `지시 파일(${path.basename(editsPath)})` } : {}), outDir, useLlm: !noLlm, noticeDate, log: (m) => console.log('  ' + m) });
   } catch (e) { console.error(e.message); process.exitCode = 2; return; }
   const { draft, pkg } = res;

@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { lawOc, charOf } from './api.js';
+import { writeWhole, readWhole } from '../config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CACHE_DIR = path.join(process.env.LAW_CACHE_DIR ? path.resolve(process.env.LAW_CACHE_DIR) : path.join(ROOT, 'out', '.cache'), 'elis');
@@ -126,8 +127,8 @@ async function cached(key, fetchHtml, parse) {
   // 훈령·예규도 같은 저장본으로 맞춘다(문서의 숫자와 같게, 인터넷 사정에 따라 오래 걸리지 않게)
   const offline = !!process.env.LAW_OFFLINE || !lawOc();
   const st = !process.env.LAW_OFFLINE && fs.statSync(file, { throwIfNoEntry: false });
-  if (st && (process.env.LAW_CACHE_ANY || Date.now() - st.mtimeMs < CACHE_TTL)) return JSON.parse(fs.readFileSync(file, 'utf8'));
-  const saved = () => (st ? JSON.parse(fs.readFileSync(file, 'utf8')) : snapshot()?.data[sha] ?? null);
+  if (st && (process.env.LAW_CACHE_ANY || Date.now() - st.mtimeMs < CACHE_TTL)) { const kept = readWhole(file); if (kept !== undefined) return kept; }
+  const saved = () => (st ? readWhole(file) : undefined) ?? snapshot()?.data[sha] ?? null;
   if (offline) {
     const s = saved();
     if (s) return s;
@@ -135,8 +136,7 @@ async function cached(key, fetchHtml, parse) {
   }
   try {
     const out = parse(await fetchHtml());
-    fs.mkdirSync(CACHE_DIR, { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(out));
+    writeWhole(file, JSON.stringify(out));
     return out;
   } catch (e) {
     const s = saved();
@@ -168,12 +168,18 @@ export function parseList(html) {
   return { total, rows };
 }
 
+/** 여는 <div> 바로 뒤 글에서 짝이 맞는 </div>까지 — 조문 안에 표를 감싼 <div>가 있으면 그 뒤 항ㆍ호가 잘리던 것(2026. 12. 24.) */
+function innerDiv(s) {
+  let depth = 1;
+  for (const m of s.matchAll(/<(\/?)div\b[^>]*>/gi)) { depth += m[1] ? -1 : 1; if (!depth) return s.slice(0, m.index); }
+  return s.split('</div>')[0]; // 짝이 안 맞는 화면 — 예전처럼 첫 </div>까지
+}
 /** 본문 화면 → 조문 (자치법규 본문과 같은 모양: 조 머리 “제3조(구성)”부터 조 끝까지) */
 export function parseBody(html) {
   const head = html.match(/<div class="title-area">\s*<strong class="tit">([\s\S]*?)<\/strong>/);
   const articles = [];
   for (const c of html.split(/<div class="txt" id="\d+">/).slice(1)) {
-    const inner = c.split('</div>')[0];
+    const inner = innerDiv(c);
     const text = htmlText(inner);
     if (!text) continue;
     const label = htmlText(inner.match(/<strong class="color-jo">([\s\S]*?)<\/strong>/)?.[1] ?? '');
@@ -312,8 +318,7 @@ export async function getElisAttachment(ref) {
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length > 20 * 1024 * 1024) throw new Error('첨부 파일이 너무 큽니다');
       if (/^\s*</.test(buf.subarray(0, 64).toString('latin1'))) throw new Error('ELIS가 파일 대신 화면을 돌려줬습니다');
-      fs.mkdirSync(CACHE_DIR, { recursive: true });
-      fs.writeFileSync(file, buf);
+      writeWhole(file, buf);
       return buf;
     }
     throw new Error('ELIS 첨부를 받지 못했습니다');

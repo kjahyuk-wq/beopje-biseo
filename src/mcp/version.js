@@ -26,7 +26,7 @@ export const validDay = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d))
 export function parseDay(input) {
   const s = str(input);
   if (!s) throw new ToolError('기준일을 적어 주세요. 예) 2024-03-15, 2024년 3월 15일');
-  let m = s.match(/^(\d{4})\s*(?:[-./년]\s*)(\d{1,2})\s*(?:[-./월]\s*)(\d{1,2})\s*(?:일|\.)?$/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  let m = s.match(/^(\d{4})\s*(?:[-./년]\s*)(\d{1,2})\s*(?:[-./월]\s*)(\d{1,2})\s*(?:일자?|\.)?\s*(?:\([월화수목금토일]\))?$/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
   if (m) {
     const [y, mo, d] = [+m[1], +m[2], +m[3]];
     if (!validDay(y, mo, d)) throw new ToolError(`없는 날짜입니다: “${s}”`);
@@ -93,8 +93,8 @@ function ownLawAddendum(addenda, v) {
     ?? [...list].filter((a) => !v.effective || a.promulgated <= v.effective).sort((a, b) => b.promulgated.localeCompare(a.promulgated))[0] ?? null;
 }
 
-const isLabel = (a) => /^제?\d+조(?:의\d+)?/.test(a.replace(/\s+/g, ''));
-const labelOf = (a) => { const m = a.replace(/\s+/g, '').match(/^제?(\d+)조(?:의(\d+))?/); return `제${+m[1]}조${m[2] ? '의' + +m[2] : ''}`; };
+const isLabel = (a) => /^제?\d+조(?:의\d+)?|^\d+$/.test(a.replace(/\s+/g, ''));
+const labelOf = (a) => { const m = a.replace(/\s+/g, '').match(/^제?(\d+)(?:조(?:의(\d+))?)?/); return `제${+m[1]}조${m[2] ? '의' + +m[2] : ''}`; };
 
 /** 조문 고르기 — 조 번호(“제12조제2항”이면 제12조)와 낱말(“과태료”: 제목·글에 그 말이 든 조) */
 function pickArticles(articles, wants) {
@@ -110,7 +110,7 @@ function pickArticles(articles, wants) {
 function ordinanceHome(target, jurisdiction) {
   const j = str(jurisdiction);
   // “주차장법”에 지자체를 습관처럼 함께 적어도 법령이다(2026. 12. 22.)
-  if (!/조례|규칙$/.test(target) && /(?:법|법률|시행령)$/.test(target.replace(/\s+/g, ''))) return null;
+  if (!/조례/.test(target) && /(?:법|법률|령|(?:법|법률)시행규칙)$/.test(target.replace(/\s+/g, '')) && !/(?:훈령|강령)$/.test(target)) return null;
   if (j) return homeOf(j);
   const flatName = target.replace(/\s+/g, ''), rule = /규칙$/.test(flatName) && !/조례시행규칙$/.test(flatName); // “… 운영 규칙”은 머리에 지자체 이름이 있을 때만
   if (!/(?:조례(?:시행규칙)?|규칙)$/.test(flatName)) return null;
@@ -129,7 +129,7 @@ const NEED_KEY = '저장본에 없음 — 법제처 키(LAW_OC)가 필요합니�
 
 /** 도구 본체 — api는 시험에서 가짜 연혁으로 바꿔 넣는다 */
 export async function applicableVersion(args, api = DEFAULT_API) {
-  const target = str(args.target).replace(/^「|」$/g, '');
+  const target = str(args.target).replace(/[「」]/g, '');
   if (!target) throw new ToolError('법령 이름이나 자치법규 이름을 적어 주세요. 예) 주차장법, 대전광역시 주차장 조례');
   const { day, monthOnly } = parseDay(args.date);
   const wants = (Array.isArray(args.articles) ? args.articles : typeof args.articles === 'string' ? [args.articles] : []).map((a) => str(String(a))).filter(Boolean);

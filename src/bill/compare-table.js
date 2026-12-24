@@ -15,11 +15,15 @@ import { circledNum, mokNum, compact, hasDash, DASH_RUN, stripHistoryTags } from
 import { parseRel, locKey, levelOf as levelName } from './location.js';
 
 const MOKC = '[가나다라마바사아자차카타파하]';
+const mokChar = (n) => '가나다라마바사아자차카타파하'[n - 1];
 const SEP = '[ㆍ·,∼～~]';
 const DOC_ROW = /^(?:법률|대통령령|총리령|[가-힣]+부령|조례|규칙)\s*제\s*\d+호\s+.+?일부개정\S*$/;
 // 부칙 머리 행: “부칙”, “부칙 <법률 제12345호, 2024. 1. 1.>” (글자 사이 공백은 compact로 지운 뒤 봄)
 const ADDENDA_ROW = /^부칙(?:<[^<>]*>|\([^()]*\))?$/;
-const RE_JO = /^제(\d+)조(?:의(\d+))?\s*(?:\(((?:[^()]|\([^()]*\))*)\))?\s*/;
+// “제3조 (생 략)”ㆍ“제4조 (현행 제3조와 같음)”의 괄호는 제목이 아니다
+const RE_JO = /^제(\d+)조(?:의(\d+))?\s*(?:\((?!\s*(?:생\s*략|현\s*행[^()]*같\s*음)\s*\))((?:[^()]|\([^()]*\))*)\))?\s*/;
+// 바뀌지 않거나 번호만 옮긴 조를 묶은 행 — “제3조 ∼ 제11조 (생 략)”
+const RE_JO_RANGE = /^제(\d+)조\s*(?:[ㆍ·,∼～~]|부터|및)\s*제(\d+)조(?:\s*까지)?\s*(?=\(\s*(?:생\s*략|현\s*행))/;
 const RE_HANG = new RegExp(`^([①-⑳㉑-㉟㊱-㊿])\\s*(?:(${SEP})\\s*([①-⑳㉑-㉟㊱-㊿]))?\\s*`);
 const RE_HO = new RegExp(`^(\\d+)(?:의(\\d+))?\\.\\s*(?:(${SEP})\\s*(\\d+)(?:의(\\d+))?\\.)?\\s*`);
 const RE_MOK = new RegExp(`^(${MOKC})\\.\\s*(?:(${SEP})\\s*(${MOKC})\\.)?\\s*`);
@@ -55,7 +59,12 @@ function parseCell(paras, side, ctx) {
     let rest = line, m;
     const produced = [];
     let hoAtHead = false; // 머리 본문 없이 첫 호가 조 머리 줄에 붙은 줄 — “제5조(대상) 1. <삭  제>”
-    if ((m = rest.match(RE_JO))) {
+    if ((m = rest.match(RE_JO_RANGE))) {
+      Object.assign(ctx, { jo: +m[1], joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 });
+      produced.push(makeUnit(side, ctx, 'jo', { title: null, lead: m[0].trim(), range: [+m[1], +m[2]] }, rest.slice(m[0].length), line));
+      ctx.jo = +m[2];
+      rest = '';
+    } else if ((m = rest.match(RE_JO))) {
       Object.assign(ctx, { jo: +m[1], joSub: +(m[2] || 0), hang: 0, ho: 0, hoSub: 0, mok: 0 });
       rest = rest.slice(m[0].length);
       // “1. ”로 시작하면 머리 본문이 아니라 첫 호 (“3.5퍼센트”처럼 숫자가 이어지면 본문,
@@ -150,6 +159,8 @@ function pairToChanges({ o, n }) {
     const many = n.range && movedRange(n);
     if (many) return many.map(({ from, to }) => ({ kind: 'move', loc: to, level: n.level, from, fromPart: null, to, oldUnit: o, newUnit: n }));
     const from = resolveMoved(n.ref, n.loc);
+    // “제5조(임기 등) (현행 제목 외의 부분과 같음)” — 제목만 바뀌고 본문은 제자리다. 옮긴 것이 아니다(2026. 12. 23.)
+    if (from.part === '제목 외의 부분' && locKey(from.loc) === locKey(n.loc)) return out;
     out.push({ kind: 'move', loc: n.loc, level: n.level, from: from.loc, fromPart: from.part, to: n.loc, oldUnit: o, newUnit: n });
     return out;
   }
@@ -173,14 +184,15 @@ function pairToChanges({ o, n }) {
 /** “5. ∼ 8. (현행 제3호부터 제6호까지와 같음)”, “⑦ㆍ⑧ (현행 제6항 및 제7항과 같음)” → 하나씩 짝지은 이동(수가 다르면 null) */
 function movedRange(n) {
   const lv = n.level, [a, b] = n.range;
-  if (!['hang', 'ho'].includes(lv) || /의\d/.test(n.ref)) return null;
-  const unit = lv === 'hang' ? '항' : '호';
-  const nums = [...n.ref.matchAll(new RegExp(`제(\\d+)${unit}`, 'g'))].map((m) => +m[1]);
-  const at = n.ref.search(new RegExp(`제\\d+${unit}`));
+  if (!['jo', 'hang', 'ho', 'mok'].includes(lv) || /의\d/.test(n.ref)) return null;
+  const unit = { jo: '조', hang: '항', ho: '호', mok: '목' }[lv];
+  const one = lv === 'mok' ? `(${MOKC})목` : `제(\\d+)${unit}`;
+  const nums = [...n.ref.matchAll(new RegExp(one, 'g'))].map((m) => (lv === 'mok' ? mokNum(m[1]) : +m[1]));
+  const at = n.ref.search(new RegExp(one));
   if (at < 0 || !nums.length) return null;
   const list = /부터/.test(n.ref) && nums.length === 2 ? Array.from({ length: Math.max(0, nums[1] - nums[0] + 1) }, (_, i) => nums[0] + i) : nums;
   if (list.length !== b - a + 1) return null;
-  const base = parseRel(`${n.ref.slice(0, at)}제${list[0]}${unit}`, n.loc);
+  const base = parseRel(`${n.ref.slice(0, at)}${lv === 'mok' ? `${mokChar(list[0])}목` : `제${list[0]}${unit}`}`, n.loc);
   return base ? list.map((x, i) => ({ from: { ...base, [lv]: x }, to: { ...n.loc, [lv]: a + i } })) : null;
 }
 
@@ -195,6 +207,15 @@ function resolveMoved(ref, at) {
 
 function cellText(cell) { return (cell ?? []).join('\n'); }
 
+/** 줄표 대신 쓴 말줄임표(“……”ㆍ“‥‥”), 가운뎃점(“·····”), 띄운 줄표(“- - - -”)를 줄표로 — 개정안 칸만(2026. 12. 23.) */
+// “제 5 조(”ㆍ“○ 제5조(”ㆍ“제５조(”처럼 적은 조 머리를 바로잡는다 — 못 읽으면 조문 없는 표로 보아 대조하지 않던 것(2026. 12. 23.)
+const joHead = (p) => p.split('\n').map((l) => l.replace(/^(\s*)(?:[○◯❍●■□▷▶ㆍ·\-]\s*)?제\s*([\d０-９]+)\s*조(?:\s*의\s*([\d０-９]+))?(?=\s*\()/, (_, s, a, b) => { const n = (x) => x.replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)); return `${s}제${n(a)}조${b ? `의${n(b)}` : ''}`; })).join('\n');
+// 별표ㆍ서식 행의 머리(“[별표 1]”ㆍ“별지 제1호서식”) — 앞 조의 글이 아니다(2026. 12. 23.)
+const ANNEX_ROW = /^(?:[[【<〈]\s*별[표지][^\]】>〉]*[\]】>〉]|(?:별표(?:\s*\d+(?:의\s*\d+)?)?|별지\s*(?:제\s*\d+\s*호(?:의\s*\d+)?\s*)?서식)(?=\s|\(|$))/;
+// 부칙 조를 “부칙 제2조(유효기간) …” 한 줄로 적은 행
+const ADDENDA_JO = /^부\s*칙\s*(?:<[^<>]*>\s*)?(?=제\d+조(?:의\d+)?\s*\()/;
+const dotsToDash = (p) => p.replace(/(?:[…‥]\s*){2,}|[·ㆍ・]{5,}|(?:[-－―─]\s+){3,}[-－―─]/g, (m) => `-----${/\s$/.test(m) ? ' ' : ''}`);
+
 /**
  * 표 목록(헤더 행 포함) → 해석 결과
  * @param opts.article 조문 머리가 없어도 조문형으로 읽는다 — 제명만 바꾸는 법령 개정안(대비표에 제명 행만)을 지침형으로 잘못 보지 않게
@@ -202,6 +223,7 @@ function cellText(cell) { return (cell ?? []).join('\n'); }
 export function parseCompareTables(tables, opts = {}) {
   // 민법ㆍ상법의 “第1001條(代襲相續)” — 조 머리만 한글 꼴로 읽는다
   const rows = tables.flatMap((t) => t.rows.slice(1)).filter((r) => r.some((c) => c.join('').trim()))
+    .map((r) => r.map((c) => c.map(joHead)))
     .map((r) => (r.some((c) => c.some((p) => /第\s*\d+\s*條/.test(p))) ? r.map((c) => c.map((p) => p.replace(/^(\s*)第\s*(\d+)\s*條(?=의\d|\s*\(|\s|$)/, '$1제$2조'))) : r));
   const hasArticles = rows.some((r) => r.some((c) => c.some((p) => RE_JO.test(p.trim()))));
   if (!hasArticles && !opts.article) return parseGuidelineRows(rows);
@@ -210,8 +232,9 @@ export function parseCompareTables(tables, opts = {}) {
   const ctxNew = { ...ctxOld };
   const outRows = [];
   const changes = [];
+  let annexDoc = null;
   for (const r of rows) {
-    const [oc, nc] = [r[0] ?? [], r[1] ?? []];
+    const [oc, nc] = [[...(r[0] ?? [])], (r[1] ?? []).map(dotsToDash)];
     const ot = cellText(oc).trim(), nt = cellText(nc).trim();
     if (DOC_ROW.test(ot.replace(/\s+/g, ' ')) && compact(ot) === compact(nt)) {
       const doc = ot.replace(/\s+/g, ' ');
@@ -227,6 +250,24 @@ export function parseCompareTables(tables, opts = {}) {
       Object.assign(ctxNew, { doc, jo: 0, joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 });
       outRows.push({ docHeader: doc, addenda: true, old: ot, new: nt, changes: [] });
       continue;
+    }
+    // 별표ㆍ서식 행과 그 아래 이어지는 행 — 앞 조의 변경으로 읽지 않게 따로 둔다. 조 머리나 부칙이 나오면 끝난다
+    const annexHead = [ot, nt].map((x) => x.match(ANNEX_ROW)?.[0]).find(Boolean);
+    if (annexHead) annexDoc = annexHead.replace(/[[\]【】<>〈〉]/g, '').replace(/\s+/g, ' ').trim();
+    else if ([...oc, ...nc].some((p) => RE_JO.test(p.trim()) || /^부\s*칙/.test(p.trim()))) annexDoc = null;
+    if (annexDoc) {
+      const at = { doc: annexDoc, jo: 0, joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 };
+      const unit = (side, t) => (t ? makeUnit(side, at, 'jo', { bare: true, lead: '' }, t.replace(/\s+/g, ' '), t) : null);
+      const o = unit('old', ot), n = unit('new', nt);
+      const pairs = [o?.kind === 'new-marker' ? { o: null, n, marker: o } : { o, n }];
+      const rowChanges = pairs.flatMap(pairToChanges);
+      changes.push(...rowChanges);
+      outRows.push({ old: ot, new: nt, pairs, changes: rowChanges });
+      continue;
+    }
+    if (ADDENDA_JO.test(ot) || ADDENDA_JO.test(nt)) {
+      for (const c of [ctxOld, ctxNew]) if (!/^부칙/.test(c.doc ?? '')) Object.assign(c, { doc: '부칙', jo: 0, joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 });
+      for (const c of [oc, nc]) c.forEach((p, k) => { c[k] = p.replace(ADDENDA_JO, ''); });
     }
     const olds = parseCell(oc, 'old', ctxOld);
     const news = parseCell(nc, 'new', ctxNew);

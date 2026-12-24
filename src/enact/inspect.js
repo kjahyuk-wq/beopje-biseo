@@ -14,7 +14,7 @@ import { collectReferences, tocMatrix, defaultRegions } from './reference.js';
 import { checkEnactment } from './check.js';
 import { getHome } from '../home.js';
 import { renderEnactReport } from '../report/enact-html.js';
-import { curlyQuotes, safeFileName } from '../bill/text.js';
+import { curlyQuotes, safeFileName, isUnitHead } from '../bill/text.js';
 import { selfCheck } from './selfcheck.js';
 import { fillSelfCheckForm } from '../hwpx/selfcheck-form.js';
 import { kstToday } from '../config.js';
@@ -60,13 +60,16 @@ export function draftFromBlocks(blocks) {
   // 제목 없는 옛 꼴 안(“제1조 이 조례는 …”)도 받는다(37차 1-1)
   let first = lines.findIndex((l) => /^제1조\s*\(/.test(l));
   if (first < 0) first = lines.findIndex((l) => /^제1조\s+\S/.test(l) && !REF_TAIL.test(l.replace(/^제1조\s+/, '')));
-  if (first < 0) throw new Error('조례안 본문(“제1조(목적) …”)을 찾지 못했습니다. 제정안·전부개정안 한글 파일인지 확인하세요.');
+  // 일부개정안을 제정안으로 읽으면 “조 번호가 이어지지 않습니다” 같은 엉뚱한 오류가 쏟아진다(2026. 12. 24.)
+  const partly = lines.slice(0, first < 0 ? lines.length : first).some((l) => /일부를\s*다음과\s*같이\s*개정한다/.test(l));
+  if (partly && first >= 0) throw new Error('일부개정안입니다. 초안 검사는 제정안과 전부개정안만 봅니다. ‘의견조회’에 올리면 개정문과 신구조문대비표를 대조합니다.');
+  if (first < 0) throw new Error('조례안 본문(“제1조(목적) …”)을 찾지 못했습니다. 제정안·전부개정안 한글 파일인지 확인하세요.' + (partly ? ' 일부개정안은 ‘의견조회’에 올리면 개정문과 신구조문대비표를 대조합니다.' : ''));
   const heads = lines.slice(0, first).map(bareTitle).reverse().filter((l) => l.length <= 80);
   // “안” 없이 제명만 적은 초안은 제1조 바로 앞(장 제목은 건너뜀) 줄이 “…조례”일 때만
-  const near = heads.find((l) => !/^제\s*\d+\s*[장절]\s/.test(l));
+  const near = heads.find((l) => !isUnitHead(l));
   const title = heads.find((l) => TITLE.test(l)) ?? (/^[가-힣][^.,:“”"]*\s[^.,:“”"]*(?:조례|규칙|행동강령)$/.test(near ?? '') ? near : null);
   if (!title) throw new Error('조례안 제명(“○○ 조례안”)을 찾지 못했습니다.');
-  const articles = [], addenda = [], annexes = [], forms = [];
+  const articles = [], addenda = [], annexes = [], forms = [], chapters = lines.slice(0, first).filter(isUnitHead);
   let inAddenda = false, part = 'body'; // body → addenda → annex(별표 글을 모음) / form(별지 서식 글을 모음 — 과 이름 참고 점검만 씀)
   for (const l of lines.slice(first)) {
     // 부칙 뒤의 별표·별지 서식·관계법령은 부칙이 아니다(전반검토3 Codex 14, 안티그래비티 9)
@@ -88,7 +91,7 @@ export function draftFromBlocks(blocks) {
     const ad = l.match(ADDENDA);
     if (ad && !(ad[1] && ADDENDA_REF.test(ad[1]))) { inAddenda = true; part = 'addenda'; if (ad[1]) addenda.push(ad[1].trim()); continue; }
     if (inAddenda) { addenda.push(l); continue; }
-    if (/^제\s*\d+\s*(?:장|절)\s/.test(l)) continue; // 장·절 제목
+    if (isUnitHead(l)) { chapters.push(l); continue; } // 장·절 제목
     const del = l.match(JO_DELETED);
     if (del) { articles.push({ jo: +del[1], joSub: del[2] ? +del[2] : 0, title: '삭제', text: '', deleted: true }); continue; }
     const delRange = l.match(JO_DELETED_RANGE);
@@ -125,7 +128,7 @@ export function draftFromBlocks(blocks) {
   for (const a of articles) delete a.untitled;
   if (!articles.length) throw new Error('조문을 읽지 못했습니다.');
   const kind = /전부\s*개정\s*(?:조례|규칙)?\s*(?:\(\s*안\s*\)|안)$/.test(title) ? '전부개정' : '제정';
-  return { title: cleanTitle(title), kind, articles, addenda, annexes, forms };
+  return { title: cleanTitle(title), kind, articles, addenda, annexes, forms, chapters };
 }
 
 /**

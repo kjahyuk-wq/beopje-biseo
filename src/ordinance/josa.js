@@ -23,6 +23,8 @@ export function finalConsonant(word) {
   if (code >= 0xac00 && code <= 0xd7a3) return JONG[(code - 0xac00) % 28];
   const unit = s.match(/\d\s*([a-zA-Z㎏㎞㎝㎜㎡㎥㎖℃²³]+[23]?)$/)?.[1];
   if (unit && UNIT_FINAL[unit] !== undefined) return UNIT_FINAL[unit];
+  const alone = s.match(/(?:^|[^a-zA-Z\d])(kg|mg|km|cm|mm|ha|mL|ml|kW|MW|kWh|dB)$/)?.[1]; // 숫자 없이 단위만
+  if (alone) return UNIT_FINAL[alone];
   if (/\d/.test(ch)) return DIGIT_FINAL[ch];
   // 영문 끝 글자: l·r(엘·알)은 ㄹ, m(엠)은 ㅁ, n(엔)은 ㄴ — “URL로”, “CCTV를”, “PDF를”
   if (/[a-zA-Z]/.test(ch)) return /[lr]/i.test(ch) ? 'ㄹ' : /m/i.test(ch) ? 'ㅁ' : /n/i.test(ch) ? 'ㄴ' : '';

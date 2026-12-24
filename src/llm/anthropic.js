@@ -41,12 +41,15 @@ export function anthropicProvider({ model, apiKey }) {
         if (e instanceof Anthropic.AuthenticationError) throw new Error('Claude API 키가 올바르지 않습니다 (ANTHROPIC_API_KEY 확인).');
         if (e instanceof Anthropic.RateLimitError) throw new Error('Claude API 요청 한도 초과 — 잠시 후 다시 실행하세요.');
         if (e instanceof Anthropic.APIConnectionError) throw new Error('Claude API에 연결하지 못했습니다 (네트워크·방화벽 확인).');
+        if (/overloaded/i.test(String(e?.message)) || e?.status === 529) throw new Error('Claude API가 지금 붐빕니다 — 잠시 후 다시 실행하세요.');
         throw e;
       }
       if (res.stop_reason === 'refusal') throw new Error(`모델이 응답을 거절했습니다 (${res.stop_details?.category ?? '사유 미상'}).`);
-      if (res.stop_reason === 'max_tokens') throw new Error('응답이 길이 제한에 걸려 잘렸습니다.');
+      if (['max_tokens', 'model_context_window_exceeded'].includes(res.stop_reason)) throw new Error('응답이 길이 제한에 걸려 잘렸습니다.');
       const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-      return { data: JSON.parse(text), model: res.model, provider: 'anthropic', usage: { input: res.usage.input_tokens, output: res.usage.output_tokens } };
+      let data;
+      try { data = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch { throw new Error(`AI 답을 읽지 못했습니다(${text.trim() ? '정한 꼴이 아닌 글' : '빈 답'}, 멈춘 까닭: ${res.stop_reason ?? '알 수 없음'}) — 잠시 후 다시 실행하세요.`); }
+      return { data, model: res.model, provider: 'anthropic', usage: { input: res.usage.input_tokens, output: res.usage.output_tokens } };
     },
   };
 }

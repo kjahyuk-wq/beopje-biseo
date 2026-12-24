@@ -24,7 +24,7 @@ export function readZipEntries(buf, limits = ZIP_LIMITS) {
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (buf.readUInt32LE(i) === SIG_EOCD) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('ZIP 끝 레코드를 찾지 못했습니다.');
+  if (eocd < 0) throw new Error('파일을 읽지 못했습니다. 깨졌거나 한글(.hwpx)·엑셀(.xlsx) 형식이 아닙니다. 원래 프로그램에서 열어 다시 저장한 뒤 올려 주세요.');
   let count = buf.readUInt16LE(eocd + 10);
   let off = buf.readUInt32LE(eocd + 16);
   if ((count === 0xffff || off === MAX32) && eocd >= 20 && buf.readUInt32LE(eocd - 20) === SIG_EOCD64_LOC) {

@@ -46,14 +46,19 @@ export function decreeArticlesFor(decree, at) {
   const p = parseAt(at);
   if (!decree || !p) return [];
   const full = `「\\s*${[...String(baseLawName(decree.name)).replace(/\s+/g, '')].map(esc).join('\\s*')}\\s*」`;
-  const joRe = new RegExp(`(?:(?<![가-힣])법|${full})\\s*제${p.jo}조${p.sub ? `의${p.sub}` : '(?!의\\d)'}(?!\\d)(?:\\s*제(\\d+)항)?`, 'g');
+  const joRe = new RegExp(`(?:(?<![가-힣])법|${full})\\s*제${p.jo}조${p.sub ? `의${p.sub}` : '(?!의\\d)'}(?!\\d)((?:\\s*제\\d+항(?:제\\d+호)?(?:까지)?(?:\\s*(?:및|와|과|또는|부터|[,ㆍ·])(?=\\s*제\\d+항))?)*)`, 'g');
+  const own = key(baseLawName(decree.name));
+  // “법 제11조제1항 및 제5항”, “법 제11조제3항부터 제5항까지”의 항을 모두
+  const hangsOf = (s) => { const out = []; for (const m of s.matchAll(/제(\d+)항(?:제\d+호)?(\s*부터)?/g)) { const n = +m[1]; if (out.range) for (let i = out.range + 1; i < n; i++) out.push(i); out.push(n); out.range = m[2] ? n : 0; } return out; };
+  // “「지방재정법」 제3조 및 같은 법 제11조”의 “같은 법”은 앞에 적은 그 법이다
+  const ours = (text, m) => { if (!/(?:같은|동)\s*$/.test(text.slice(0, m.index))) return true; const q = [...text.slice(0, m.index).matchAll(/「([^」]+)」|(?<![가-힣]|같은\s*|동\s*)법\s*제\d+조/g)].at(-1)?.[1]; return !q || key(q) === own; };
   const exact = [], loose = [], other = [];
   for (const a of decree.articles ?? []) {
-    const ms = [...String(a.text).matchAll(joRe)];
+    const ms = [...String(a.text).matchAll(joRe)].filter((m) => ours(String(a.text), m)).map((m) => hangsOf(m[1]));
     if (!ms.length) continue;
     const hit = { law: decree.name, at: a.label, title: a.title ?? '', text: String(a.text).replace(/\n/g, ' ').slice(0, 240) };
-    if (!p.hang || ms.some((m) => +m[1] === p.hang)) exact.push({ ...hit, match: 'exact' });
-    else if (ms.some((m) => !m[1])) loose.push({ ...hit, match: 'jo' });
+    if (!p.hang || ms.some((h) => h.includes(p.hang))) exact.push({ ...hit, match: 'exact' });
+    else if (ms.some((h) => !h.length)) loose.push({ ...hit, match: 'jo' });
     else other.push({ ...hit, match: 'otherHang' });
   }
   return [...exact, ...loose, ...other].slice(0, 3);

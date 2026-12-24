@@ -9,24 +9,25 @@
 import { compact, escRe } from './text.js';
 
 const AMEND_HEAD = /^(.+?)\s*(일부|전부)를\s*다음과\s*같이\s*개정한다\.?$/;
-const ADDENDA = /^부\s*칙(?:\s*<.*>)?$/;
+const ADDENDA = /^부\s*칙(?:\s*(?:<.*>|\([^()]*\)|\[[^[\]]*\]))?$/;
 const TABLE_TITLE_IN = /신\s*[ㆍ·․]?\s*구\s*조\s*문\s*대\s*비\s*표/;
-const PAGE_MARK = /^-\s*-$/;
+const PAGE_MARK = /^-\s*\d*\s*-$/;
 // 일괄개정안ㆍ부칙의 다른 법령 개정은 머리에 조나 항이 붙는다: “제1조(○○법의 개정) ○○법 일부를 …”, “② ○○법 일부를 …”
-const HEAD_PREFIX = /^(?:제\s*\d+\s*조(?:의\s*\d+)?\s*\([^)]*\)\s*|[①-⑳㉑-㉟㊱-㊿]\s*)/;
+//   “제4조(다른 법률의 개정) ① ○○법 일부를 …”처럼 둘이 함께 붙기도 한다
+const HEAD_PREFIX = /^(?:제\s*\d+\s*조(?:의\s*\d+)?\s*\([^)]*\)\s*)?(?:[①-⑳㉑-㉟㊱-㊿]\s*)?/;
 // 부칙의 다른 법령 개정 덩이가 끝나는 곳 — 부칙의 다음 조(시행일ㆍ경과조치ㆍ적용례 등)
 const ADDENDA_ARTICLE = /^제\s*\d+\s*조(?:의\s*\d+)?\s*\((?:시행일|유효기간|[^)]*(?:경과조치|적용례|특례|준비행위|다른\s*법(?:률|령)|법령과의\s*관계|의\s*개정))\)/;
 // 제정안ㆍ폐지안 — 개정문 머리 줄이 없다(“○○법안”, “○○법 폐지법률안”, “○○법은 폐지한다.”)
 const ENACT_TITLE = /^(.+?(?:법|법률|령|규칙|규정))안$/;
 const REPEAL_TITLE = /^(.+?)폐지(?:법률|령|규칙|조례)?안$/;
-const REPEAL_LINE = /^「?(.+?)」?\s*(?:은|는)\s*폐지한다\.?$/;
+const REPEAL_LINE = /^「?(.+?)」?\s*(?:은|는|을|를)\s*(?:이를\s*)?폐지한다\.?$/;
 const ARTICLE_HEAD = /^제\s*(\d+)\s*조(?:의\s*(\d+))?\s*\(([^)]*)\)/;
 
 /** 개정문 머리 줄 → { lawName, amendKind } (아니면 null). 앞에 붙은 조 머리(“제1조(○○법의 개정)”)ㆍ항 번호는 뗀다 */
 export function amendHead(line) {
   const m = String(line ?? '').trim().match(AMEND_HEAD);
   if (!m) return null;
-  const lawName = m[1].replace(HEAD_PREFIX, '').replace(/^「(.+)」$/, '$1').trim();
+  const lawName = m[1].replace(HEAD_PREFIX, '').replace(/\s*(?:의|중)$/, '').replace(/^「(.+)」$/, '$1').trim();
   return lawName ? { lawName, amendKind: m[2] } : null;
 }
 
@@ -55,6 +56,20 @@ export function articleOps(lines) {
 function isCompareTable(t) {
   const head = (t.rows[0] ?? []).map((c) => compact(c.join(''))).filter(Boolean);
   return head[0] === '현행' && head[1] === '개정안';
+}
+
+const CUR_HEAD = /^(?:현행(?:조례|규칙|법령|규정)?|개정전)$/, NEW_HEAD = /^개정(?:안|\(안\)|조례안|규칙안|후)?$/;
+/**
+ * 머리 칸을 달리 적은 대비표(“현행 / 개정(안)”, “현행 / 개정조례안”, “연번 / 현행 / 개정안”) → 현행ㆍ개정안 칸만 남긴 표. 아니면 null(2026. 12. 23.)
+ * 사용료 비교표 같은 다른 표를 잘못 읽지 않게, 조 머리나 별표가 있는 표만 받는다.
+ */
+function looseCompareTable(t) {
+  const head = (t.rows[0] ?? []).map((c) => compact(c.join('')));
+  const at = head.findIndex((h, i) => CUR_HEAD.test(h) && NEW_HEAD.test(head[i + 1] ?? ''));
+  if (at < 0) return null;
+  const rows = t.rows.slice(1).map((r) => (r.length === head.length ? r.slice(at) : r.length === head.length - at ? r : null)).filter(Boolean);
+  if (!rows.some((r) => r.slice(0, 2).some((c) => c.some((p) => /^\s*(?:제\s*\d+\s*조|\[?\s*별[표지])/.test(p))))) return null;
+  return { ...t, rows: [[['현행'], ['개정안'], ...t.rows[0].slice(at + 2)], ...rows] };
 }
 
 /**
@@ -97,9 +112,17 @@ const oneCellLines = (t) => (t.rows?.length && t.rows.every((r) => r.length === 
 
 export function splitBill(blocks) {
   const out = { lawName: null, amendKind: null, reason: [], amendLines: [], addenda: [], tables: [], others: [], meta: {} };
-  const paras = blocks.map((b, i) => ({ ...b, i }));
+  let paras = blocks.map((b, i) => ({ ...b, i }));
 
   out.tables = blocks.filter((b) => b.type === 'table' && isCompareTable(b));
+  if (!out.tables.length) out.tables = blocks.filter((b) => b.type === 'table').map(looseCompareTable).filter(Boolean);
+  // 개정문 머리가 글상자(한 칸 표)나 제명과 한 문단에 든 파일 — 그 덩이만 줄로 푼다(2026. 12. 23.)
+  if (!paras.some((b) => b.type === 'para' && amendHead(b.text))) {
+    paras = paras.flatMap((b) => {
+      const lines = b.type === 'table' ? oneCellLines(b) : b.text.split('\n');
+      return lines?.some((l) => amendHead(l)) ? lines.map((text) => ({ type: 'para', text, i: b.i })) : [b];
+    });
+  }
 
   // 위원회 수정안에는 원안ㆍ수정안을 견준 “현행ㆍ개정안ㆍ수정안” 세 칸 표가 함께 붙는다. 개정문과 맞는 두 칸 대비표가 따로 있으면 그것만 본다(2026. 12. 22.)
   const threeCol = (t) => /^수정안/.test(compact((t.rows[0] ?? [])[2]?.join('') ?? ''));
@@ -114,7 +137,7 @@ export function splitBill(blocks) {
     let other = null; // 지금 담는 다른 법령 덩이(일괄개정의 다음 법령, 부칙의 다른 법률 개정)
     stop: for (let k = headIdx + 1; k < paras.length; k++) {
       const b = paras[k];
-      if (b.type === 'table' && isCompareTable(b)) break;
+      if (b.type === 'table' && (isCompareTable(b) || looseCompareTable(b))) break;
       // 한 칸짜리 표 — 의안 서식이 신설ㆍ개정 본문을 글상자(한 칸 표)에 담은 것(지방공무원 복무규정 일부개정령안, 2026. 12. 입법예고).
       // 본문 줄로 읽는다. 여러 칸 표(별표 내용 등)는 그대로 건너뛴다
       const lines = b.type === 'table' ? oneCellLines(b) : b.text.split('\n');
@@ -137,6 +160,9 @@ export function splitBill(blocks) {
         (mode === 'amend' ? out.amendLines : out.addenda).push(line);
       }
     }
+    // 일괄개정안 — 법령마다 대비표가 따로 있으면 제 표를 제 법령에(첫 법령 지시와 견주지 않게). 수가 맞을 때만
+    const batch = out.others.filter((o) => o.from === 'batch' && o.amendLines.length);
+    if (batch.length && out.tables.length === batch.length + 1) { batch.forEach((o, i) => { o.table = out.tables[i + 1]; }); out.tables = out.tables.slice(0, 1); }
     out.others = out.others.filter((o) => o.amendLines.length && compact(o.lawName) !== compact(out.lawName));
   } else {
     enactOrRepeal(paras, out);

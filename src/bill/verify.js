@@ -10,12 +10,12 @@
  *
  * 규칙 기반이라 같은 입력이면 늘 같은 결과가 나온다 — LLM이 필요 없는 부분.
  */
-import { compact, normSpace, CIRCLED, escRe as esc } from './text.js';
+import { compact, normSpace, CIRCLED, escRe as esc, stripHistoryTags } from './text.js';
 import { locKey, within, levelOf } from './location.js';
 import { dashLiterals, unitDisplay, describeChange } from './compare-table.js';
 import { describeOp, parseInstruction } from './amend-text.js';
 import { diffChars } from './diff.js';
-import { finalConsonant } from '../ordinance/josa.js';
+import { finalConsonant, iGa } from '../ordinance/josa.js';
 
 // 문장 안의 부분 — “제5조제1항 각 호 외의 부분 단서를 삭제한다”는 조문 전체 삭제가 아니다
 const INLINE_PARTS = new Set(['단서', '후단', '전단', '각 호 외의 부분 단서', '각 호 외의 부분 후단', '각 호 외의 부분 전단', '각 목 외의 부분 단서', '각 목 외의 부분 후단', '각 목 외의 부분 전단']);
@@ -162,6 +162,13 @@ export function verifyBill(amend, table) {
 
   if (table.mode !== 'article') {
     ops.forEach((o, i) => { if (o.type === 'annex') setOp(i, 'unverifiable', '별표·서식은 첨부라 글자 대조 안 함'); });
+    // 조문을 고치는 개정문이 있는데 대비표에서 조 머리를 못 읽었으면 대조하지 못한 것이다 — 말없이 통과시키지 않는다(2026. 12. 23.)
+    const jos = ops.flatMap((o, i) => (o.loc?.jo && !o.loc.doc ? [i] : []));
+    if (jos.length && table.rows?.length) {
+      jos.forEach((i) => setOp(i, 'unverifiable', '대비표의 조 머리를 읽지 못해 대조하지 못함'));
+      add('warn', '대비표에서 조 머리(“제○조(제목)”)를 읽지 못해 개정문과 대조하지 못했습니다', { ops: jos, detail: '대비표와 개정문을 직접 맞춰 보세요.' });
+    }
+    ops.forEach((_, i) => { if (opStatus[i].status === 'pending') opStatus[i].status = 'unverifiable'; });
     return { issues, opStatus, claimed, summary: summarize(ops, changes, issues, opStatus, claimed, table) };
   }
 
@@ -192,6 +199,30 @@ export function verifyBill(amend, table) {
     let ci = changes.findIndex((c) => c.kind === 'modify' && locKey(c.loc) === k);
     const loc0 = ops[idxs[0]].loc;
     if (ci < 0 && toHang1(loc0)) ci = changes.findIndex((c) => (c.kind === 'modify' || c.kind === 'insert') && c.loc && locKey(c.loc) === locKey({ ...loc0, hang: 1 }));
+    // “제5조 중 “A”를 “B”로 한다.” — 항이 여럿인 조인데 어느 항인지 밝히지 않은 꼴. 그 조 안에서 이 문구만 바뀐 변경에 적용해 견준다(2026. 12. 23.)
+    if (ci < 0 && levelOf(loc0) === 'jo' && idxs.every((i) => ops[i].type === 'replace' && !ops[i].part && !ops[i].together)) {
+      const pairs = idxs.flatMap((i) => ops[i].pairs), used = new Set();
+      const fit = changes.map((c, n) => ({ c, n })).filter(({ c, n }) => {
+        if (claimed.has(n) || c.kind !== 'modify' || !c.loc || !within(c.loc, loc0) || inlineGroups.has(locKey(c.loc)) || c.oldUnit?.kind !== 'text') return false;
+        let t = c.oldUnit.text; const hit = [];
+        pairs.forEach(([a, b], x) => { const r = replaceLoose(t, a, b); if (r != null) { t = r; hit.push(x); } });
+        if (!hit.length || !(c.newUnit?.kind === 'dash' ? matchDashPattern(t, c.newUnit.text).ok : c.newUnit?.kind === 'text' && cq(t) === cq(c.newUnit.text))) return false;
+        hit.forEach((x) => used.add(x));
+        return true;
+      });
+      if (fit.length && used.size === pairs.length) {
+        fit.forEach(({ n }) => claimed.add(n));
+        idxs.forEach((i) => setOp(i, 'ok', '현행에 적용한 결과 = 대비표 개정안'));
+        add('warn', `개정문이 ${k}의 어느 항을 고치는지 밝히지 않았습니다`, { ops: idxs, change: fit[0].n, detail: `대비표에서 바뀐 곳: ${fit.map(({ c }) => locKey(c.loc)).join(', ')}` });
+        continue;
+      }
+    }
+    // 띄어쓰기만 고친 지시 — 대비표를 읽을 때 공백을 떼고 견주어 ‘안 바뀐 줄’이 된다. 그 줄의 개정안 글을 공백까지 넣어 본다(2026. 12. 24.)
+    if (ci < 0 && idxs.every((i) => ops[i].type === 'replace' && ops[i].pairs?.length && ops[i].pairs.every(([a, b]) => a !== b && cq(a) === cq(b)))) {
+      const flat = (s) => String(s ?? '').replace(/\s+/g, ' ');
+      const row = table.rows.flatMap((r) => r.pairs ?? []).find((p) => p.n?.loc && p.n.text && locKey(p.n.loc) === k && idxs.every((i) => ops[i].pairs.every(([, b]) => flat(p.n.text).includes(flat(b)))));
+      if (row) { idxs.forEach((i) => setOp(i, 'ok', '띄어쓰기만 고침 — 대비표 개정안에 그대로 있음')); continue; }
+    }
     if (ci < 0) {
       idxs.forEach((i) => setOp(i, 'error', '대비표에 이 조문의 변경 표시가 없음'));
       add('error', `개정문은 ${k}을(를) 고치는데 대비표에 해당 변경이 없습니다`, { ops: idxs });
@@ -206,29 +237,49 @@ export function verifyBill(amend, table) {
       idxs.forEach((i) => setOp(i, 'unverifiable', '대비표 현행 문구가 생략되어 문구 대조 불가'));
       continue;
     }
+    const loose = new Set(); // “본문 중”이라 적었는데 그 문장에 없는 지시
     let applied = oldU.text;
     let kept = oldU.text; // 따옴표 종류를 그대로 둔 적용 결과 (null이면 따옴표 대조 안 함)
     let failed = false;
+    // 띄어쓰기를 무시하고 찾으면 “효행 장려”가 “효행장려기본계획”까지, “열람수수료”가 “공부열람 수수료”까지 바꾼다 —
+    // 적힌 그대로인 곳만 바꾼 결과가 대비표와 맞으면 그쪽으로 견준다(2026. 12. 23.)
+    let exact = idxs.every((i) => ops[i].type === 'replace');
+    if (exact) {
+      let t = oldU.text;
+      // 한 지시의 여러 쌍은 현행 글에 한꺼번에(자리표시자) — 차례로 바꾸면 2년→3년→4년이 되어 틀린 대비표가 맞다고 나온다
+      for (const { pairs, part } of idxs.map((i) => ops[i])) {
+        for (const [n, [a]] of pairs.entries()) {
+          const sp = partSpan(t, part) ?? [0, t.length], inner = t.slice(...sp);
+          if (!a || !inner.includes(a)) { exact = false; break; }
+          t = t.slice(0, sp[0]) + inner.split(a).join(`\u0002${n}\u0003`) + t.slice(sp[1]);
+        }
+        if (!exact) break;
+        t = t.replace(/\u0002(\d+)\u0003/g, (_, n) => pairs[n][1]);
+      }
+      exact &&= newU.kind === 'dash' ? matchDashPattern(t, newU.text).ok : cq(t) === cq(newU.text);
+    }
     for (const i of idxs) {
       const op = ops[i];
       if (op.type === 'replace') {
         // “2년”을 “3년”으로, “3년”을 “4년”으로 — 한 지시의 여러 쌍은 현행 글에 한꺼번에 적용한다(2년→3년→4년이 아니다, 2026. 12. 22.)
         const chain = !op.together && op.pairs.some(([, b], n) => b && op.pairs.some(([a], m) => m > n && replaceLoose(b, a, '') != null));
-        const atOnce = op.together || (chain && op.pairs.reduce((t, [a], n) => (t == null ? null : replaceLoose(t, a, `\u0002${n}\u0003`)), applied) != null);
+        const atOnce = exact || (op.together || (chain && op.pairs.reduce((t, [a], n) => (t == null ? null : replaceLoose(t, a, `\u0002${n}\u0003`)), applied) != null));
         // “A” 및 “B”를 각각 “C” 및 “D”로(together) — 한꺼번에 바꾼다: 앞 쌍의 새 문구를 뒤 쌍이 다시 바꾸지 않게 자리표시자를 거침
         op.pairs.forEach(([a, b0], n) => {
           const b = atOnce ? `\u0002${n}\u0003` : b0;
           // 띄어쓰기만 다른 두 표기를 따로 바꾸는 지시(“주민참여예산”을, “주민참여 예산”을) — 적힌 그대로인 곳만 바꾼다
-          const twin = op.pairs.some(([x], m) => m !== n && x !== a && x.replace(/\s/g, '') === a.replace(/\s/g, '')) && applied.includes(a);
+          const twin = exact || op.pairs.some(([x], m) => m !== n && x !== a && x.replace(/\s/g, '') === a.replace(/\s/g, '')) && applied.includes(a);
           const swap = (t, f) => {
             // “본문 중”ㆍ“단서 중”이라고 밝힌 지시는 그 문장에서만 바꾼다. 그 문장에 찾는 글이 없으면 글 전체에서(자리를 느슨하게 적은 개정문까지 틀렸다고 하지 않게)
             const sp = t == null ? null : partSpan(t, op.part), inner = sp && f(t.slice(...sp));
+            const own = sp ?? (/(?:본문|전단)$/.test(op.part ?? '') ? partSpan(t, /본문$/.test(op.part) ? '전단' : '본문') : null);
+            if (t === applied && f(t) != null && (own ? (() => { const x = f(t.slice(...own)); return x == null || x === t.slice(...own); })() : /(?:단서|후단)$/.test(op.part ?? '') && !splitSentences(t).some((s) => (/단서$/.test(op.part) ? /^다만/ : /^이\s*경우/).test(s)))) loose.add(i);
             return sp && inner != null && inner !== t.slice(...sp) ? t.slice(0, sp[0]) + inner + t.slice(sp[1]) : f(t);
           };
           const r = swap(applied, (t) => (twin ? t.split(a).join(b) : replaceLoose(t, a, b)));
           if (r == null) {
             failed = true;
-            setOp(i, 'error', `“${a}”가 현행 문구에 없음`);
+            setOp(i, 'error', `“${a}”${iGa(a)} 현행 문구에 없음`);
             add('error', `${k}: 개정문의 바꿀 문구가 대비표 현행에 없습니다`, { ops: [i], change: ci, detail: `찾는 문구: “${a}”`, context: oldU.text });
           } else { applied = r; kept = kept == null ? null : swap(kept, (t) => (twin ? t.split(a).join(b) : replaceKeep(t, a, b))); }
         });
@@ -238,6 +289,8 @@ export function verifyBill(amend, table) {
         }
       } else if (op.type === 'insert') {
         const body = op.body.join(' ').trim();
+        // “2. 관내 청년”처럼 마침표 없는 호에 단서를 두면 대비표는 마침표를 찍고 잇는다(“관내 청년. 다만, …”)
+        if (op.part !== '전단' && !/[.]\s*$/.test(applied) && /[.]\s*(?:다만|이\s*경우)/.test(newU.text)) { applied = `${applied.trimEnd()}.`; if (kept != null) kept = `${kept.trimEnd()}.`; }
         if (op.part === '전단') applied = body + ' ' + applied; else applied = applied + ' ' + body;
         if (kept != null) kept = op.part === '전단' ? body + ' ' + kept : kept + ' ' + body;
         if (op.part === '단서' && !oldU.tails.some((t) => t.startsWith('단서'))) setOp(i, 'ok', '대비표 현행에 <단서 신설> 표시 없음 (관행상 표시함)');
@@ -248,14 +301,27 @@ export function verifyBill(amend, table) {
         if (kept != null) kept = rewriteTail(kept, op.part.slice(-2), op.body.join(' ').trim());
       } else if (op.type === 'delete') {
         const ss = splitSentences(applied);
+        const what = /단서$/.test(op.part) ? '단서' : /후단$/.test(op.part) ? '후단' : null;
+        if (what === '단서' && !ss.some((s) => /^다만/.test(s))) { failed = true; setOp(i, 'error', '현행에 단서가 없음'); add('error', `${k}: 개정문은 단서를 삭제하는데 대비표 현행에 단서가 없습니다`, { ops: [i], change: ci, context: oldU.text }); continue; }
+        // 표의 “<단서 삭제>” 표시가 지시(후단 삭제)와 다른 부분을 가리킴
+        const marks = newU.tails.filter((t) => /삭제$/.test(t)).map((t) => t.match(/단서|후단|전단|본문/)?.[0]).filter(Boolean);
+        if (what && marks.length && !marks.includes(what)) { failed = true; setOp(i, 'error', `대비표는 <${marks[0]} 삭제>`); add('error', `${k}: 개정문은 ${what}${what === '단서' ? '를' : '을'} 삭제하는데 대비표에는 <${marks[0]} 삭제>로 적혀 있습니다`, { ops: [i], change: ci, context: newU.raw }); continue; }
+        if (what === '후단' && !ss.some((s) => /^이\s*경우/.test(s)) && ss.some((s) => /^다만/.test(s))) add('warn', `${k}: 개정문은 후단을 삭제하는데 대비표 현행에는 단서(“다만, …”)만 있습니다`, { ops: [i], change: ci, context: oldU.text });
         if (ss.length < 2) { failed = true; setOp(i, 'error', `${op.part}을(를) 가를 문장 경계가 없음`); continue; }
         // “각 호 외의 부분 단서”도 단서처럼 (끝말로 가른다)
         const cut = (xs) => (/전단$/.test(op.part) ? xs.slice(1) : /단서$/.test(op.part) ? dropTail(xs, /^다만/) : xs.some((s) => /^이\s*경우/.test(s)) ? dropTail(xs, /^이\s*경우/) : xs.slice(0, 1)).join(' ');
-        applied = cut(ss);
-        if (kept != null) { const ks = splitSentences(kept); kept = ks.length !== ss.length ? null : cut(ks); }
+        // 단서를 떼면 “관내 청년.”의 마침표도 함께 없어진다
+        const bare = newU.kind === 'text' && !/[.]\s*$/.test(newU.text), dot = (s) => (bare && /[^다][.]\s*$/.test(s) ? s.replace(/[.]\s*$/, '') : s);
+        applied = dot(cut(ss));
+        if (kept != null) { const ks = splitSentences(kept); kept = ks.length !== ss.length ? null : dot(cut(ks)); }
       }
     }
     if (failed) continue;
+    if (loose.size) add('warn', `${k}: 개정문이 적은 자리(${[...loose].map((i) => ops[i].part).join(', ')})에 바꿀 문구가 없고 다른 문장에 있습니다`, { ops: [...loose], change: ci, context: oldU.text });
+    // 대비표에는 “<단서 삭제>”가 있는데 개정문을 적용해도 단서가 남으면 — 개정문에 그 지시가 빠진 것이다(2026. 12. 24.)
+    for (const [w, re] of [['단서', /^다만/], ['후단', /^이\s*경우/]]) {
+      if ((newU.tails ?? []).some((t) => new RegExp(`${w}\\s*삭\\s*제`).test(t)) && splitSentences(applied).some((s) => re.test(s))) add('error', `${k}: 대비표는 ${w}를 삭제하는데 개정문에 그 지시가 없습니다`.replace('후단를', '후단을'), { ops: idxs, change: ci, context: oldU.text });
+    }
     // “같은 항에 단서를 다음과 같이 신설한다.”는 이미 있는 후단의 앞인지 뒤인지 말하지 않는다 — 앞에 들어간 대비표도 맞는 것이다
     //   (전에는 늘 맨 끝에 붙여 견주어, 후단이 있는 항에 단서를 두고 앞 글자도 함께 바꾸면 “다릅니다”라고 했다)
     const fits = (t) => (newU.kind === 'dash' ? matchDashPattern(t, newU.text).ok : cq(t) === cq(newU.text));
@@ -269,11 +335,11 @@ export function verifyBill(amend, table) {
       // 줄표는 사이 글자가 차례로 있는지만 본다 — 새 글이 대비표에 전혀 보이지 않는 지시는 대비표에 빠진 것이다(2026. 12. 22.)
       const lits = dashLiterals(newU.text).map(cq).filter((x) => !/^[.,]*$/.test(x));
       const seen = (b) => { const w = cq(b), n = Math.min(2, w.length); return !n || lits.some((x) => (x.length < n ? w.includes(x) : [...Array(w.length - n + 1).keys()].some((i) => x.includes(w.slice(i, i + n))))); };
-      const hidden = ok ? idxs.flatMap((i) => (ops[i].type === 'replace' ? ops[i].pairs.filter(([a, b]) => b && cq(a) !== cq(b) && !seen(b)).map(([, b]) => ({ i, b })) : [])) : [];
+      const hidden = ok ? idxs.flatMap((i) => (ops[i].type === 'replace' ? ops[i].pairs.filter(([a, b]) => b && !cq(a).includes(cq(b)) && !seen(b)).map(([, b]) => ({ i, b })) : [])) : [];
       if (hidden.length) {
         ok = false;
         add('error', `${k}: 개정문이 바꾼 글이 대비표 개정안에 보이지 않습니다`, { ops: [...new Set(hidden.map((x) => x.i))], change: ci, detail: `보이지 않는 글: ${hidden.map((x) => `“${x.b}”`).join(', ')}`, context: newU.text });
-      } else if (!ok) add('error', `${k}: 개정문을 적용한 결과가 대비표 개정안과 다릅니다`, { ops: idxs, change: ci, detail: `대비표 개정안의 “${r.missing}”가 적용 결과에 없음`, diff: diffChars(compact(applied), compact(newU.text.replace(/[-－‐‑–—―─]{3,}/g, '…'))) });
+      } else if (!ok) add('error', `${k}: 개정문을 적용한 결과가 대비표 개정안과 다릅니다`, { ops: idxs, change: ci, detail: `대비표 개정안의 “${r.missing}”${iGa(r.missing)} 적용 결과에 없음`, diff: diffChars(compact(applied), compact(newU.text.replace(/[-－‐‑–—―─]{3,}/g, '…'))) });
     } else {
       ok = cq(applied) === cq(newU.text);
       if (!ok) add('error', `${k}: 개정문을 적용한 결과가 대비표 개정안과 다릅니다`, { ops: idxs, change: ci, diff: diffChars(applied, newU.text) });
@@ -297,7 +363,8 @@ export function verifyBill(amend, table) {
     }
     if (ci < 0) { setOp(i, 'error', '대비표에 제목 변경 없음'); add('error', `${locKey(op.loc)} 제목 변경이 대비표에 없습니다`, { ops: [i] }); return; }
     claimed.add(ci);
-    const strip = (s) => compact(s).replace(/^\((.*)\)$/, '$1');
+    // 개정문은 제목 안 겹따옴표를 홑따옴표로 적는다(“(‘정의’의 뜻)”) — 견줄 때는 같게 본다
+    const strip = (s) => compact(s).replace(/^\((.*)\)$/, '$1').replace(/["“”‘’]/g, "'");
     const [a, b] = op.pairs[0];
     const c = changes[ci];
     // “…의 제목, 같은 조 제1항 … 중 “A”를 “B”로” — 제목의 일부만 바꾸는 지시는 현행 제목에 적용해 견준다(2026. 12. 22.)
@@ -312,7 +379,7 @@ export function verifyBill(amend, table) {
     // “제1115조의 제목 및 제1항을 다음과 같이 한다.” — 제목 몫은 본문의 조 머리 줄과 대비표 제목을 견준다(2026. 12. 22.)
     if (op.type === 'rewrite' && op.part === '제목') {
       const ci = changes.findIndex((c) => c.kind === 'title' && locKey(c.loc) === locKey(op.loc));
-      const given = op.body.join(' ').match(/^제\d+조(?:의\d+)?\s*\((.*)\)\s*$/)?.[1];
+      const given = op.newTitle ?? op.body.join(' ').match(/^제\d+조(?:의\d+)?\s*\((.*)\)\s*$/)?.[1];
       if (ci < 0) { setOp(i, 'error', '대비표에 제목 변경 없음'); add('error', `${locKey(op.loc)} 제목 변경이 대비표에 없습니다`, { ops: [i] }); return; }
       claimed.add(ci);
       if (given == null) setOp(i, 'unverifiable', '새 제목 줄을 읽지 못함');
@@ -335,7 +402,44 @@ export function verifyBill(amend, table) {
       const inJo = changes.map((c, ci) => ({ c, ci })).filter(({ c }) => c.loc && within(c.loc, op.loc) && (c.kind !== 'move' || (c.implicit && c.from && within(c.from, op.loc))));
       if (!inJo.length) { setOp(i, 'error', '대비표에 해당 조 변경 없음'); add('error', `${locKey(op.loc)} 전부개정이 대비표에 없습니다`, { ops: [i] }); return; }
       inJo.forEach(({ ci }) => claimed.add(ci));
+      // 대비표 개정안의 그 조 글이 모두 온글이면 개정문 본문과 글자까지 견준다. 줄표가 섞였으면 사이 글자가 차례로 있는지 본다(2026. 12. 23.)
+      const units = table.rows.flatMap((r) => r.pairs ?? []).map((p) => p.n).filter((u) => u?.loc && u.kind !== 'deleted' && (locKey(u.loc) === locKey(op.loc) || within(u.loc, op.loc)));
+      const kinds = new Set(units.map((u) => (u.range ? 'range' : u.kind)));
+      if (op.body.length && units.length && [...kinds].every((k) => k === 'text' || k === 'empty')) {
+        // 삭제된 자리를 그대로 둔 줄(“4. 삭제”)은 대비표 쪽에서 삭제 표시로 읽혀 견줄 글이 없다(2026. 12. 23.)
+        const kept = op.body.filter((l) => !/^\s*(?:[①-⑳]|\d+(?:의\d+)?\.|[가-하]\.)\s*삭\s*제\s*(?:<[^>]*>)?\s*$/.test(l));
+        compareBody(i, { ...op, body: kept }, units, inJo.map(({ ci }) => ci)); return; }
+      if (op.body.length && kinds.has('dash') && [...kinds].every((k) => k === 'text' || k === 'empty' || k === 'dash')) {
+        const r = matchDashPattern(op.body.join(' '), units.map(unitDisplay).join(' '));
+        if (!r.ok) add('error', `${locKey(op.loc)}: 개정문 본문과 대비표 개정안 문구가 다릅니다`, { ops: [i], change: inJo[0].ci, detail: `대비표 개정안의 “${r.missing}”${iGa(r.missing)} 개정문 본문에 없음`, context: op.body.join('\n') });
+        setOp(i, r.ok ? 'ok' : 'error', r.ok ? '본문이 대비표 개정안 패턴과 일치' : `대비표의 “${r.missing}”${iGa(r.missing)} 본문에 없음`);
+        return;
+      }
+      // 온글로 적은 항ㆍ호와 “(현행과 같음)”이 섞인 표 — 온글로 적은 것은 본문에 그대로 있어야 한다
+      if (op.body.length && kinds.has('text') && [...kinds].every((x) => ['text', 'empty', 'same', 'range'].includes(x))) {
+        const flat = (s) => compact(stripHistoryTags(String(s))).replace(/[“”‘’"']/g, "'"), whole = flat(op.body.join(' '));
+        const bad = units.filter((u) => u.kind === 'text' && !u.range && !whole.includes(flat(u.text)));
+        if (bad.length) add('error', `${locKey(op.loc)}: 개정문 본문과 대비표 개정안 문구가 다릅니다`, { ops: [i], change: inJo[0].ci, detail: `대비표 개정안의 “${unitDisplay(bad[0]).slice(0, 80)}”${iGa(bad[0].text)} 개정문 본문에 없음`, context: op.body.join('\n') });
+        setOp(i, bad.length ? 'error' : 'ok', bad.length ? '대비표 개정안의 글이 본문과 다름' : '대비표에 온글로 적은 곳이 본문과 일치(나머지는 현행과 같음)');
+        return;
+      }
       setOp(i, 'unverifiable', `조 전부개정 — 대비표의 조 안 변경 ${inJo.length}건을 이 지시 몫으로 봄(본문 글자 대조는 하지 않음)`);
+    } else if (op.type === 'rewrite' && /^각 [호목]$/.test(op.part ?? '')) {
+      // “제5조제1항 각 호를 다음과 같이 한다.” — 그 아래 호ㆍ목의 변경은 모두 이 지시 몫, 개정안의 호ㆍ목 글을 본문과 견준다(2026. 12. 23.)
+      const lv = op.part === '각 호' ? 'ho' : 'mok';
+      const under = (l) => l && l[lv] && within(l, op.loc) && (lv === 'mok' || (l.hang || 0) === (op.loc.hang || 0));
+      const subs = changes.map((c, ci) => ({ c, ci })).filter(({ c }) => c.kind !== 'orphan-old' && under(c.loc));
+      if (!subs.length) { setOp(i, 'error', '대비표에 해당 조문 변경 없음'); add('error', `${locKey(op.loc)} ${op.part}의 전부개정이 대비표에 없습니다`, { ops: [i] }); return; }
+      const cis = subs.map(({ ci }) => ci);
+      cis.forEach((ci) => claimed.add(ci));
+      const units = table.rows.flatMap((r) => r.pairs ?? []).map((p) => p.n).filter((u) => u && u.kind !== 'deleted' && under(u.loc));
+      const kinds = new Set(units.map((u) => (u.range ? 'range' : u.kind)));
+      if (op.body.length && [...kinds].every((x) => x === 'text' || x === 'empty')) compareBody(i, op, units, cis);
+      else if (op.body.length && [...kinds].every((x) => x === 'text' || x === 'empty' || x === 'dash')) {
+        const r = matchDashPattern(op.body.join(' '), units.map(unitDisplay).join(' '));
+        if (!r.ok) add('error', `${locKey(op.loc)} ${op.part}: 개정문 본문과 대비표 개정안 문구가 다릅니다`, { ops: [i], change: cis[0], detail: `대비표 개정안의 “${r.missing}”${iGa(r.missing)} 개정문 본문에 없음`, context: op.body.join('\n') });
+        setOp(i, r.ok ? 'ok' : 'error', r.ok ? '본문이 대비표 개정안 패턴과 일치' : `대비표의 “${r.missing}”${iGa(r.missing)} 본문에 없음`);
+      } else setOp(i, 'unverifiable', `${op.part} 전부개정 — 대비표에 생략된 ${op.part.slice(-1)}가 있어 글자 대조는 하지 않음`);
     } else if (op.type === 'rewrite' && rewriteWithSubs(i, op)) {
       // 딸린 호·목까지 함께 대조함
     } else if (op.type === 'rewrite') {
@@ -348,10 +452,16 @@ export function verifyBill(amend, table) {
         const oldText = changes[ci].oldUnit?.kind === 'text' ? changes[ci].oldUnit.text : null;
         const tail = /(?:단서|후단)$/.test(op.part ?? '') && oldText ? rewriteTail(oldText, op.part.slice(-2), op.body.join(' ').trim()) : null;
         const r = matchDashPattern(tail ?? op.body.join(' '), u.text);
-        if (!r.ok) add('error', `${locKey(op.loc)}${op.part ? ' ' + op.part : ''}: 개정문 본문과 대비표 개정안 문구가 다릅니다`, { ops: [i], change: ci, detail: `대비표 개정안의 “${r.missing}”가 개정문 본문에 없음`, context: op.body.join('\n') });
-        setOp(i, r.ok ? 'ok' : 'error', r.ok ? '본문이 대비표 개정안 패턴과 일치' : `대비표의 “${r.missing}”가 본문에 없음`);
+        if (!r.ok) add('error', `${locKey(op.loc)}${op.part ? ' ' + op.part : ''}: 개정문 본문과 대비표 개정안 문구가 다릅니다`, { ops: [i], change: ci, detail: `대비표 개정안의 “${r.missing}”${iGa(r.missing)} 개정문 본문에 없음`, context: op.body.join('\n') });
+        setOp(i, r.ok ? 'ok' : 'error', r.ok ? '본문이 대비표 개정안 패턴과 일치' : `대비표의 “${r.missing}”${iGa(r.missing)} 본문에 없음`);
         if (r.ok && !quotesMatch(tail ?? op.body.join(' '), u.text, true)) add('warn', `${locKey(op.loc)}: ${QUOTE_WARN}`, { ops: [i], change: ci, detail: `대비표 개정안: “${u.text}”` });
-      } else compareBody(i, op, [u], [ci]);
+      } else {
+        // “각 호 외의 부분”ㆍ“단서”만 고쳐 쓴 본문에는 조 머리ㆍ항 번호가 없다 — 글만 견준다(2026. 12. 23.)
+        const old = changes[ci].oldUnit?.kind === 'text' ? changes[ci].oldUnit.text : null;
+        const want = !op.part ? null : /(?:단서|후단)$/.test(op.part) ? (old && rewriteTail(old, op.part.slice(-2), op.body.join(' ').trim())) : /외의 부분$/.test(op.part) ? stripLead(op.body.join(' ')) : null;
+        if (want && cq(want) === cq(u.text)) setOp(i, 'ok', '신설 본문 = 대비표 개정안');
+        else compareBody(i, op, [u], [ci]);
+      }
     } else if (op.type === 'delete' && !INLINE_PARTS.has(op.part)) {
       const ci = changes.findIndex((c) => c.kind === 'delete' && locKey(c.loc) === locKey(op.loc));
       if (ci < 0 && op.loc.implied) { setOp(i, 'ok', '범위 사이의 가지번호 — 대비표에 없어 이미 없는 조문으로 봄'); return; }
@@ -379,7 +489,7 @@ export function verifyBill(amend, table) {
         if (oldU?.kind === 'text' && newU && (newU.kind === 'text' || newU.kind === 'dash')) {
           if (newU.kind === 'dash') {
             const r = matchDashPattern(oldU.text, newU.text);
-            if (!r.ok) problems.push({ msg: `대비표 ①의 “${r.missing}”가 현행 본문에 없습니다`, diff: diffChars(compact(oldU.text), compact(newU.text.replace(/[-－‐‑–—―─]{3,}/g, '…'))) });
+            if (!r.ok) problems.push({ msg: `대비표 ①의 “${r.missing}”${iGa(r.missing)} 현행 본문에 없습니다`, diff: diffChars(compact(oldU.text), compact(newU.text.replace(/[-－‐‑–—―─]{3,}/g, '…'))) });
           } else if (cq(oldU.text) !== cq(newU.text)) problems.push({ msg: '대비표 ①의 글이 현행 본문과 다릅니다', diff: diffChars(oldU.text, newU.text) });
         }
       }
@@ -406,7 +516,7 @@ export function verifyBill(amend, table) {
             const n = news.get(key);
             const where = locKey({ ...n.loc });
             if (n.kind === 'same' || n.kind === 'empty') continue;
-            if (n.kind === 'dash') { const r = matchDashPattern(o.text, n.text); if (!r.ok) problems.push({ msg: `대비표 ${where}의 “${r.missing}”가 현행 ${locKey(o.loc)}에 없습니다` }); }
+            if (n.kind === 'dash') { const r = matchDashPattern(o.text, n.text); if (!r.ok) problems.push({ msg: `대비표 ${where}의 “${r.missing}”${iGa(r.missing)} 현행 ${locKey(o.loc)}에 없습니다` }); }
             else if (o.kind === 'text' && n.kind === 'text' && cq(o.text) !== cq(n.text)) problems.push({ msg: `대비표 ${where}의 글이 현행 ${locKey(o.loc)}${/(?:조|호|[2459])$/.test(locKey(o.loc)) ? '와' : '과'} 다릅니다`, diff: diffChars(o.text, n.text) });
           }
           // 같은 행에서 호가 내려가며 생긴 변경(번호 이동·문구 변경·신설 표시)은 이 지시 몫
@@ -529,7 +639,7 @@ export function verifyBill(amend, table) {
           if (n.range) continue;
           if (n.kind === 'dash') {
             const r = matchDashPattern(got, n.text);
-            if (!r.ok) problems.push(`대비표 개정안의 “${r.missing}”가 개정문 본문 ${key}에 없습니다`);
+            if (!r.ok) problems.push(`대비표 개정안의 “${r.missing}”${iGa(r.missing)} 개정문 본문 ${key}에 없습니다`);
             else if (!quotesMatch(got, n.text, true)) qwarns.push(`${key}의 ${QUOTE_WARN}`);
           } else if (cq(got) !== cq(n.text)) problems.push(`개정문 본문 ${key}의 글(“${got}”)이 대비표 개정안(“${unitDisplay(n)}”)과 다릅니다`);
           else if (!quotesMatch(got, n.text, false)) qwarns.push(`${key}의 ${QUOTE_WARN}`);
@@ -608,7 +718,7 @@ export function verifyBill(amend, table) {
   ops.forEach((op, i) => {
     if (op.chapter && !chapterDone.has(op.text)) {
       chapterDone.add(op.text);
-      const label = op.chapter.match(/제\d+(?:장|절)(?:의\d+)?$/)[0];
+      const label = op.chapter.match(/제\d+(?:편|장|절|관)(?:의\d+)?$/)[0];
       const want0 = insOf(i)?.body.find((l) => CH_LINE.exec(l.trim())?.[1] === label);
       const hits = narrow(headChanges(op.chapter), (c) => (op.type === 'delete' ? c.newUnit?.kind === 'deleted' : !want0 || compact(want0) === compact(headOf(c.newUnit))));
       if (!hits.length) return; // 대비표에 머리 행이 없는 꼴 — 조 대조만으로 끝(전과 같음)
@@ -634,6 +744,7 @@ export function verifyBill(amend, table) {
       const label = op.unit.match(/제\d+(?:편|장|절|관)(?:의\d+)?$/)[0];
       const titleFits = (c) => {
         let t = CH_LINE.exec(headOf(c.oldUnit))?.[2] ?? '';
+        if (op.to != null) t = op.to;
         for (const [a, b] of op.pairs) t = replaceLoose(t, a, b) ?? '\u0000';
         return t !== '\u0000' && cq(t) === cq(CH_LINE.exec(headOf(c.newUnit))?.[2] ?? '');
       };
@@ -652,20 +763,30 @@ export function verifyBill(amend, table) {
       const { c, ci } = hits[0];
       claimed.add(ci);
       const from = CH_LINE.exec(headOf(c.oldUnit))?.[2] ?? '', to = CH_LINE.exec(headOf(c.newUnit))?.[2] ?? '';
-      let applied = from;
+      let applied = op.to ?? from;
       for (const [a, b] of op.pairs) applied = replaceLoose(applied, a, b) ?? '\u0000';
       if (applied !== '\u0000' && cq(applied) === cq(to)) setOp(i, 'ok', '장·절 제목 일치');
       else { setOp(i, 'error', '장·절 제목 불일치'); add('error', `${op.unit}의 제목이 개정문과 대비표에서 다릅니다`, { ops: [i], change: ci, diff: diffChars(`${from} → ${applied === '\u0000' ? '?' : applied}`, `${from} → ${to}`), diffLabels: ['개정문', '대비표'] }); }
     } else if (op.type === 'rename') {
+      const unq = (x) => String(x ?? '').trim().replace(/^「(.*)」$/, '$1'); // 제명을 낫표째 따온 개정문
+      const pairs = op.pairs.map(([a, b]) => [unq(a), unq(b)]);
       // 제명 행: 조문 앞(조 위치 없음)의 문구 변경 행 가운데 바꿀 제명이 든 것
       const ci = changes.findIndex((c, k) => !claimed.has(k) && c.kind === 'modify' && c.loc && !c.loc.jo && !c.loc.doc
-        && c.oldUnit?.kind === 'text' && c.newUnit && !CH_LINE.test(headOf(c.oldUnit)) && op.pairs.some(([a]) => replaceLoose(c.oldUnit.text, a, '') != null));
-      if (ci < 0) { setOp(i, 'unverifiable', '제명 개정 — 조문 대조 대상 아님'); return; }
+        && c.oldUnit?.kind === 'text' && c.newUnit && !CH_LINE.test(headOf(c.oldUnit)) && pairs.some(([a]) => replaceLoose(c.oldUnit.text, a, '') != null));
+      if (ci < 0) {
+        // 제명 행이 있는데 바뀌지 않았거나(띄어쓰기까지 견준다), 조문 행만 있고 제명 행이 없는 것(2026. 12. 23.)
+        const row = (table.rows ?? []).flatMap((r) => r.pairs ?? []).find((p) => p.o && !p.o.loc?.jo && !p.o.loc?.doc && p.o.kind === 'text' && p.n?.kind === 'text' && pairs.some(([a]) => replaceLoose(p.o.text, a, '') != null));
+        if (row) {
+          const want = pairs.reduce((t, [a, b]) => replaceLoose(t, a, b) ?? t, row.o.text);
+          if (normSpace(want) === normSpace(row.n.text)) { setOp(i, 'ok', '제명 일치(띄어쓰기)'); return; }
+          setOp(i, 'error', '제명 변경이 대비표에 없음'); add('error', '제명이 개정문과 대비표에서 다릅니다', { ops: [i], diff: diffChars(want, row.n.text), diffLabels: ['개정문', '대비표'] }); return;
+        }
+        if (changes.length) { setOp(i, 'unverifiable', '제명 개정 — 대비표에 제명 행 없음'); add('warn', '개정문은 제명을 고치는데 대비표에 제명 행이 없습니다', { ops: [i], detail: op.text }); return; } setOp(i, 'unverifiable', '제명 개정 — 조문 대조 대상 아님'); return; }
       claimed.add(ci);
       const c = changes[ci];
       let applied = c.oldUnit.text;
-      for (const [a, b] of op.pairs) applied = replaceLoose(applied, a, b) ?? applied;
-      if (cq(applied) === cq(c.newUnit.text)) setOp(i, 'ok', '제명 일치');
+      for (const [a, b] of pairs) applied = replaceLoose(applied, a, b) ?? applied;
+      if (c.newUnit.kind === 'dash' ? matchDashPattern(applied, c.newUnit.text).ok : cq(applied) === cq(c.newUnit.text)) setOp(i, 'ok', '제명 일치');
       else { setOp(i, 'error', '제명 불일치'); add('error', '제명이 개정문과 대비표에서 다릅니다', { ops: [i], change: ci, diff: diffChars(applied, c.newUnit.text), diffLabels: ['개정문', '대비표'] }); }
     }
   });
@@ -681,10 +802,13 @@ export function verifyBill(amend, table) {
   const underDeleted = (c) => (c.kind === 'delete' || c.kind === 'orphan-old') && c.loc && deletedByOp.some((p) => locKey(p) !== locKey(c.loc) && within(c.loc, p));
   // 부칙 개정 지시가 가리키는 부칙 조 — “법률 제12345호 … 부칙 제2조 중 “A”를 “B”로 한다.”
   const addenda = ops.map((o, i) => ({ o, i })).filter(({ o }) => o.type === 'unknown' && /^부칙 개정 지시/.test(o.why ?? '')).map(({ o, i }) => {
-    const m = o.text.match(/^(.*?)부\s*칙\s*(?:\([^()]*\)\s*)?(제\d+조.*)$/);
+    const m = o.text.match(/^(.*?)부\s*칙\s*(?:\([^()]*\)\s*)?(제\d+[조항].*)$/);
     const no = m?.[1].match(/제\s*(\d+)\s*호/)?.[1] ?? null;
     let sub = [];
-    try { if (m) sub = parseInstruction(m[2]).ops; } catch { sub = []; }
+    // 조 없는 부칙의 항(“부칙 제2항 중 …”)은 조를 붙여 읽고 다시 뗀다
+    const bare = /^제\d+항/.test(m?.[2] ?? '');
+    try { if (m) sub = parseInstruction((bare ? '제1조' : '') + m[2]).ops; } catch { sub = []; }
+    if (bare) sub = sub.map((s) => (s.loc ? { ...s, loc: { ...s.loc, jo: 0 } } : s));
     return { i, no, sub };
   });
   const addendaFor = (c) => {
@@ -700,7 +824,7 @@ export function verifyBill(amend, table) {
     // “제5조부터 제6조까지를 각각 삭제한다.” — 사이의 가지번호 조(제5조의2)ㆍ호도 그 범위에 들어 있다(2026. 12. 22.)
     if (c.kind === 'delete' && c.loc && !headName(c) && inDeletedRange(c.loc)) return;
     // 별표·서식 행(조문 위치 없음)은 개정문의 별표·서식 지시 몫 — 첨부라 글자로는 대조하지 않는다
-    if (!c.loc && ops.some((o) => o.type === 'annex') && /^\[?\s*별(?:표|지)/.test(describeChange(c))) return;
+    if (/^별(?:표|지)/.test(c.loc?.doc ?? '') && ops.some((o) => o.type === 'annex')) return;
     // 부칙 머리 행 아래의 조(부칙 조) — 부칙 개정 지시가 가리키는 조만 그 지시 몫. 문구 개정(“… 중 “A”를 “B”로”)이면 적용해 대조,
     //   다른 꼴은 대조하지 않는다(부칙은 대조하지 않는다고 이미 경고함). 지시가 가리키지 않는 조는 아래에서 “대비표에만 있는 변경”
     if (/^부칙/.test(c.loc?.doc ?? '') && addenda.length) {
@@ -772,7 +896,8 @@ function lint(ops, changes, add) {
     for (let k = 1; k < hangs.length; k++) if (hangs[k] !== hangs[k - 1] + 1) add('warn', `${locKey(op.loc)} 신설 본문의 항 번호가 이어지지 않습니다`, { ops: [i], detail: hangs.map((n) => CIRCLED[n - 1]).join(' ') });
     // 신설 조가 스스로 가리키는 '제N항'이 실제 항 수를 넘는지
     if (op.loc.hang === 0 && hangs.length) {
-      const body = op.body.join(' ').replace(/제\d+조(?:의\d+)?(?:제\d+항)?/g, '');
+      // “제2조제1항 및 제3항”, “같은 조 제3항”은 다른 조의 항이다
+      const body = op.body.join(' ').replace(/(?:제\d+조(?:의\d+)?|같은\s*(?:조|법|영|규칙))(?:\s*제\d+항(?:제\d+호)?(?:\s*각\s*호(?:\s*외의\s*부분)?)?(?:\s*(?:본문|단서|전단|후단))?(?:(?:\s*(?:및|또는|부터|와|과|[ㆍ·‧∙・]|,)\s*)제\d+항(?:제\d+호)?(?:\s*각\s*호(?:\s*외의\s*부분)?)?(?:\s*(?:본문|단서|전단|후단))?)*)?/g, '');
       for (const m of body.matchAll(/제(\d+)항/g)) if (+m[1] > hangs.length) add('warn', `${locKey(op.loc)} 본문이 없는 항(제${m[1]}항)을 가리킵니다`, { ops: [i] });
     }
   });

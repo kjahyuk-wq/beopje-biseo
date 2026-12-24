@@ -56,6 +56,8 @@ export function coverage(items, draft) {
     else if (found.length || partly.length) { cover = '확인'; why = [partly.length ? `${partly.join(', ')}${eunNeun(partly.at(-1))} 틀만 있고 ○ 자리를 아직 채우지 않았습니다.` : '', words.some((w) => !found.includes(w) && !partly.includes(w)) ? `세부 담을 것 가운데 ${((x) => x.join(', ') + iGa(x.at(-1)))(words.filter((w) => !found.includes(w) && !partly.includes(w)))} 보이지 않습니다${blankOnly.length ? '(빈 틀에만 있음)' : ''}.` : ''].filter(Boolean).join(' '); }
     else if (blankOnly.length) { cover = '빠짐'; why = `${blankOnly.join(', ')}${eunNeun(blankOnly.at(-1))} 빈 틀(○○)만 있고 내용을 쓰지 않았습니다.${it.kind === 'must' ? ' 꼭 담을 것이니 채우세요.' : ''}`; }
     else { cover = '빠짐'; why = it.kind === 'must' ? '꼭 담을 것인데 조문에 없습니다.' : it.kind === 'cond' ? '해당하면 담을 것인데 조문에 없습니다 — 해당하는지 확인하세요.' : '정할 수 있는 것이라 참고로만 알립니다(정책 판단).'; }
+    // 끈 항목은 다른 조에 같은 낱말(“운영”)이 있다고 담은 것이 아니다 — 맡긴 조를 인용한 조문이 있을 때만 담음(2026. 12. 24.)
+    if (it.on === false && !cited.size && cover === '담음') { cover = '빠짐'; why = '초안에 넣지 않기로 한 사항입니다. 같은 낱말이 다른 조에 있을 뿐입니다.'; }
     const level = cover === '담음' ? null : cover === '확인' ? 'warn' : MISSING_LEVEL[it.kind];
     return { id: it.id, at: it.at, kind: it.kind, cover, level, why, articles: where, basis: COVER_BASIS };
   });

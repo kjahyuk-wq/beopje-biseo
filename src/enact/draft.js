@@ -2,10 +2,9 @@
  * 조례 제정안 초안 (LLM) — 목적 + 상위법 위임 조항(L#) + 다른 시·도 유사 조례(S#)만 근거로
  * 조문 체계와 조문을 쓴다. 조마다 참고한 근거 번호를 단다.
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ROOT } from '../config.js';
+import { ROOT, writeWhole, readWhole } from '../config.js';
 import { checkRequired } from '../llm/index.js';
 import { tocMatrix } from './reference.js';
 import { resolveHome } from '../home.js';
@@ -111,13 +110,13 @@ export async function draftEnactment({ name, purpose }, refs, llm) {
   const key = crypto.createHash('sha1').update(JSON.stringify([llm.name, llm.model, SYSTEM, user, schema])).digest('hex');
   const f = path.join(CACHE_DIR, key + '.json');
   let res;
-  if (fs.existsSync(f)) res = { ...JSON.parse(fs.readFileSync(f, 'utf8')), cached: true };
+  const kept = readWhole(f);
+  if (kept) res = { ...kept, cached: true };
   else {
     res = await llm.generateJson({ system: SYSTEM, user, schema, name: 'ordinance_enactment' });
     const problems = checkRequired(res.data, ENACT_SCHEMA);
     if (problems.length) throw new Error(`LLM 응답 형식 오류: ${problems.slice(0, 3).join('; ')}`);
-    fs.mkdirSync(CACHE_DIR, { recursive: true });
-    fs.writeFileSync(f, JSON.stringify(res));
+    writeWhole(f, JSON.stringify(res));
   }
   const ids = new Set(['P', ...refs.laws.flatMap((l) => l.provisions.map((p) => p.id)), ...refs.similar.map((s) => s.id)]);
   const d = res.data;

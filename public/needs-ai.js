@@ -8,6 +8,7 @@ export function jobNeedsAi(type, p = {}) {
   // 이어서 고치기에서 지시만 뺀 것(고칠 글 없음)은 남은 지시로 다시 만들 뿐 AI를 부르지 않는다
   if (type === 'amend') return !p.edits && !(p.base != null && !String(p.intent ?? '').trim());
   if (type === 'enact') return !p.inspect && !p.selfcheckAll && !p.delegate; // 조례 만들기 도우미는 규칙으로만
+  if (type === 'review' && p.base != null) return false; // 고른 의견으로 서식만 다시 채운다
   if (type === 'review') return p.opinion !== false || !!p.amend;
   return false;
 }

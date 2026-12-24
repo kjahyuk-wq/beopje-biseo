@@ -64,6 +64,8 @@ export function parseLocAt(s, ctx) {
   if ((m = s.match(/^같은 호(?:\s*([가나다라마바사아자차카타파하])목)?/))) {
     return { loc: { ...upTo(ctx, 'ho'), mok: m[1] ? mokNum(m[1]) : 0 }, len: m[0].length };
   }
+  // “제8조제2호가목 중 “A”를 “B”로 하고, 같은 목 중 “C”를 삭제한다” (2026. 12. 23.)
+  if (ctx.mok && (m = s.match(/^같은 목(?![가-힣])/))) return { loc: { ...ctx }, len: m[0].length };
   return null;
 }
 

@@ -135,7 +135,7 @@ $('#aBody').addEventListener('submit', async (e) => {
   const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
   const item = sel; // 보내는 사이 다른 항목을 고를 수 있다
   const r = await api('/api/opinions', { item, reason: new FormData(e.target).get('r'), text, dept: $('#opDept').value.trim() });
-  if (!r.ok) { btn.disabled = false; if (sel === item) $('#opMsg').textContent = r.error || '보내지 못했습니다.'; else alert(r.error || '의견을 보내지 못했습니다.'); return; }
+  if (!r.ok) { btn.disabled = false; if (sel === item) { $('#opMsg').textContent = r.error || '보내지 못했습니다.'; $('#opText')?.focus(); } else alert(r.error || '의견을 보내지 못했습니다.'); return; }
   extra.delete(item);
   if (sel !== item) { load(); renderC(); return; }
   formOpen = false;
@@ -194,7 +194,7 @@ $('#tab-b').addEventListener('click', async (e) => {
   if (!why) { msg.textContent = act === 'undo' ? '되돌리는 사유를 적어 주세요.' : '검토 사유를 적어 주세요.'; return; }
   e.target.disabled = true;
   const at = [...document.querySelectorAll('#bWait .rv')].indexOf(box);
-  const r = await api('/api/opinions/decide', { item: box.dataset.id, action: act, why });
+  const r = await api('/api/opinions/decide', { item: box.dataset.id, action: act, why, ...(act === 'undo' ? {} : { seen: itemOf(box.dataset.id)?.waiting }) });
   if (r.status === 401) { setToken(null); renderB(); $('#bLockMsg').textContent = '검토가 닫혔습니다. 관리자 암호로 다시 여세요.'; return; }
   if (!r.ok) { e.target.disabled = false; msg.textContent = r.error || '처리하지 못했습니다.'; return; }
   await load();

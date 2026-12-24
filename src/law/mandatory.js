@@ -33,7 +33,7 @@ export const SOURCE = {
 const HEAD = ['법령명', '법령조문', '공포일', '시행일', '지자체명', '개선여부', '자치법규명', '조문', '공포일', '시행일'];
 
 /**
- * 마련현황 표에서만 쓰는 기관 코드 — 자치법규 검색(REGIONS.org)에서는 아직 확인하지 않은 코드라 따로 둔다.
+ * 마련현황 표에서 쓰는 기관 코드 — 자치법규 검색(REGIONS.org)과 같은 코드임을 2026. 12. 23. 확인.
  * 전남광주통합특별시: 법제처 ‘지자체별 마련현황’ 목록(ordinDeleArea.do)에 6130000으로 있고, 표 한 개에 본청과 시·군·구 27곳이
  * 모두 든다(2026. 12. 16. 확인: 6,901줄, 마련 6,333줄). 옛 광주광역시(6290000)·전라남도(6460000)는 ‘(구)’ 표로 따로 남아 있다.
  */
@@ -147,6 +147,8 @@ const busy = new Map(); // 시·도 → 받는 중인 약속(같은 때 두 번 
  */
 export async function refreshMandatory(sidoKey, { force = false, get = lawGet, now = new Date() } = {}) {
   if (process.env.MANDATORY === '0' && get === lawGet) throw new Error('필수 자치법규 마련현황을 받지 않도록 설정되어 있습니다(MANDATORY=0).');
+  // 저장본만 쓰는 PCㆍ시험(LAW_OFFLINE)에서는 받지 않는다(2026. 12. 23.)
+  if (process.env.LAW_OFFLINE && get === lawGet) throw new Error('법제처 저장본만 쓰는 설정(LAW_OFFLINE)이라 필수 자치법규 마련현황을 새로 받지 않습니다.');
   const today = kstToday();
   const old = loadMandatory(sidoKey);
   if (!force && old?.fetchedDay === today) return old;

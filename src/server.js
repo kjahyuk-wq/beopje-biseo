@@ -29,13 +29,17 @@
  * 작업을 시작할 때 요청 머리로 보낸다 — 그 작업이 도는 동안 메모리에만 두고 파일·기록·응답에 적지 않는다 (src/llm/personal.js). 기본은 이 PC에서만 접속(127.0.0.1) — HOST=0.0.0.0이면 내부망 공유.
  */
 import { verdict } from './report/html.js';
+import { h as escHtml } from './report/style.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { exec } from 'node:child_process';
-import { ROOT, loadEnv, kstToday } from './config.js';
+import { ROOT, loadEnv, kstToday, writeWhole } from './config.js';
+import { keepDays, keepSince, keepTicked, expiries, pruneJobs, pruneOrphans, pruneAnswers } from './keep.js';
+import { llmCacheDir } from './llm/cache.js';
 import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess, requestAllowed, clientIp } from './security.js';
 import { llmFromEnv, llmFrom } from './llm/index.js';
 import { searchOrgDirectives } from './law/elis.js';
@@ -45,7 +49,7 @@ import { structureOrdinance } from './ordinance/structure.js';
 import { getHome, resolveHome } from './home.js';
 import { readWatch, buildWatch, checkupDayOf } from './law-watch.js';
 import { readPre, buildPre } from './prewatch.js';
-import { loadAuthor } from './opinion/index.js';
+import { loadAuthor, opinionRecord, rewriteOpinions } from './opinion/index.js';
 import { runReview } from './pipeline/review.js';
 import { aiModeLine } from './llm/replay.js';
 import { jobNeedsAi } from '../public/needs-ai.js';
@@ -64,17 +68,20 @@ import { renderCheckupReport, renderFixReport } from './report/checkup-html.js';
 import { deptSheetXlsx } from './checkup/dept-sheet.js';
 import { refreshMandatory, loadMandatory, mandatoryView, placeOfHome } from './law/mandatory.js';
 import { refreshNotices, loadNotices, queryNotices, noticePlaces, noticesRss, noticesIcs, noticeMatcher } from './law/notices.js';
+import { loadDepts, parseDeptSheet, saveDepts, clearDepts, withDepts, replyOf, replyCount } from './checkup/dept-map.js';
+import { fixPlaces } from './checkup/fix.js';
 import { runFixInWorker } from './checkup/fix-worker.js';
 import { buildStats, batchResult, localCoverage, snapshotSigungu } from './checkup/stats.js';
 import { saveHistory, backfillHistory, freshMarks, weeklyChanges } from './checkup/history.js';
 import { ALL_REGIONS, defaultRegions } from './enact/reference.js';
-import { orgSettings, orgSetting, singleOrg, saveSettings, saveOrg, setOrgKey, keyedOrgs, canEditOrg, adminEnabled, login, logout, adminOf, adminPeek, checkBasics, checkProcedure, checkLlm, checkHours, llmPublic, usage, DEFAULT_HOURS } from './admin.js';
+import { orgSettings, orgSetting, singleOrg, saveSettings, saveOrg, setOrgKey, keyedOrgs, canEditOrg, adminEnabled, login, logout, adminOf, adminPeek, checkBasics, BASICS, checkProcedure, checkLlm, checkHours, llmPublic, usage, DEFAULT_HOURS } from './admin.js';
 import { runWithContext, currentContext, runWithAi, currentAi, runAsExample } from './context.js';
 import { aiOffBy, byokBases, readPersonalAi, personalProvider, testAi, redactor, plainAiError, DEFAULT_MODEL } from './llm/personal.js';
 import { runCheckupInWorker } from './checkup/worker.js';
 import { loadOrgProcedure, defaultOrgProcedure } from './procedure/org-rules.js';
 import { shownSteps } from './procedure/index.js';
 import { validNoticeDate } from './notice/index.js';
+import { pointsWithout } from './ordinance/place-check.js';
 import { upstreamCheck } from './upstream/index.js';
 import { jobFingerprint, sameRunningJob } from './job-key.js';
 import { REASONS, KIND_LABEL, LIMITS, itemsOf, rateOk, submitOpinion, decide, syncRevive, overlayFor, listFor, logRows, toCsv } from './opinions.js';
@@ -105,8 +112,22 @@ const fileSafe = (s) => String(s).replace(/[\\/:*?"<>|.]+/g, '').trim().replace(
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.hwpx': 'application/hwp+zip', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.pdf': 'application/pdf', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
 
+// 글(HTMLㆍJSㆍCSSㆍJSON)은 압축해 보낸다 — 첫 화면 376KB를 날것으로 보내 내부망ㆍ원격에서 느렸다(2026. 12. 23.). 이미 압축된 한글ㆍ엑셀ㆍ그림은 그대로
+const GZIP_TYPE = /^(?:text\/|application\/json|image\/svg)/;
+const takesGzip = (req) => /(?:^|,)\s*gzip\s*(?:;\s*q=(?!0(?:\.0*)?\s*(?:,|$))[\d.]+\s*)?(?:,|$)/i.test(String(req?.headers?.['accept-encoding'] ?? ''));
 function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...extra });
+  if (GZIP_TYPE.test(type) && takesGzip(res.req)) {
+    const raw = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body) ?? '');
+    body = raw;
+    // 큰 보고서(수십 MB)는 뒤에서 압축한다 — 누르는 동안 다른 요청이 멈추지 않게
+    if (raw.length > 2e6) { zlib.gzip(raw, { level: 5 }, (e, z) => finishSend(res, status, e ? raw : z, type, e ? extra : { ...extra, 'content-encoding': 'gzip', vary: 'accept-encoding' })); return; }
+    if (raw.length > 1400) { body = zlib.gzipSync(raw, { level: 5 }); extra = { ...extra, 'content-encoding': 'gzip', vary: 'accept-encoding' }; }
+  }
+  finishSend(res, status, body, type, extra);
+}
+function finishSend(res, status, body, type, extra) {
+  if (res.destroyed) return;
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', ...extra });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 function readBody(req, limit = MAX_BODY) {
@@ -145,6 +166,27 @@ function serveFile(res, file, { download = false, sandbox = false } = {}) {
   send(res, 200, fs.readFileSync(file), TYPES[ext] ?? 'application/octet-stream', extra);
 }
 
+/**
+ * 화면 파일(public) — 압축한 것을 메모리에 두고, 브라우저가 가진 것과 같으면 304로 답한다.
+ * no-cache는 ‘쓰기 전에 꼭 물어보라’는 뜻이라 새 판을 올리면 바로 새 파일을 받는다. 보고서ㆍ결과 파일은 예전처럼 저장하지 않는다(no-store)
+ */
+const publicCache = new Map();
+function servePublic(req, res, file) {
+  const st = file && fs.statSync(file, { throwIfNoEntry: false });
+  if (!st?.isFile()) return send(res, 404, { error: '없는 파일' });
+  let c = publicCache.get(file);
+  if (!c || c.mtimeMs !== st.mtimeMs || c.size !== st.size) {
+    const raw = fs.readFileSync(file), type = TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+    c = { mtimeMs: st.mtimeMs, size: st.size, raw, type, gz: GZIP_TYPE.test(type) && raw.length > 1400 ? zlib.gzipSync(raw, { level: 9 }) : null, etag: `W/"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20)}"` };
+    publicCache.set(file, c);
+  }
+  const head = { 'content-type': c.type, 'cache-control': 'no-cache', etag: c.etag, vary: 'accept-encoding', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN' };
+  if (String(req.headers['if-none-match'] ?? '').split(',').some((x) => x.trim() === c.etag)) { res.writeHead(304, head); return res.end(); }
+  const gz = c.gz && takesGzip(req);
+  res.writeHead(200, gz ? { ...head, 'content-encoding': 'gzip' } : head);
+  res.end(gz ? c.gz : c.raw);
+}
+
 function status() {
   let llm = null, llmError = null;
   try { const l = llmFromEnv(); if (l) llm = { provider: l.name, model: l.model }; } catch (e) { llmError = e.message; }
@@ -171,6 +213,8 @@ function operatorOf(org) {
 
 /* ── 작업 ─────────────────────────────────────────── */
 
+// 결과 화면의 의견 고르기 — 법안마다 의견 한 줄씩(번호는 opinions.json의 차례)
+const opinionList = (list, drop = new Set()) => list.map((b, i) => ({ title: b.name ?? b.title, rows: b.rows.map((r, k) => ({ id: `${i}-${k}`, ...(drop.has(`${i}-${k}`) ? { off: true } : {}), label: String(r.label ?? '').trim() || clip(r.provision ?? '', 40), what: clip(r.revision ?? '', 90), why: clip(r.reason ?? '', 160) })) }));
 function listOutputs(dir, id) {
   const out = [];
   const walk = (d) => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p); else out.push(p); } };
@@ -190,7 +234,7 @@ const stepsBrief = (pr, notice) => shownSteps(pr, notice?.council).map((s) => ({
 // ai: 이 작업이 AI를 무엇으로 썼나 — 'mine'(내 키) · 'server'(서버 키) · 'saved'(저장된 AI 답) · null(AI 안 씀). 키 글자는 어디에도 적지 않는다
 const META = ['id', 'type', 'title', 'org', 'owner', 'status', 'log', 'result', 'error', 'started', 'finished', 'ai'];
 function saveJob(job) {
-  try { fs.writeFileSync(path.join(job.dir, 'job.json'), JSON.stringify(Object.fromEntries(META.map((k) => [k, job[k]])))); } catch { /* 기록 실패는 작업에 영향 없음 */ }
+  try { writeWhole(path.join(job.dir, 'job.json'), JSON.stringify(Object.fromEntries(META.map((k) => [k, job[k]])))); } catch { /* 기록 실패는 작업에 영향 없음 */ }
 }
 function loadJobs() {
   if (!fs.existsSync(JOBS)) return;
@@ -200,7 +244,7 @@ function loadJobs() {
     try {
       const j = JSON.parse(fs.readFileSync(f, 'utf8'));
       const cut = j.status === 'running';
-      jobs.set(id, { ...j, dir: path.join(JOBS, id), status: cut ? 'error' : j.status, error: cut ? '서버가 꺼져 중단됨' : j.error });
+      jobs.set(id, { ...j, dir: path.join(JOBS, id), status: cut ? 'error' : j.status, error: cut ? '서버가 꺼져 중단됨' : j.error, ...(cut ? { finished: j.finished ?? fs.statSync(f).mtimeMs } : {}) }); // 중단된 작업의 걸린 시간이 볼 때마다 늘지 않게 마지막 기록 때를 끝으로
     } catch { /* 깨진 기록은 건너뜀 */ }
   }
 }
@@ -211,7 +255,48 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
   // 진행 막대용 — 어느 단계의 몇 번째인지(건강검진·자가진단처럼 오래 걸리는 작업만 알린다). 저장하지 않고 도는 동안만 화면에 준다
   const progressOf = (kind) => (stage, done = 0, total = 0, part = null) => { job.progress = { kind, stage, done, total, ...(part ? { part } : {}) }; };
   const url = (p) => `/jobs/${job.id}/${path.relative(outDir, p).split(path.sep).map(encodeURIComponent).join('/')}`;
-  if (job.type === 'review') {
+  if (job.type === 'review' && params.base) {
+    // 고른 의견으로 다시 만들기 — 앞 작업이 남긴 의견(opinions.json)으로 서식만 다시 채운다(AI 안 부름). 앞 작업은 그대로 남는다
+    const from = jobs.get(String(params.base));
+    const list = JSON.parse(fs.readFileSync(path.join(from.dir, 'opinions.json'), 'utf8'));
+    const drop = new Set((Array.isArray(params.drop) ? params.drop : []).map(String).filter((x) => /^\d+-\d+$/.test(x)));
+    // 서식 파일을 이 작업 폴더로 옮겨 적는다 — 앞 작업을 지워도 또 다시 만들 수 있게
+    for (const b of list) { const to = inside(inputDir, b.form), src = inside(path.join(from.dir, 'input'), b.form); if (!to || !src) throw new Error('검토의견 서식을 찾지 못했습니다'); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(src, to); }
+    const made = rewriteOpinions(list, inputDir, path.join(outDir, 'opinions'), { drop });
+    const files = made.filter(Boolean);
+    const gone = list.flatMap((b, i) => b.rows.filter((_, k) => drop.has(`${i}-${k}`)).map((r) => (list.length > 1 ? `${b.name ?? b.title} ` : '') + (String(r.label ?? '').trim() || clip(r.provision ?? '', 40))));
+    const kept = list.reduce((n, b) => n + b.rows.length, 0) - gone.length;
+    // 의견은 모두 남긴다 — 뺀 것도 다음에 다시 넣을 수 있게
+    writeWhole(path.join(job.dir, 'opinions.json'), JSON.stringify(list));
+    log(`의견 ${kept}건으로 검토의견서 ${files.length}개를 다시 만들었습니다${gone.length ? ` (뺀 의견: ${gone.join(', ')})` : ''}`);
+    // 보고서와 나머지 파일은 옮겨 적고 주소를 이 작업으로 — 앞 작업을 지워도 열린다
+    const old = from.result ?? {}, fromOut = path.join(from.dir, 'output');
+    const here = (u) => String(u ?? '').replaceAll(`/jobs/${from.id}/`, `/jobs/${job.id}/`);
+    if (fs.existsSync(fromOut)) fs.cpSync(fromOut, outDir, { recursive: true, filter: (p) => p !== path.join(fromOut, 'opinions') });
+    // 처음 보고서는 따로 둔다 — 몇 번을 다시 만들어도 처음 것에서 고친다
+    const base = [path.join(from.dir, 'report.base.html'), path.join(fromOut, 'report.html')].find((f) => fs.existsSync(f));
+    if (base) {
+      let page = here(fs.readFileSync(base, 'utf8'));
+      fs.writeFileSync(path.join(job.dir, 'report.base.html'), page);
+      list.forEach((b, i) => {
+        if (!b.out) return;
+        const was = escHtml(url(path.join(outDir, 'opinions', b.out)));
+        const link = `<a href="${was}" download>${escHtml(b.out)}</a>`;
+        page = page.replaceAll(link, () => (made[i] ? `<a data-op href="${escHtml(url(made[i]))}" download>${escHtml(path.basename(made[i]))}</a>` : '의견을 모두 빼 만들지 않음'));
+      });
+      const say = `담당자가 고른 의견 ${kept}건으로 회신 파일을 다시 만들었습니다(${kstToday().replace(/^(\d+)-0?(\d+)-0?(\d+).*$/, '$1. $2. $3.')}).${gone.length ? ` 뺀 의견 ${gone.length}건: ${gone.join(', ')}. 아래 목록에는 뺀 의견도 남아 있습니다.` : ''}`;
+      page = page.replace(page.includes('<main') ? /<main\b[^>]*>/ : /<body\b[^>]*>/, (m) => `${m}<p style="margin:12px 0;padding:10px 14px;border:1px solid #bfd0ec;background:#edf3fc">${escHtml(say)}</p>`);
+      fs.writeFileSync(path.join(outDir, 'report.html'), page);
+    }
+    const bills = (old.bills ?? []).map((b, n) => {
+      const i = list.findIndex((x) => x.n === n);
+      if (i < 0) return b;
+      const left = list[i].rows.filter((_, k) => !drop.has(`${i}-${k}`)).length;
+      return { ...b, verdict: left ? `회신 필요 ${left}건` : '의견을 모두 뺌' };
+    });
+    job.title = `${String(from.title).replace(/ \(다시 만듦\)$/, '')} (다시 만듦)`;
+    job.result = { report: base ? here(old.report) : null, files: [...files.map((f) => hwpxFile(f, url)), ...(old.files ?? []).filter((f) => !/^\[검토의견\]/.test(f.name)).map((f) => ({ ...f, url: here(f.url) }))], bills, opinions: opinionList(list, drop) };
+  } else if (job.type === 'review') {
     const results = await runReview({
       target: inputDir, impact: params.impact === false ? null : (params.scope ?? 'all'), amend: !!params.amend,
       opinionDir: params.opinion === false ? null : path.join(outDir, 'opinions'), amendDir: path.join(outDir, 'amend'),
@@ -222,11 +307,14 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
       const bad = job.log.map((x) => x.m).filter((m) => m.startsWith('✗ ')).map((m) => m.slice(2));
       throw new Error(`올린 파일에서 의안원문을 찾지 못했습니다 — 신·구조문대비표가 있는 부처 의안원문 한글 파일(.hwpx·.hwp)을 올리세요${bad.length ? ` (${clip(bad.join(' / '), 160)})` : ''}`);
     }
+    const kept = opinionRecord(results, inputDir);
+    if (kept.length) writeWhole(path.join(job.dir, 'opinions.json'), JSON.stringify(kept));
     const fails = (r) => [r.impact?.error && `영향 조례 찾기 — ${r.impact.error}`, (r.opinion?.ai?.error ?? r.opinion?.error) && `의견 초안 — ${r.opinion.ai?.error ?? r.opinion.error}`].filter(Boolean);
     job.result = {
       report: `/jobs/${job.id}/report.html`,
       files: listOutputs(outDir, job.id).filter((f) => f.kind === 'hwpx' || (f.group === 'amend' && f.kind === 'html')),
       bills: results.map((r) => ({ title: r.bill.title ?? r.file, verdict: r.opinion?.rows?.length ? `회신 필요 ${r.opinion.rows.length}건` : r.bill.meta?.promulgated ? '공포됨' : fails(r).length ? '확인 필요 — 일부 단계 실패' : r.check.summary.mode === 'guideline' ? '대조 안 함 (개정문 없는 지침·행정규칙형)' : verdict(r).key === 'check' ? '회신 여부 확인' : '의견 없음', ordinances: r.impact?.ordinances?.length ?? 0, fail: fails(r) })),
+      ...(kept.length ? { opinions: opinionList(kept) } : {}),
     };
     if (results.length) job.title = `의견조회 ${results[0].bill.title ?? results[0].bill.lawName ?? results[0].file}${results.length > 1 ? ` 외 ${results.length - 1}건` : ''}`;
   } else if (job.type === 'amend') {
@@ -239,9 +327,10 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const dropped = base ? base.edits.filter((_, i) => drop.has(i)) : [];
     if (base && drop.size) base = { ...base, edits: base.edits.filter((_, i) => !drop.has(i)) };
     if (dropped.length) log(`이어서 고치기: 앞선 지시 ${dropped.length}건을 뺐습니다`);
+    if (base && !base.edits.length && !params.intent?.trim()) throw new Error('지시를 모두 빼면 개정안이 남지 않습니다. 남길 지시를 하나 이상 두거나, 새로 고칠 것을 적어 주세요.');
     // 빼기만 하면 AI를 부르지 않는다 — 남은 지시로 다시 만든다
     const onlyDrop = base && !params.intent?.trim();
-    const edits = onlyDrop ? { edits: base.edits, summary: base.summary, reason: base.reason, addenda: base.addenda } : params.edits ?? null;
+    const edits = onlyDrop ? { edits: base.edits, summary: base.summary, reason: base.reason, addenda: base.addenda, mainPoints: pointsWithout(base.mainPoints, base.edits, dropped) } : params.edits ?? null;
     const { st, draft, pkg } = await runAmend({ dropped, query: params.ordinance, intent: onlyDrop ? '' : params.intent ?? '', billPath: billFile, upstream: params.upstream ? String(params.upstream).slice(0, 120) : null, edits, ...(onlyDrop ? { editsFrom: '이어서 고치기(지시 빼기)' } : { base }), outDir, noticeDate: validDate(params.noticeDate) ?? validDate(base?.noticeDate), log });
     // 요청 기록 — 요청마다 무엇이 바뀌었는지 한 줄
     const mi = draft.mergeInfo;
@@ -251,7 +340,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const asked = onlyDrop ? `지시 빼기: ${dropped.map(editLabel).join(', ')}` : params.upstream ? `「${clip(params.upstream, 40)}」 개정 반영` : clip(params.intent ?? '', 300) || (params.edits ? '수정 지시 파일' : '');
     const history = [...(base?.history ?? []), { asked, note }];
     // 다음에 이어서 고칠 수 있게 이번 수정 지시를 남긴다
-    if (pkg) fs.writeFileSync(path.join(job.dir, 'edits.json'), JSON.stringify({ ordinance: params.ordinance, edits: draft.edits.map(toEdit), reason: draft.reason ?? '', summary: draft.summary ?? '', addenda: draft.addenda ?? [], history, noticeDate: validDate(params.noticeDate) ?? validDate(base?.noticeDate) ?? null }));
+    if (pkg) writeWhole(path.join(job.dir, 'edits.json'), JSON.stringify({ ordinance: params.ordinance, edits: draft.edits.map(toEdit), reason: draft.reason ?? '', summary: draft.summary ?? '', addenda: draft.addenda ?? [], mainPoints: draft.mainPoints ?? [], history, noticeDate: validDate(params.noticeDate) ?? validDate(base?.noticeDate) ?? null }));
     const deviations = (draft.deviations ?? []).map((d) => ({ ...d, basis: DRAFTING_BASIS[d.rule] ?? null, revert: revertRequest(d) }));
     // 같은 조례를 두 번 고쳐도 구분되게 — 요청 앞부분(상위법 반영이면 그 법)을 붙인다
     const what = params.upstream ? `「${clip(params.upstream, 30)}」 개정 반영` : clip(params.intent || draft?.summary || '');
@@ -307,9 +396,11 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     // 바뀐 것 알림 — 지난 검진 기록과 견줘 새로 생긴 곳에 ‘새로’ 표시를 달고, 이번 결과를 기록에 남긴다(out/stats/history)
     backfillHistory(r.home.org, { jobsDir: JOBS });
     // 부서별 배정표(엑셀)도 같은 폴더에 — 보고서의 ‘부서별 배정표’ 단추가 이 파일을 가리킨다
+    // 항목 변환은 한 번만 — 엑셀·보고서·숫자 칸이 함께 쓴다
+    const fresh = freshMarks(r), local = localCoverage(r), items = withDepts(checkupItems(r, { fresh, local, places: fixPlaces(r) }), loadDepts(r.home.org));
     const deptName = `${fileSafe(r.home.org)}_부서별배정표_${r.date}.xlsx`;
-    try { fs.writeFileSync(path.join(outDir, deptName), deptSheetXlsx(r, { fresh: freshMarks(r), local: localCoverage(r) })); } catch (e) { log(`부서별 배정표를 만들지 못했습니다 — ${e.message}`); }
-    fs.writeFileSync(html, renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: encodeURIComponent(deptName), noticesFor: noticeMatcher(loadNotices(), { exceptOrg: r.home?.org }) }));
+    try { fs.writeFileSync(path.join(outDir, deptName), deptSheetXlsx(r, { items })); } catch (e) { log(`부서별 배정표를 만들지 못했습니다 — ${e.message}`); }
+    fs.writeFileSync(html, renderCheckupReport(r, { local, fresh, items, deptHref: encodeURIComponent(deptName), noticesFor: noticeMatcher(loadNotices(), { exceptOrg: r.home?.org }) }));
     fs.writeFileSync(path.join(outDir, 'checkup.json'), JSON.stringify(r));
     saveHistory(r, { via: 'job', jobId: job.id });
     // 의견·해제 — 해제해 둔 항목의 근거 법령이 그 뒤 바뀌었으면 해제를 풀어 다시 올린다(이력에 ‘자동 되살림’)
@@ -317,10 +408,11 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     job.title = `${r.home.org} 조례 건강검진`;
     const s = r.summary, t = s.byType;
     // 화면 숫자 칸은 보고서 맨 위 세 칸과 같은 수 — 같은 항목 변환으로 센다(src/report/checkup-items.js)
-    const bc = bucketCounts(checkupItems(r));
+    const bc = bucketCounts(items);
     job.result = {
       report: url(html),
-      checkup: { buckets: { 1: bc[1], 2: bc[2], 3: bc[3] }, unsure: bc.fold, ordinances: r.ordinances, kinds: r.kinds ?? null, citations: r.citations, laws: r.laws, high: s.high, medium: s.medium, gaps: s.gaps, gapsMust: s.gapsMust, gapsAsk: s.gapsAsk ?? 0, gapsOtherName: s.gapsOtherName ?? 0, gapsRest: s.gapsRest ?? 0, ordinancesHit: s.ordinancesHit, renamed: t.renamed, notFound: t.notFound, articles: t.missingArticle + t.deletedArticle + t.deletedPart + t.missingPart + (t.changedPart ?? 0) + (t.changedArticle ?? 0) + (t.movedPart ?? 0), local: t.localMissing, fixable: s.fixable ?? 0, partial: !!r.home.partial, truncated: !!r.truncated, selfRefs: selfRefCount(r.selfRefs) /* 조례 안 인용(참고) — 위 숫자와 따로 */, terms: termCount(r.terms) /* 용어·충돌(규칙) — 위 숫자와 따로 */, directives: !r.directives ? null : r.directives.error ? { error: true } : { count: r.directives.count, places: r.directives.issues.length ? new Set(r.directives.issues.map(placeKey)).size : 0 } /* 훈령·예규(ELIS) — 위 숫자와 따로 */ },
+      ...(fs.existsSync(path.join(outDir, deptName)) ? { files: [{ kind: 'xlsx', name: deptName, url: url(path.join(outDir, deptName)) }] } : {}),
+      checkup: { buckets: { 1: bc[1], 2: bc[2], 3: bc[3] }, unsure: bc.fold, snapshot: !!r.dataSnapshot, ordinances: r.ordinances, kinds: r.kinds ?? null, citations: r.citations, laws: r.laws, high: s.high, medium: s.medium, gaps: s.gaps, gapsMust: s.gapsMust, gapsAsk: s.gapsAsk ?? 0, gapsOtherName: s.gapsOtherName ?? 0, gapsRest: s.gapsRest ?? 0, ordinancesHit: s.ordinancesHit, renamed: t.renamed, notFound: t.notFound, articles: t.missingArticle + t.deletedArticle + t.deletedPart + t.missingPart + (t.changedPart ?? 0) + (t.changedArticle ?? 0) + (t.movedPart ?? 0), local: t.localMissing, fixable: s.fixable ?? 0, partial: !!r.home.partial, truncated: !!r.truncated, selfRefs: selfRefCount(r.selfRefs) /* 조례 안 인용(참고) — 위 숫자와 따로 */, terms: termCount(r.terms) /* 용어·충돌(규칙) — 위 숫자와 따로 */, directives: !r.directives ? null : r.directives.error ? { error: true } : { count: r.directives.count, places: r.directives.issues.length ? new Set(r.directives.issues.map(placeKey)).size : 0 } /* 훈령·예규(ELIS) — 위 숫자와 따로 */ },
     };
   } else if (job.type === 'fix') {
     // from: 'batch' — 새벽 예약 검진(저장된 결과)으로. 알림판 ‘법이 바뀌었습니다’의 정비안 단추(src/law-watch.js)
@@ -334,7 +426,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const { bulk, fix, fallback: ffb } = await runFixInWorker(checkup, { ctx: currentContext(), bulkDir: path.join(outDir, '일괄개정안'), fixDir: path.join(outDir, '정비안'), noticeDate: validDate(params.noticeDate), log });
     if (ffb?.count > 0) log(`⚠ 법제처에 닿지 못해 ${ffb.count}건을 지난 조회·저장본으로 답했습니다 — 결과가 최신이 아닐 수 있습니다 (${ffb.error})`);
     const html = path.join(outDir, `${fileSafe(checkup.home.org)}_조례정비안_${checkup.date}.html`);
-    fs.writeFileSync(html, renderFixReport(fix, checkup, url, bulk));
+    fs.writeFileSync(html, renderFixReport(fix, checkup, url, bulk, { law: typeof params.law === 'string' && params.law ? params.law.slice(0, 120) : null }));
     job.result = {
       report: url(html),
       from: params.from, // 정비안을 만든 건강검진 작업 — 결과 화면의 ‘건강검진 결과로 돌아가기’
@@ -449,6 +541,7 @@ const AI_OFF_NOTE = '이 서버는 AI를 꺼 두었습니다 — 이 기능은 �
  * 의견조회의 규칙 부분(의안 대조·영향 조례·규칙으로 뽑는 의견)은 그대로 된다.
  */
 function planAi(type, p, example) {
+  if (type === 'review' && p.base != null) return { ai: null, noLlm: false }; // 고른 의견으로 서식만 다시 채운다
   if (!needsAi(type, p)) return { ai: null, noLlm: false };
   if (process.env.LLM_REPLAY || (example && !process.env.LLM_RECORD)) return { ai: 'saved', noLlm: false };
   if (currentAi()) return { ai: 'mine', noLlm: false };
@@ -470,10 +563,11 @@ function checkJobForm(body) {
   const obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
   if (!obj(body) || (body.params != null && !obj(body.params)) || (body.files != null && !Array.isArray(body.files))) throw new Error(NOT_FORM);
   const p = body.params ?? {};
-  for (const k of ['name', 'purpose', 'intent']) if (p[k] != null && typeof p[k] !== 'string') throw new Error(NOT_FORM);
+  for (const k of ['name', 'purpose', 'intent', 'billFile', 'upstream']) if (p[k] != null && typeof p[k] !== 'string') throw new Error(NOT_FORM);
+  if (p.delegate != null && (!obj(p.delegate) || (p.delegate.law != null && typeof p.delegate.law !== 'string'))) throw new Error(NOT_FORM);
   if (p.ordinance != null && !['string', 'number'].includes(typeof p.ordinance)) throw new Error(NOT_FORM);
   for (const k of ['laws', 'regions']) if (p[k] != null && !(Array.isArray(p[k]) && p[k].every((x) => typeof x === 'string'))) throw new Error(NOT_FORM);
-  if (p.edits != null && (typeof p.edits !== 'object' || !Array.isArray(p.edits.edits))) throw new Error(NOT_FORM);
+  if (p.edits != null && (typeof p.edits !== 'object' || !Array.isArray(p.edits.edits) || p.edits.edits.some((e) => !e || typeof e !== 'object'))) throw new Error(NOT_FORM);
   const seen = new Set();
   for (const f of body.files ?? []) {
     if (!obj(f)) throw new Error(NOT_FORM);
@@ -492,6 +586,11 @@ async function createJob(body, owner = null) {
   const type = body.type;
   if (!['review', 'amend', 'enact', 'delegation', 'checkup', 'fix'].includes(type)) throw new Error('알 수 없는 작업');
   const p = body.params ?? {};
+  // 연도를 덜 친 날짜(0202-07-11)가 예고문에 그대로 찍히지 않게(2026. 12. 24.)
+  if (p.noticeDate) {
+    const d = validDate(p.noticeDate), y = new Date(Date.now() + 9 * 3600e3).getUTCFullYear();
+    if (!d || Math.abs(+d.slice(0, 4) - y) > 2) throw new Error('입법예고 예정일을 확인해 주세요. 연도까지 네 자리로 적어야 합니다.');
+  }
   // ③·④ ‘예시로 해 보기’ — 서버에 있는 examples 파일을 그대로 쓴다(정해 둔 파일만, 함께 온 파일은 무시 — 24차 D22)
   if (body.example === true && EXAMPLE_FILES[type]) body = { ...body, files: exampleFiles(type) };
   // 같은 요청(기관·종류·입력·올린 파일이 모두 같음)이 이미 진행 중이면 새로 만들지 않고 그 작업을 돌려준다 —
@@ -512,7 +611,17 @@ async function createJob(body, owner = null) {
       if (!src || src.type !== 'checkup' || src.status !== 'done' || !fs.existsSync(path.join(src.dir, 'output', 'checkup.json'))) throw new Error('건강검진 결과를 찾지 못했습니다. 검진을 먼저 하세요.');
     }
   }
-  if (type === 'review' && !body.files?.length) throw new Error('의안원문 한글 파일을 올려 주세요');
+  if (type === 'review' && p.base != null) {
+    const src = /^[a-f0-9]+$/.test(String(p.base)) ? visibleJob(String(p.base), owner) : null;
+    const file = src ? path.join(src.dir, 'opinions.json') : null;
+    if (!src || src.type !== 'review' || src.status !== 'done' || !fs.existsSync(file)) throw new Error('다시 만들 의견조회를 찾지 못했습니다. 의안원문을 다시 올려 주세요.');
+    const list = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (list.some((b) => !fs.existsSync(path.join(src.dir, 'input', b.form)))) throw new Error('앞서 올린 검토의견 서식 파일이 남아 있지 않습니다. 의안원문과 서식을 다시 올려 주세요.');
+    const all = list.flatMap((b, i) => b.rows.map((_, k) => `${i}-${k}`));
+    const drop = new Set((Array.isArray(p.drop) ? p.drop : []).map(String));
+    if (all.every((x) => drop.has(x))) throw new Error('넣을 의견을 하나 이상 골라 주세요. 의견이 없으면 회신하지 않습니다.');
+  }
+  if (type === 'review' && p.base == null && !body.files?.length) throw new Error('의안원문 한글 파일을 올려 주세요');
   if (type === 'delegation' && !(body.files ?? []).some((f) => /\.xlsx$/i.test(String(f.path ?? f.name ?? '')))) throw new Error('위임사항 목록(엑셀 .xlsx)을 올려 주세요');
   if (type === 'amend' && p.base != null) {
     // 이어서 고치기 — 내가 만든(볼 수 있는) 개정안만. 조례는 그 개정안 것을 그대로 쓴다
@@ -551,18 +660,20 @@ async function createJob(body, owner = null) {
       fs.writeFileSync(dest, Buffer.from(f.data, 'base64'));
       saved++;
     }
-    if ((type === 'review' || type === 'delegation') && !saved) throw new Error(type === 'review' ? '의안원문 한글 파일(.hwpx·.hwp)을 올려 주세요' : '위임사항 목록(엑셀 .xlsx)을 올려 주세요');
+    // 공포 전 개정안으로 한글 파일이 아닌 것을 올리면 저장되지 않는다 — 작업을 시작하기 전에 알린다
+    if (type === 'amend' && p.billFile) { const f = inside(inputDir, String(p.billFile)); if (!f || !fs.existsSync(f)) throw new Error('상위법 개정안은 한글 파일(.hwpx·.hwp)만 받습니다'); }
+    if ((type === 'review' && p.base == null || type === 'delegation') && !saved) throw new Error(type === 'review' ? '의안원문 한글 파일(.hwpx·.hwp)을 올려 주세요' : '위임사항 목록(엑셀 .xlsx)을 올려 주세요');
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true }); // 형식이 틀린 요청에 빈 작업 폴더를 남기지 않는다
     throw e;
   }
   // 서식 파일(검토의견_양식 등)은 제목에서 뺀다 — 끝나면 법안 이름으로 바꾼다(runJob)
   const folders = [...new Set((body.files ?? []).map((f) => String(f.path ?? f.name ?? '').split('/')[0]))].filter((n, _, all) => all.length < 2 || !/양식|서식/.test(n));
-  const title = type === 'review' ? `의견조회 ${folders.slice(0, 2).join(', ')}${folders.length > 2 ? ` 외 ${folders.length - 2}건` : ''}`
+  const title = type === 'review' && p.base != null ? String(jobs.get(String(p.base))?.title ?? '의견조회') : type === 'review' ? `의견조회 ${folders.slice(0, 2).join(', ')}${folders.length > 2 ? ` 외 ${folders.length - 2}건` : ''}`
     : type === 'delegation' ? `위임사항 통보 ${folders[0] ?? ''}`.trim()
     : type === 'checkup' ? `${getHome().org} 조례 건강검진`
     : type === 'fix' ? '조례 정비안'
-      : type === 'amend' ? `${String(p.ordinanceName ?? '').trim() || p.ordinance} 개정` : p.selfcheckAll ? `${getHome().org} 위임조례 자가진단(조례 전체)` : p.inspect ? `초안 검사 ${folders[0] ?? ''}`.trim() : p.delegate ? `「${String(p.delegate.law).slice(0, 60)}」 조례 만들기 도우미` : `${p.name} 제정`;
+      : type === 'amend' ? `${String(p.ordinanceName ?? '').trim() || String(jobs.get(String(p.base ?? ''))?.title ?? '').replace(/ 개정(?: 이어서)?(?: — .*)?$/, '') || p.ordinance} 개정` : p.selfcheckAll ? `${getHome().org} 위임조례 자가진단(조례 전체)` : p.inspect ? `초안 검사 ${folders[0] ?? ''}`.trim() : p.delegate ? `「${String(p.delegate.law).slice(0, 60)}」 조례 만들기 도우미` : `${p.name} 제정`;
   // 작업마다 기관을 적어 둔다 — 기록은 자기 기관 것만 보이고, 사용 현황도 기관별로 센다
   const job = { id, type, title, org: getHome().org, owner, dir, status: 'running', log: [], result: null, error: null, started: Date.now(), fingerprint, ai: plan.ai };
   jobs.set(id, job);
@@ -577,7 +688,7 @@ async function createJob(body, owner = null) {
       if (fb > 0) { job.log.push({ t: Date.now(), m: `⚠ 법제처에 닿지 못해 ${fb}건을 지난 조회·저장본으로 답했습니다 — 결과가 최신이 아닐 수 있습니다 (${fallback.error})` }); if (job.result) (job.result.warnings ??= []).push(`법제처 연결 실패로 지난 조회·저장본을 쓴 조회 ${fb}건`); }
       job.status = 'done'; job.log.push({ t: Date.now(), m: '완료' });
     })
-    .catch((e) => { job.status = 'error'; job.error = scrub(e.message); job.log.push({ t: Date.now(), m: `오류: ${job.error}` }); })
+    .catch((e) => { job.status = 'error'; job.error = e?.syscall && e?.path ? `파일을 읽거나 쓰지 못했습니다 (${e.code})` : scrub(e.message); job.log.push({ t: Date.now(), m: `오류: ${job.error}` }); })
     // 결과 안 글(실패 사유 등)에도 키가 섞이지 않게 저장 전에 한 번 더
     .finally(() => { job.finished = Date.now(); if (mineKey && job.result) job.result = scrubValues(job.result, scrub); saveJob(job); }));
   return { id };
@@ -617,6 +728,11 @@ function opinionOrg(u) {
   return resolveHome(q).org;
 }
 /** 내보내는 건강검진 보고서에 지금 의견·해제 상태를 겹친다(보고서 파일은 그대로 — 원 판정 보존) */
+/** 저장된 검진 결과의 보고서ㆍ배정표가 함께 쓰는 것 — 새로 생긴 것, 산하 현황, 항목(정비안 대상, 담당자가 올린 소관 부서까지) */
+function savedView(r) {
+  const fresh = freshMarks(r), local = localCoverage(r);
+  return { fresh, local, items: withDepts(checkupItems(r, { fresh, local, places: fixPlaces(r) }), loadDepts(r.home.org)) };
+}
 const withOpinions = (html, r) => { try { return injectOpinions(html, overlayFor(r.home.org, r, { items: itemsFor(r) })); } catch { return html; } };
 
 /* ── 라우팅 ───────────────────────────────────────── */
@@ -674,7 +790,7 @@ const ACCESS_DIR = path.join(ROOT, 'out', 'access-log');
 const server = http.createServer((req, res) => {
   if (accessLogOn() && shouldLog(req.url)) {
     const at = new Date();
-    res.on('finish', () => writeAccess(ACCESS_DIR, { at, ip: req.socket.remoteAddress, method: req.method, url: req.url, status: res.statusCode, admin: adminPeek(req) }));
+    res.on('finish', () => writeAccess(ACCESS_DIR, { at, ip: clientIp(req), method: req.method, url: req.url, status: res.statusCode, admin: adminPeek(req) }));
   }
   const ctx = contextOf(req);
   return ctx ? runWithContext(ctx, () => handle(req, res)) : handle(req, res);
@@ -685,7 +801,9 @@ async function handle(req, res) {
     if ((req.method === 'POST' || req.method === 'DELETE') && !writeOk(req)) return send(res, 403, { error: '다른 사이트에서 온 요청은 받지 않습니다' });
     // 주소 해석도 try 안에서 — 잘못된 % 인코딩(/%E0) 한 번에 서버가 죽지 않게
     const u = new URL(req.url, 'http://x');
-    const p = decodeURIComponent(u.pathname);
+    let p;
+    try { p = decodeURIComponent(u.pathname); } catch { return send(res, 400, { error: '주소가 올바르지 않습니다' }); }
+    if (p.includes('\0')) return send(res, 400, { error: '주소가 올바르지 않습니다' });
     if (req.method === 'GET' && p === '/api/status') return send(res, 200, status());
     // ── 기관 설정 ── 보기는 누구나. 고치기는 그 기관 관리자 암호(그 기관 항목만) 또는 운영자 암호(모든 기관 + 서버 전체 항목)
     //    고치는 대상 기관 = 지금 화면의 우리 기관 (운영자는 우리 기관을 바꿔 가며 여러 기관을 고친다)
@@ -721,6 +839,7 @@ async function handle(req, res) {
         const all = [...jobs.values()];
         return send(res, 200, {
           who, role: ses.role, org: ses.org, home: home.org, canEdit: mine,
+          depts: ((m) => ({ n: Object.keys(m.names).length, replies: mine ? replyCount(m) : 0, at: mine ? m.at ?? null : null, who: mine ? m.who ?? null : null }))(loadDepts(home.org)),
           procedure: (o.procedure ?? defaultOrgProcedure(home.org)) ?? empty,
           // 사용 현황: 운영자는 서버 전체와 이 기관, 기관 담당자는 자기 기관만
           usage: usage(all.filter((j) => j.org === (operator ? home.org : ses.org)), { ...DEFAULT_HOURS, ...s.hours }), usageOrg: operator ? home.org : ses.org,
@@ -729,6 +848,24 @@ async function handle(req, res) {
           keyedOrgs: operator ? keyedOrgs() : null,
           audit: (s.audit ?? []).filter((x) => operator || x.org === ses.org).slice(0, 40),
         });
+      }
+      // 소관 부서 대응표 — 부서 칸을 채운 배정표(엑셀)를 올린다. 엑셀이라 아래 설정들보다 크게 받는다
+      if (req.method === 'POST' && p === '/api/admin/depts') {
+        const d = await readBody(req, 8 * 1024 * 1024);
+        if (!mine) return send(res, 403, { error: `이 암호는 ${ses.org} 기관 것이라 ${home.org} 설정은 고칠 수 없습니다.` });
+        // 받은 회신을 채운 배정표 — 내부 사정이 적힐 수 있어 법제 담당자에게만 준다
+        if (d?.sheet === true) {
+          const r = latestCheckup(home.org);
+          if (!r) return send(res, 404, { error: '이 기관의 건강검진 결과가 없습니다. 먼저 건강검진을 돌리세요.' });
+          return send(res, 200, { ok: true, name: `${fileSafe(r.home?.org ?? home.org)}_부서별배정표_회신포함_${r.date}.xlsx`, data: deptSheetXlsx(r, { items: savedView(r).items, reply: replyOf(loadDepts(home.org)) }).toString('base64') });
+        }
+        if (d?.reset === true) { clearDepts(home.org); saveOrg(home.org, {}, { who, what: '소관 부서 대응표를 지움' }); return send(res, 200, { ok: true, n: 0 }); }
+        try {
+          const got = parseDeptSheet(Buffer.from(String(d?.data ?? ''), 'base64'));
+          const next = saveDepts(home.org, got, { who });
+          saveOrg(home.org, {}, { who, what: `소관 부서 대응표 (조례 ${Object.keys(got.names).length}건${got.replies.length ? `, 회신 ${got.replies.length}건` : ''})` });
+          return send(res, 200, { ok: true, added: Object.keys(got.names).length, blank: got.blank, bad: got.bad, dropped: got.drop.length, n: Object.keys(next.names).length, got: got.replies.length, replies: replyCount(next) });
+        } catch (e) { return send(res, 400, { error: /[가-힣]/.test(e.message) ? e.message : '엑셀(.xlsx) 파일을 읽지 못했습니다. 부서별 배정표를 채워 .xlsx로 저장해 올리세요.' }); }
       }
       const raw = await readBody(req, 256 * 1024);
       const b = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}; // 본문이 null·배열이어도 내부 오류를 드러내지 않게
@@ -739,7 +876,7 @@ async function handle(req, res) {
         if (!mine) return notMine();
         const { value, errors } = checkBasics(b, resolveHome);
         if (errors.length) return bad(errors);
-        saveOrg(home.org, { legalReviewer: value.legalReviewer, noticeHead: value.noticeHead, officeAddress: value.officeAddress, operator: value.operator, operatorDept: value.operatorDept, contact: value.contact }, { who, what: '기관 기본값' });
+        saveOrg(home.org, Object.fromEntries(BASICS.filter((k) => Object.hasOwn(b, k)).map((k) => [k, value[k]])) /* 보낸 칸만 — 다른 사람이 고친 칸을 지우지 않게 */, { who, what: '기관 기본값' });
         return send(res, 200, { ok: true });
       }
       if (req.method === 'POST' && p === '/api/admin/procedure') {
@@ -855,8 +992,9 @@ async function handle(req, res) {
     if (req.method === 'GET' && p === '/api/jobs') {
       // 여러 기관이 함께 쓰는 서버: 우리 기관 작업만 (기관이 적히지 않은 예전 작업은 모두에게)
       const owner = ownerOf(req);
+      const exp = expiries([...jobs.values()], { since: keepSince(JOBS) }); // 보관 기간이 지나 지울 때 — 화면이 미리 알린다
       const list = [...jobs.values()].filter((j) => canSee(j, owner)).sort((a, b) => b.started - a.started)
-        .map((j) => ({ id: j.id, type: j.type, title: j.title, status: j.status, started: j.started, files: j.result?.files?.length ?? 0, ai: j.ai ?? null }));
+        .map((j) => ({ id: j.id, type: j.type, title: j.title, status: j.status, started: j.started, files: j.result?.files?.length ?? 0, ai: j.ai ?? null, expires: exp.get(j.id) ?? null }));
       return send(res, 200, list);
     }
     const dm = p.match(/^\/api\/jobs\/([a-f0-9]+)$/);
@@ -938,7 +1076,7 @@ async function handle(req, res) {
       const label = `입법예고 ${[f.sido || '전국', f.sigungu, f.q && `‘${f.q}’`].filter(Boolean).join(' ')}`;
       if (p === '/notices.rss') return send(res, 200, noticesRss(list, { title: label, link: `http://${req.headers.host}/notices.html` }), 'application/rss+xml; charset=utf-8');
       if (p === '/notices.ics') return send(res, 200, noticesIcs(list, { title: label }), 'text/calendar; charset=utf-8', { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(label.replace(/[‘’]/g, '') + '.ics')}` });
-      return send(res, 200, { updated: data.updated, places: noticePlaces(data), list: list.slice(0, 300), more: list.length > 300 });
+      return send(res, 200, { updated: data.updated, places: noticePlaces(data), ...(process.env.LAW_OFFLINE || process.env.ELIS === '0' || process.env.NOTICES_AUTO === '0' ? { off: true } : {}), list: list.slice(0, 300), more: list.length > 300 });
     }
     if (req.method === 'GET' && p === '/api/stats') return send(res, 200, buildStats(undefined, { org: getHome().org }));
     // 한꺼번에 검진한 지자체(화면 보고서가 없는 것)의 보고서는 저장된 결과로 그때 만든다
@@ -946,7 +1084,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && sm) {
       const r = batchResult(sm[1]);
       if (!r) return send(res, 404, { error: '그 지자체의 검진 결과가 없습니다' });
-      return send(res, 200, withOpinions(renderCheckupReport(r, { local: localCoverage(r), fresh: freshMarks(r), deptHref: `/stats/dept/${encodeURIComponent(r.home.org)}`, noticesFor: noticeMatcher(loadNotices(), { exceptOrg: r.home.org }) }), r), TYPES['.html'], REPORT_SANDBOX);
+      return send(res, 200, withOpinions(renderCheckupReport(r, { ...savedView(r), deptHref: `/stats/dept/${encodeURIComponent(r.home.org)}`, noticesFor: noticeMatcher(loadNotices(), { exceptOrg: r.home.org }) }), r), TYPES['.html'], REPORT_SANDBOX);
     }
     // 부서별 배정표(엑셀) — 저장된 검진 결과로 그때 만든다(src/checkup/dept-sheet.js)
     const dpm = p.match(/^\/stats\/dept\/(.+)$/);
@@ -954,12 +1092,13 @@ async function handle(req, res) {
       const r = batchResult(dpm[1]);
       if (!r) return send(res, 404, { error: '그 지자체의 검진 결과가 없습니다' });
       const name = `${fileSafe(r.home.org)}_부서별배정표_${r.date}.xlsx`;
-      return send(res, 200, deptSheetXlsx(r, { local: localCoverage(r), fresh: freshMarks(r) }), TYPES['.xlsx'], { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
+      return send(res, 200, deptSheetXlsx(r, { items: savedView(r).items }), TYPES['.xlsx'], { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
     }
     // 바뀐 것 알림: 우리 기관의 가장 최근 검진을 7일 전 무렵 검진과 견준 것 (저장된 기록만 견줌, 법제처 조회 없음)
     // 조례 만들기 도우미 — 누를 때만 계산한다(새벽 작업에 넣지 않음). 같은 날 다시 부르면 다른 지자체 조회는 저장한 결과를 쓴다
     if (req.method === 'POST' && p === '/api/delegate-kit') {
       const b = await readBody(req, 16 * 1024);
+      if (b?.law != null && typeof b.law !== 'string') return send(res, 400, { error: NOT_FORM });
       const law = String(b?.law ?? '').slice(0, 120).trim();
       if (!law) return send(res, 400, { error: '상위법 이름을 적어 주세요' });
       try {
@@ -982,7 +1121,7 @@ async function handle(req, res) {
       let data = null;
       try { data = loadMandatory(home.sidoKey); } catch { data = null; }
       const fetching = !data?.fetchedDay || data.fetchedDay !== kstToday();
-      if (fetching && mandatoryFail.get(home.sidoKey) !== kstToday() && process.env.MANDATORY !== '0') {
+      if (fetching && mandatoryFail.get(home.sidoKey) !== kstToday() && process.env.MANDATORY !== '0' && !process.env.LAW_OFFLINE) {
         refreshMandatory(home.sidoKey).catch((e) => { mandatoryFail.set(home.sidoKey, kstToday()); console.error(`필수 자치법규 마련현황을 받지 못함: ${e.message}`); });
         return send(res, 200, out(data, { fetching: true }));
       }
@@ -1003,7 +1142,7 @@ async function handle(req, res) {
       }
       return serveFile(res, file, { sandbox: true });
     }
-    if (req.method === 'GET') return serveFile(res, inside(PUBLIC, p === '/' ? 'index.html' : p));
+    if (req.method === 'GET') return servePublic(req, res, inside(PUBLIC, p === '/' ? 'index.html' : p));
     send(res, 405, { error: '지원하지 않는 요청' });
   } catch (e) {
     // 파일을 읽고 쓰다 난 오류에는 서버 안 경로가 들어 있다 — 화면에는 내보내지 않고 서버 기록에만
@@ -1045,6 +1184,15 @@ async function noticesTick() {
 const pruneTick = () => { if (accessLogOn()) for (const n of pruneAccess(ACCESS_DIR)) console.log(`보관 기간이 지난 접속 기록을 지웠습니다 — ${n}`); };
 setTimeout(pruneTick, 60_000).unref();
 setInterval(pruneTick, 24 * 3600_000).unref();
+// 보관 기간(기본 90일)이 지난 작업과 받은 AI 답 — src/keep.js. 저장된 답만 쓰는 서버(LLM_REPLAY)나 따로 정한 폴더(LLM_CACHE_DIR)의 답은 지우지 않는다
+const keepTick = () => {
+  if (keepTicked(JOBS)) console.log('지난번에 확인한 뒤 14일 넘게 지났습니다. 보관 기간이 지난 작업은 14일 뒤부터 지웁니다(PC 날짜가 맞는지 확인하세요)');
+  const since = keepSince(JOBS), n = pruneJobs(jobs, JOBS, { since }) + pruneOrphans(jobs, JOBS, { since });
+  const m = process.env.LLM_REPLAY || process.env.LLM_CACHE_DIR ? 0 : pruneAnswers(['llm', 'llm-amend', 'llm-enact'].map(llmCacheDir), { since });
+  if (n || m) console.log(`보관 기간(${keepDays()}일)이 지난 작업 ${n}건, 받은 AI 답 ${m}개를 지웠습니다`);
+};
+setTimeout(keepTick, 60_000).unref();
+setInterval(keepTick, 3600_000).unref();
 setTimeout(noticesTick, 30_000).unref();
 setInterval(noticesTick, 3600_000).unref();
 server.on('error', (e) => {

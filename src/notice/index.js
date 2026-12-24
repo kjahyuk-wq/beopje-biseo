@@ -153,7 +153,10 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   const rule = local?.notice;
   // 의회 소관 자치법규는 단체장 명의로 예고하지 않는다 — 의장 명의, 제출처는 의회 사무기구.
   // 조례는 지방자치법 제77조(5일 이상, 방법·절차는 회의규칙), 의회규칙(같은 법 제52조)은 조례안 예고 조항이 없어 의회사무처 확인
-  const council = councilOwned(lawName) ? { name: `${home.org}의회`, office: `${home.org}의회${home.level === 'sigungu' ? '사무국' : '사무처'}`, note: COUNCIL_NOTE, rule: kind === '규칙' } : null;
+  // 도 소속 시·군 의회는 도 이름을 붙이지 않는다(수원시의회, 울릉군의회)
+  const councilName = `${home.level === 'sigungu' && /^\S+도\s/.test(home.org) ? home.sigungu : home.org}의회`;
+  // 시ㆍ군ㆍ자치구의회는 사무국이나 사무과를 둔다(지방자치법 제102조제2항) — 군의회는 사무과로 적는 곳이 있어(영동군의회) 군은 사무과로 둔다(2026. 12. 23.)
+  const council = councilOwned(lawName) ? { name: councilName, office: `${councilName}${home.level === 'sigungu' ? (/군$/.test(home.sigungu ?? '') ? '사무과' : '사무국') : '사무처'}`, note: COUNCIL_NOTE, rule: kind === '규칙' } : null;
   if (council?.rule) council.ruleNote = COUNCIL_RULE_NOTE;
   // 의회 예고기간은 회의규칙으로 정한다 — 일수를 모르면(따로 주지 않으면) 마감일을 계산하지 않는다
   days ??= council ? null : rule?.facts.days ?? 20;
@@ -171,7 +174,7 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   const title = `${billTitle.replace(/안$/, '')}안 입법예고`;
   const dept = [author.dept].filter(Boolean).join(' ') || '○○과';
   // 참조: “교육운영과장”, 담당관·실은 그대로(“법무담당관”)
-  const ref = /(?:과|팀|센터|단|국|소|원)$/.test(dept) ? `${dept}장` : dept;
+  const ref = /(?:과|팀|센터|단|국|소|원|본부|도서관|박물관|미술관|회관|체육관)$/.test(dept) ? `${dept}장` : dept;
   const phone = author.phone || '000-000-0000';
   // 팩스·전자우편은 여러 시·도 예고문에 공통으로 있다(대전·인천·충북·부산·서울·충남 실제 예고문 비교) — 설정에 없으면 빈칸으로 남긴다
   const fax = author.fax || '000-000-0000', email = author.email || '○○○@○○.go.kr';

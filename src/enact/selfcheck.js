@@ -162,7 +162,7 @@ function softRedelegation(s, a, hit = null, articles = []) {
   const INNER = /관리관|담당관|공무원의?\s*지정|사무\s*분장|분장\s*사무|사무의?\s*분담|직제|기구|정원|서식|대장|내부|과ㆍ부|담당관ㆍ과/;
   // “위원회 운영에 필요한 사항은 위원회의 의결을 거쳐 위원장이 정한다” — 회의 진행 같은 위원회 안의 일(대전 자료 점검, 2026. 12. 14.)
   if (INNER.test(lead) && !PUBLIC.test(lead)) return { why: '시청 내부 사무', how: '시청 내부 사무라 대체로 괜찮습니다. 주민에게 미치는 요금이나 의무, 자격 기준을 규칙에 넘긴 것이 아닌지만 보세요.' };
-  if (/(?:위원회|협의회|심의회|연합회|협의체|방재단)[^.]{0,25}?운영[^.]{0,12}?필요한/.test(lead) && /(?:위원장|의장|회장|단장)이\s*(?:따로\s*)?정/.test(s)) return { why: '위원회 안의 운영 세칙', how: '회의 진행 같은 위원회 안의 일이면 대체로 괜찮습니다. 위원 자격이나 수당처럼 조례에 둘 사항을 넘긴 것이 아닌지만 보세요.' };
+  if (/(?:위원회|협의회|심의회|연합회|협의체|방재단)[^.]{0,25}?운영[^.]{0,12}?(?:필요한|관(?:하여|한)[^.]{0,20}?(?:규정|정)하지\s*(?:아니|않))/.test(lead) && /(?:위원장|의장|회장|단장)이\s*(?:따로\s*)?정/.test(s)) return PUBLIC.test(lead.replace(/위원회[^.]{0,12}운영/g, '')) || /수당|여비|위촉|임기/.test(lead) ? null : { why: '위원회 안의 운영 세칙', how: '회의 진행 같은 위원회 안의 일이면 대체로 괜찮습니다. 위원 자격이나 수당처럼 조례에 둘 사항을 넘긴 것이 아닌지만 보세요.' };
   const titleWords = String(a.title ?? '').split(/[^가-힣]+/).filter((w) => w.length >= 3);
   const core = titleWords.some((w) => compact(lead).includes(w));
   const HOW = '앞 항에서 골자를 정했으면 대체로 괜찮습니다. 규칙이 주민에게 새 의무를 지우는지만 보세요.';
@@ -432,7 +432,8 @@ export function selfCheck(draft, refs) {
     if (/목적|정의/.test(a.title ?? '')) continue;
     const recv = deleg.some((d) => citedIn(a.text, d.law, abbrs).has(d.label));
     for (const s of sentencesOf(a.text)) {
-      const r = RESIDE.test(s), c = !r && CONSENT.test(s);
+      // “1년 이상 … 전입세대가 없고, 상시 거주 사실이 없는 건축물”은 빈 건축물의 뜻풀이다 — 사람에게 붙인 요건이 아니다
+      const r = RESIDE.test(s.replace(/[^.]{0,60}(?:전입\s*세대|거주\s*사실|거주자|거주하는\s*사람)가?이?\s*없(?:는|고)[^.]{0,40}?(?:건축물|주택|빈집)/g, '')), c = !r && CONSENT.test(s);
       if (r || c) {
         // 인용한 상위법 조가 스스로 동의 비율이나 거주기간을 정했거나 조례에 맡겼으면 조례가 붙인 요건이 아니다(도시정비법 시행령 제12조, 공동주택관리법 제93조 — 2026. 12. 22.)
         const base = lawTexts.find((x) => citedIn(a.text, x.law, abbrs).has(x.label) && (r ? /거주|주민등록/ : /동의/).test(x.text));
@@ -565,6 +566,8 @@ export function selfCheck(draft, refs) {
       const sent = compact(sentencesOf(a.text).find((x) => x.includes(hit[1].trim())) ?? '');
       const law = [...lawCommittees.values()].find((l) => citedIn(a.text, l.law, abbrs).has(l.label))
         ?? [...lawCommittees.values()].find((l) => l.keys.some((k) => sent.includes(k)));
+      // “건축위원회와 군계획위원회가 공동으로 하는 심의를 위하여 … 공동위원회를 둔다” — 상위법 위원회를 제 이름으로 부르면서 따로 두는 것
+      if (law && new RegExp(`${coreName(law.name)}(?:와|과|\\s*및)\\s`).test(a.text) && /^공동/.test(mine)) continue;
       if (law) res['7-2'].found.push({ article: joName(a), lv: 2, detail: `“${hit[1].trim()}” — 상위법(「${law.law}」 ${law.label})은 “${law.name}”입니다. 법령이 정한 이름으로 쓰세요.`, law: law.law });
     }
   }

@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ROOT, loadEnv } from '../config.js';
+import { ROOT, loadEnv, writeWhole } from '../config.js';
 
 const CACHE_DIR = () => path.join(process.env.LAW_CACHE_DIR ? path.resolve(process.env.LAW_CACHE_DIR) : path.join(ROOT, 'out', '.cache'), 'assembly');
 const TTL = 12 * 60 * 60 * 1000;
@@ -55,7 +55,9 @@ function cached(file, ttl) {
   if (ttl && !process.env.LAW_CACHE_ANY && Date.now() - st.mtimeMs > ttl) return null;
   return fs.readFileSync(file);
 }
-function save(file, buf) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, buf); }
+const save = writeWhole;
+/** 다시 받지 못하면 이레 안에 받은 것이라도 — 국회 서버가 잠깐 멈춘 밤에 ‘예고 중인 상위법’이 통째로 비지 않게(2026. 12. 24.) */
+const orOld = (file, e) => { const old = cached(file, 7 * 24 * 60 * 60 * 1000)?.toString('utf8'); if (!old) throw e; return old; };
 
 /** 받기 — 한 번 실패하면 한 번만 다시(자정 무렵 일시 오류) */
 async function get(url, init = {}) {
@@ -80,8 +82,9 @@ export async function callAssembly(service, params = {}) {
   const q = new URLSearchParams({ Type: 'json', ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])) });
   const id = `${service}?${[...q].sort().map(([k, v]) => `${k}=${v}`).join('&')}${key ? '&keyed' : ''}`;
   const file = path.join(CACHE_DIR(), shaOf(id) + '.json');
-  let text = cached(file, TTL)?.toString('utf8');
-  if (!text) {
+  const whole = (t) => { try { JSON.parse(t); return t; } catch { return null; } }; // 쓰다 끊긴 반쪽 파일이면 다시 받는다
+  let text = whole(cached(file, TTL)?.toString('utf8'));
+  if (!text) try {
     if (key) q.set('KEY', key);
     text = await (await get(`${OPEN}${service}?${q}`)).text();
     if (!text.trim().startsWith('{')) throw new Error('열린국회정보가 JSON 대신 다른 글을 돌려줬습니다');
@@ -89,7 +92,7 @@ export async function callAssembly(service, params = {}) {
     const code = j.RESULT?.CODE ?? j[service]?.[0]?.head?.[1]?.RESULT?.CODE;
     if (code && !/^INFO-(000|200)$/.test(code)) throw new Error(`열린국회정보 오류(${code}): ${j.RESULT?.MESSAGE ?? ''}`);
     save(file, maskKey(text));
-  }
+  } catch (e) { text = orOld(file, e); }
   return readRows(JSON.parse(text), service);
 }
 export function readRows(j, service) {
@@ -131,10 +134,11 @@ export async function billDocs(billId) {
   if (!/^[A-Z]{3}_[A-Z0-9]+$/.test(String(billId))) throw new Error('의안 ID가 아닙니다');
   const file = path.join(CACHE_DIR(), 'docs', shaOf(billId) + '.html');
   let html = cached(file, TTL)?.toString('utf8');
-  if (!html) {
+  if (!html) try {
     html = await (await get(`${LIKMS}/bill/bi/bill/detail/billInfo.do`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ billId }).toString() })).text();
-    save(file, html);
-  }
+    // 문서 주소가 하나도 없는 화면(점검 안내 등)은 저장하지 않는다 — 12시간 동안 ‘문서 없음’으로 굳지 않게
+    if (/FileGate/.test(html)) save(file, html); else html = cached(file, 0)?.toString('utf8') ?? html;
+  } catch (e) { html = orOld(file, e); }
   return readDocs(html);
 }
 /** billInfo.do 조각 → 문서 목록(시험에서도 쓴다) */

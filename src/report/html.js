@@ -27,6 +27,10 @@ const DASHES = /([-－‐‑–—―─]{3,})/;
 let HOME = getHome();
 const orgShort = (org = '') => orgLabel(org, HOME) || org;
 const orgOrder = (org) => (org === HOME.org ? 0 : 1);
+/** 지시 설명 — 부칙ㆍ장 제목 지시를 대조했으면 “해석 실패”ㆍ“대조 안 함” 말을 뺀다(옆 칸의 일치ㆍ불일치와 어긋나지 않게, 2026. 12. 23.) */
+const checkedText = (op, st) => (!['ok', 'error'].includes(st.status) ? describeOp(op)
+  : op.type === 'unknown' && /^부칙 개정 지시/.test(op.why ?? '') ? op.text : describeOp(op).replace(/ \(장·절 제목 — 조문 대조 안 함\)$/, ''));
+
 /** 조례 이름에서 기관명 떼기: “대전광역시 유성구 ○○ 조례” → “○○ 조례” (띄어쓰기가 달라도) */
 /** 검색 결과가 쪽 수 상한에서 잘렸거나 후보 조례의 조문을 받지 못했을 때(조회 실패) 경고 */
 const truncNote = (im) => (im.truncated ? `<p class="empty" style="color:#8a5300">⚠ 법제처 검색 결과 ${im.truncated.total}건 중 ${im.truncated.read}건까지만 확인했습니다 — 빠진 조례가 있을 수 있습니다.</p>` : '')
@@ -210,7 +214,7 @@ function impactTab(r, idx) {
     const [label, tone] = LEVEL[o.level];
     const top = o.citations[0];
     const cites = o.citations.map((c) => `<li>
-        <div>${badge(LEVEL[c.level][0], LEVEL[c.level][1])} <b>${h(c.article.label)}</b>(${h(c.article.title)}) · 인용 ${h(citeLocText(c))}${c.count > 1 ? ` · ${c.count}회` : ''}${c.via !== '직접 인용' ? ` · ${h(c.via)}` : ''}</div>
+        <div>${badge(LEVEL[c.level][0], LEVEL[c.level][1])} <b>${h(c.article.label)}</b>${c.article.title ? `(${h(c.article.title)})` : ''} · 인용 ${h(citeLocText(c))}${c.count > 1 ? ` · ${c.count}회` : ''}${c.via !== '직접 인용' ? ` · ${h(c.via)}` : ''}</div>
         <div>${c.reasons.map(h).join('<br>')}</div>
         <div class="quote">${h(c.snippet)}</div></li>`).join('');
     const am = o.amend;
@@ -267,7 +271,7 @@ function checkTab(r) {
   const ops = r.amend.ops.map((op, i) => {
     const st = r.check.opStatus[i];
     const [label, tone] = STATUS[st.status];
-    return `<tr><td>${i + 1}</td><td>${h(describeOp(op))}</td><td>${badge(label, tone)}${st.notes.length ? `<div class="sub">${st.notes.map(h).join('<br>')}</div>` : ''}</td></tr>`;
+    return `<tr><td>${i + 1}</td><td>${h(checkedText(op, st))}</td><td>${badge(label, tone)}${st.notes.length ? `<div class="sub">${st.notes.map(h).join('<br>')}</div>` : ''}</td></tr>`;
   }).join('');
   return `<p class="lead" title="개정문과 신·구조문대비표를 따로 해석해 규칙으로 맞춰 봤습니다.">개정문과 대비표 대조: 개정 지시 ${s.ops}건 중 <b>${s.opsOk}건 일치</b>${s.errors ? ` · 오류 <b class="t-high">${s.errors}</b>` : ''}${s.warnings ? ` · 경고 ${s.warnings}` : ''} <span class="sub" title="자구 오류는 부처 법제 심사 몫입니다">(자구 오류는 회신 안 함)</span></p>
     ${issues ? `<ul class="plain issues">${issues}</ul>` : '<p class="ok-line">모든 개정 지시가 대비표와 일치합니다.</p>'}
