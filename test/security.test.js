@@ -9,12 +9,12 @@ import { login, adminOf } from '../src/admin.js';
 
 test('IP 제한: 목록이 비면 어디서나, 적으면 그 주소·대역과 이 PC만', () => {
   assert.equal(ipAllowed('10.1.2.3', ''), true);
-  const list = '10.89.53.73, 10.89.60.0/24';
-  assert.equal(ipAllowed('10.89.53.73', list), true);
-  assert.equal(ipAllowed('::ffff:10.89.53.73', list), true); // IPv6 꼴로 온 IPv4
-  assert.equal(ipAllowed('10.89.60.200', list), true);
-  assert.equal(ipAllowed('10.89.61.1', list), false);
-  assert.equal(ipAllowed('10.89.53.74', list), false);
+  const list = '192.0.2.73, 198.51.100.0/24';
+  assert.equal(ipAllowed('192.0.2.73', list), true);
+  assert.equal(ipAllowed('::ffff:192.0.2.73', list), true); // IPv6 꼴로 온 IPv4
+  assert.equal(ipAllowed('198.51.100.200', list), true);
+  assert.equal(ipAllowed('198.51.101.1', list), false);
+  assert.equal(ipAllowed('192.0.2.74', list), false);
   assert.equal(ipAllowed('127.0.0.1', list), true);
   assert.equal(ipAllowed('::1', list), true);
   assert.equal(ipAllowed(undefined, list), false);
