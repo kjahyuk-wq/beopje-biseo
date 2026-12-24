@@ -23,7 +23,7 @@
  *   POST /api/opinions/decide    { item, action: approve|reject|undo, why } (관리자 암호로 연 사람만 — 이름이 이력에 남는다)
  *   GET  /api/opinions/log[.csv] 이력 (누구나, ?kind= 로 거르기). 고치거나 지우는 주소는 없다
  *
- *   POST /api/ai/test           내 AI 키 연결 확인 (요청 머리 x-ai-key 등 — 짧은 요청 하나, 키는 저장하지 않음)
+ *   POST /api/ai/test           내 AI 키 연결 확인 (요청 머리 x-ai-key 등 — 짧은 요청 하나, 키는 저장하지 않음. BYOK=off면 받지 않음)
  *
  * 서버의 API 키는 서버(.env)에만 있고 브라우저로 보내지 않는다. 서버 AI를 끈 서버(AI_MODE=off)에서는 쓰는 사람이 자기 키를
  * 작업을 시작할 때 요청 머리로 보낸다 — 그 작업이 도는 동안 메모리에만 두고 파일·기록·응답에 적지 않는다 (src/llm/personal.js). 기본은 이 PC에서만 접속(127.0.0.1) — HOST=0.0.0.0이면 내부망 공유.
@@ -37,10 +37,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { exec } from 'node:child_process';
+import { AsyncResource } from 'node:async_hooks';
 import { ROOT, loadEnv, kstToday, writeWhole } from './config.js';
 import { keepDays, keepSince, keepTicked, expiries, pruneJobs, pruneOrphans, pruneAnswers } from './keep.js';
 import { llmCacheDir } from './llm/cache.js';
-import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess, requestAllowed, clientIp } from './security.js';
+import { otpEnabled, accessLogOn, shouldLog, writeAccess, pruneAccess, requestAllowed, clientIp, weakAdminKey } from './security.js';
 import { llmFromEnv, llmFrom } from './llm/index.js';
 import { searchOrgDirectives } from './law/elis.js';
 import { withEveryday } from './law/everyday.js';
@@ -76,7 +77,7 @@ import { saveHistory, backfillHistory, freshMarks, weeklyChanges } from './check
 import { ALL_REGIONS, defaultRegions } from './enact/reference.js';
 import { orgSettings, orgSetting, singleOrg, saveSettings, saveOrg, setOrgKey, keyedOrgs, canEditOrg, adminEnabled, login, logout, adminOf, adminPeek, checkBasics, BASICS, checkProcedure, checkLlm, checkHours, llmPublic, usage, DEFAULT_HOURS } from './admin.js';
 import { runWithContext, currentContext, runWithAi, currentAi, runAsExample } from './context.js';
-import { aiOffBy, byokBases, readPersonalAi, personalProvider, testAi, redactor, plainAiError, DEFAULT_MODEL } from './llm/personal.js';
+import { aiOffBy, byokOff, byokBases, readPersonalAi, personalProvider, testAi, redactor, plainAiError, DEFAULT_MODEL } from './llm/personal.js';
 import { runCheckupInWorker } from './checkup/worker.js';
 import { loadOrgProcedure, defaultOrgProcedure } from './procedure/org-rules.js';
 import { shownSteps } from './procedure/index.js';
@@ -127,7 +128,7 @@ function send(res, status, body, type = 'application/json; charset=utf-8', extra
 }
 function finishSend(res, status, body, type, extra) {
   if (res.destroyed) return;
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', ...extra });
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...SAFE_HEAD, ...extra });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 function readBody(req, limit = MAX_BODY) {
@@ -145,6 +146,35 @@ function readBody(req, limit = MAX_BODY) {
     req.on('error', reject);
   });
 }
+/**
+ * 큰 파일이 든 작업 요청은 본문을 받기 전에 자리를 본다 — 도는 작업과 받는 중인 큰 요청을 합쳐 MAX_RUNNING까지.
+ * 자리가 없으면 본문을 쌓지 않고 흘려보낸 뒤 알린다(메모리를 쓰지 않게). 작은 요청은 지금처럼 createJob에서 센다
+ */
+const BIG_BODY = 1024 * 1024;
+let receiving = 0;
+async function readJobBody(req) {
+  const len = Number(req.headers['content-length']);
+  if (Number.isFinite(len) && len <= BIG_BODY) return readBody(req);
+  const running = [...jobs.values()].filter((j) => j.status === 'running').length;
+  if (running + receiving >= MAX_RUNNING) {
+    await readBody(req, 0).catch(() => {});
+    throw new Error('진행 중이거나 파일을 받는 작업이 많습니다. 하나가 끝난 뒤 다시 시작해 주세요.');
+  }
+  receiving++;
+  try { return await readBody(req); } finally { receiving--; }
+}
+/** 알림판이 뒤에서 하는 계산은 한꺼번에 2개까지 — 여러 기관이 함께 열어도 PC와 법제처 조회가 몰리지 않게 */
+const BACK_MAX = 2, backQueue = [];
+let backBusy = 0;
+function backJob(fn) {
+  return new Promise((resolve, reject) => {
+    const run = AsyncResource.bind(() => { // 줄을 섰다 돌아도 처음 부른 요청의 기관 설정으로
+      backBusy++;
+      Promise.resolve().then(fn).then(resolve, reject).finally(() => { backBusy--; backQueue.shift()?.(); });
+    });
+    if (backBusy < BACK_MAX) run(); else backQueue.push(run);
+  });
+}
 /** base 안의 경로만 허용 */
 function inside(base, rel) {
   const p = path.resolve(base, rel.replace(/^[/\\]+/, ''));
@@ -156,6 +186,14 @@ function inside(base, rel) {
  * 스크립트(줄 고르기·찾기·메모)·새 창 링크(법제처 원문)·내려받기(한글 파일).
  */
 const REPORT_SANDBOX = { 'content-security-policy': 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads' };
+/**
+ * 화면(public)의 보안 머리말 — 이 서버의 파일만 불러오고, 다른 곳으로 보내지 못하게 한다(2026. 12. 24.)
+ * style만 'unsafe-inline': 화면 글과 매뉴얼 그림의 번호 자리가 style 속성을 쓴다. 스크립트는 파일로만(인라인 금지)
+ * 만든 보고서는 스크립트가 파일 안에 들어 있어 이것 대신 위의 REPORT_SANDBOX(떨어진 출처)를 쓴다
+ */
+const APP_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+// 모든 응답에 — 형식 추측 금지, 다른 사이트 틀 금지, 바깥 링크(법제처 등)를 누를 때 이 서버의 주소를 알리지 않음
+const SAFE_HEAD = { 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'referrer-policy': 'no-referrer' };
 const SANDBOXED_EXT = new Set(['.html', '.htm', '.svg', '.xml', '.xhtml']);
 function serveFile(res, file, { download = false, sandbox = false } = {}) {
   if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, { error: '없는 파일' });
@@ -180,7 +218,7 @@ function servePublic(req, res, file) {
     c = { mtimeMs: st.mtimeMs, size: st.size, raw, type, gz: GZIP_TYPE.test(type) && raw.length > 1400 ? zlib.gzipSync(raw, { level: 9 }) : null, etag: `W/"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 20)}"` };
     publicCache.set(file, c);
   }
-  const head = { 'content-type': c.type, 'cache-control': 'no-cache', etag: c.etag, vary: 'accept-encoding', 'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN' };
+  const head = { 'content-type': c.type, 'cache-control': 'no-cache', etag: c.etag, vary: 'accept-encoding', ...SAFE_HEAD, ...(SANDBOXED_EXT.has(path.extname(file).toLowerCase()) ? { 'content-security-policy': APP_CSP } : {}) };
   if (String(req.headers['if-none-match'] ?? '').split(',').some((x) => x.trim() === c.etag)) { res.writeHead(304, head); return res.end(); }
   const gz = c.gz && takesGzip(req);
   res.writeHead(200, gz ? { ...head, 'content-encoding': 'gzip' } : head);
@@ -195,7 +233,7 @@ function status() {
   return {
     llm, llmError,
     // 서버 AI 끄기('env'|'setting'|null)와 내 AI 키에 쓸 수 있는 것 — 화면이 AI 단추를 끄고 ‘내 키 연결하기’를 보인다
-    aiOff: aiOffBy(), replayOnly: !!process.env.LLM_REPLAY, byok: { defaultModel: DEFAULT_MODEL, bases: byokBases() },
+    aiOff: aiOffBy(), replayOnly: !!process.env.LLM_REPLAY, byok: { off: byokOff(), defaultModel: DEFAULT_MODEL, bases: byokOff() ? [] : byokBases() },
     lawOc: !!lawOc(), lawSnapshot: snapshotInfo(), lawFallback: lawOc() ? lawFallback() : null, author: a.missing ? null : a,
     orgFixed: !!home.fixed,
     home: { org: home.org, level: home.level, sidoKey: home.sidoKey, sigungu: home.sigungu, local: home.local, note: home.note ?? null, invalid: home.invalid ?? null },
@@ -491,7 +529,7 @@ function lawWatchFor(org) {
   const e = watchErr.get(org);
   if (e && e.key === kstToday() + checkupDay) return { error: e.message };
   if (!watching.has(org)) {
-    watching.set(org, buildWatch(org, { checkupDay })
+    watching.set(org, backJob(() => buildWatch(org, { checkupDay }))
       .catch((x) => { watchErr.set(org, { key: kstToday() + checkupDay, message: x.message }); })
       .finally(() => watching.delete(org)));
   }
@@ -509,7 +547,7 @@ function preWatchFor(org) {
   if (w?.day === kstToday()) return w;
   if (!process.env.LAW_OFFLINE && preTried.get(org) !== kstToday() && !preBuilding.has(org)) {
     preTried.set(org, kstToday());
-    preBuilding.set(org, buildPre(org)
+    preBuilding.set(org, backJob(() => buildPre(org))
       .catch((x) => console.error(`예고 중인 상위법을 계산하지 못함: ${x.message}`))
       .finally(() => preBuilding.delete(org)));
   }
@@ -533,7 +571,8 @@ const clip = (s, n = 24) => { const t = String(s ?? '').replace(/\s+/g, ' ').tri
 
 /** 이 작업이 AI를 부르는가 — 화면도 같은 규칙으로 내 AI 키를 실을지 정한다 (public/needs-ai.js) */
 const needsAi = jobNeedsAi;
-const AI_OFF_NOTE = '이 서버는 AI를 꺼 두었습니다 — 이 기능은 설정 › 내 AI 키에 본인 키를 연결해야 쓸 수 있습니다 (‘예시 넣기’로 넣은 예시는 키 없이 됩니다).';
+// 내 AI 키도 받지 않는 서버(BYOK=off)에서는 키를 넣으라고 하지 않는다
+const AI_OFF_NOTE = () => (byokOff() ? '이 서버는 AI를 쓰지 않습니다. ‘예시 넣기’로 넣은 예시와 규칙 기능(건강검진, 초안 검사 등)만 됩니다.' : '이 서버는 AI를 꺼 두었습니다 — 이 기능은 설정 › 내 AI 키에 본인 키를 연결해야 쓸 수 있습니다 (‘예시 넣기’로 넣은 예시는 키 없이 됩니다).');
 /**
  * 이 작업의 AI — { ai: 'mine'|'server'|'saved'|null, noLlm }
  * 예시(예시로 해 보기·예시 넣기 그대로)는 내 키나 서버 키가 있어도 저장된 AI 답으로만 돈다 — 실제 AI를 부르지 않는다.
@@ -547,8 +586,8 @@ function planAi(type, p, example) {
   if (currentAi()) return { ai: 'mine', noLlm: false };
   if (aiOffBy()) {
     if (example) return { ai: 'saved', noLlm: false };
-    if (type !== 'review') throw new Error(AI_OFF_NOTE);
-    if (p.amend) throw new Error('이 서버는 AI를 꺼 두었습니다 — ‘영향받는 조례마다 고칠지 판단’은 설정 › 내 AI 키에 본인 키를 연결해야 쓸 수 있습니다. 체크를 풀면 의안 대조·영향 조례 찾기는 그대로 됩니다.');
+    if (type !== 'review') throw new Error(AI_OFF_NOTE());
+    if (p.amend) throw new Error(byokOff() ? '이 서버는 AI를 쓰지 않아 ‘영향받는 조례마다 고칠지 판단’은 할 수 없습니다. 체크를 풀면 의안 대조·영향 조례 찾기는 그대로 됩니다.' : '이 서버는 AI를 꺼 두었습니다 — ‘영향받는 조례마다 고칠지 판단’은 설정 › 내 AI 키에 본인 키를 연결해야 쓸 수 있습니다. 체크를 풀면 의안 대조·영향 조례 찾기는 그대로 됩니다.');
     return { ai: null, noLlm: true };
   }
   try { const l = llmFromEnv(); return { ai: !l ? null : l.name === 'replay' ? 'saved' : 'server', noLlm: false }; } catch { return { ai: null, noLlm: false }; }
@@ -646,7 +685,7 @@ async function createJob(body, owner = null) {
   // AI를 부르는 작업이 한꺼번에 몰리지 않게 — 동시에 도는 작업 수 제한
   const running = [...jobs.values()].filter((j) => j.status === 'running').length;
   if (running >= MAX_RUNNING) throw new Error(`진행 중인 작업이 ${running}개입니다. 하나가 끝난 뒤 다시 시작해 주세요.`);
-  const id = crypto.randomBytes(5).toString('hex');
+  const id = crypto.randomBytes(16).toString('hex'); // 결과 파일은 이 번호만 알면 열린다 — 짐작할 수 없게 16바이트(2026. 12. 24. 전의 짧은 번호도 그대로 열린다)
   const dir = path.join(JOBS, id);
   const inputDir = path.join(dir, 'input');
   fs.mkdirSync(inputDir, { recursive: true });
@@ -680,7 +719,7 @@ async function createJob(body, owner = null) {
   saveJob(job);
   // 응답을 먼저 보내고 일을 시작한다 — 저장본으로 도는 검진은 첫 조회부터 CPU만 쓰는 구간이 길어, 바로 시작하면 “작업 시작” 응답이 그만큼 늦는다
   // 대체 응답 수는 이 작업 안에서 생긴 것만 센다 (동시에 도는 다른 작업 것이 섞이지 않게 — trackFallback)
-  if (plan.noLlm) job.log.push({ t: Date.now(), m: '※ 서버 AI 꺼짐 — AI 검토의견은 쓰지 않고 규칙으로 뽑는 의견만 씁니다 (AI를 쓰려면 설정 › 내 AI 키)' });
+  if (plan.noLlm) job.log.push({ t: Date.now(), m: `※ 서버 AI 꺼짐 — AI 검토의견은 쓰지 않고 규칙으로 뽑는 의견만 씁니다${byokOff() ? '' : ' (AI를 쓰려면 설정 › 내 AI 키)'}` });
   setImmediate(() => trackFallback(() => runAsExample(example, () => runJob(job, p, inputDir, { noLlm: plan.noLlm, scrub })))
     .then(({ fallback }) => {
       // 인증키가 있는데 법제처에 닿지 못해 옛 자료로 답한 조회가 있으면 알린다 (결과의 시행일·현행 조문이 최신이 아닐 수 있음)
@@ -690,7 +729,8 @@ async function createJob(body, owner = null) {
     })
     .catch((e) => { job.status = 'error'; job.error = e?.syscall && e?.path ? `파일을 읽거나 쓰지 못했습니다 (${e.code})` : scrub(e.message); job.log.push({ t: Date.now(), m: `오류: ${job.error}` }); })
     // 결과 안 글(실패 사유 등)에도 키가 섞이지 않게 저장 전에 한 번 더
-    .finally(() => { job.finished = Date.now(); if (mineKey && job.result) job.result = scrubValues(job.result, scrub); saveJob(job); }));
+    .finally(() => { job.finished = Date.now(); if (job.status === 'error') { try { fs.rmSync(inputDir, { recursive: true, force: true }); } catch { /* 90일 정리 때 지운다 */ } } // 실패한 작업의 올린 파일은 남기지 않는다
+      if (mineKey && job.result) job.result = scrubValues(job.result, scrub); saveJob(job); }));
   return { id };
 }
 
@@ -930,7 +970,7 @@ async function handle(req, res) {
       if (req.method === 'POST' && p === '/api/admin/ai-mode') {
         // 서버 AI 끄기 — 서버 키를 쓰지 않고, 자기 키를 연결한 사람만 AI 기능을 쓴다 (.env의 AI_MODE=off면 화면에서 켤 수 없다)
         if (!b.off && aiOffBy() === 'env') return bad(['.env의 AI_MODE=off로 꺼져 있어 화면에서는 켤 수 없습니다 — .env에서 그 줄을 지우고 서버를 다시 켜세요.']);
-        saveSettings({ aiOff: b.off ? true : null }, { who, what: b.off ? '서버 AI 끔 — 내 키를 연결한 사람만 AI 사용' : '서버 AI 켬' });
+        saveSettings({ aiOff: b.off ? true : null }, { who, what: b.off ? `서버 AI 끔${byokOff() ? '' : ' — 내 키를 연결한 사람만 AI 사용'}` : '서버 AI 켬' });
         return send(res, 200, { ok: true, aiOff: aiOffBy() });
       }
       if (req.method === 'POST' && p === '/api/admin/hours') {
@@ -1010,9 +1050,10 @@ async function handle(req, res) {
     }
     // 내 AI 키(x-ai-key 등)는 작업을 시작하는 요청과 연결 확인에서만 읽는다 — 그 작업 안에서만 쓰이고 어디에도 적지 않는다
     if (req.method === 'POST' && (p === '/api/jobs' || p === '/api/ai/test')) {
+      if (p === '/api/ai/test' && byokOff()) { await readBody(req, 4 * 1024); return send(res, 403, { error: '이 서버는 내 AI 키를 받지 않습니다(운영자 설정).' }); }
       const mine = readPersonalAi(req.headers);
       if (mine.error) return send(res, 400, { error: mine.error });
-      if (p === '/api/jobs') { const body = await readBody(req); return send(res, 200, await runWithAi(mine.value, () => createJob(body, ownerOf(req)))); }
+      if (p === '/api/jobs') { const body = await readJobBody(req); return send(res, 200, await runWithAi(mine.value, () => createJob(body, ownerOf(req)))); }
       await readBody(req, 4 * 1024);
       if (!mine.value) return send(res, 400, { error: '키를 먼저 넣어 주세요.' });
       if (process.env.LLM_REPLAY) return send(res, 200, { ok: false, error: '이 서버는 저장된 AI 답만 쓰는 상태(LLM_REPLAY)라 내 키를 쓰지 않습니다.' });
@@ -1211,8 +1252,11 @@ server.listen(PORT, HOST, () => {
   openBrowser();
   const s = status();
   console.log(`법제비서(규정 제·개정 에이전트) — http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
-  console.log(s.aiOff ? `  AI: 서버 AI 꺼짐(${s.aiOff === 'env' ? '.env AI_MODE=off' : '기관 설정'}) — 서버 키는 쓰지 않음 · 화면에서 내 키를 연결한 사람만 AI 사용 · 예시는 저장된 AI 답` : `  ${s.llm ? aiModeLine({ name: s.llm.provider, model: s.llm.model }) : `AI: 미설정${s.llmError ? ` (${s.llmError})` : ''} — 규칙 기능만`}`);
+  console.log(s.aiOff ? `  AI: 서버 AI 꺼짐(${s.aiOff === 'env' ? '.env AI_MODE=off' : '기관 설정'}) — 서버 키는 쓰지 않음 · ${byokOff() ? '' : '화면에서 내 키를 연결한 사람만 AI 사용 · '}예시는 저장된 AI 답` : `  ${s.llm ? aiModeLine({ name: s.llm.provider, model: s.llm.model }) : `AI: 미설정${s.llmError ? ` (${s.llmError})` : ''} — 규칙 기능만`}`);
   console.log(`  법제처 API: ${s.lawOc ? '연결 키 있음' : s.lawSnapshot ? `키 없음 — 저장본(${dotDate(s.lawSnapshot.date)} 기준)으로 대전광역시·충청북도 예시 흐름만 동작` : '키 없음 (.env LAW_OC) — 영향·조례 기능 제한'}`);
+  if (byokOff()) console.log('  내 AI 키: 받지 않음(.env BYOK=off) — 화면에서 내 AI 키 칸을 감춤');
+  const weak = weakAdminKey();
+  if (weak) console.warn(`  ⚠ ${weak}`);
   if (HOST === '0.0.0.0') lanNotice();
   // 키 없는 PC: 첫 작업(검진)이 저장본 36MB를 푸느라 6초쯤 멈추지 않게 켜질 때 미리 풀어 둔다
   if (!s.lawOc && s.lawSnapshot) setImmediate(warmSnapshot);
@@ -1229,6 +1273,7 @@ function lanNotice() {
   if (ips.length) for (const ip of [...new Set(ips)]) console.log(`  다른 PC에서: http://${ip}:${PORT}`);
   else console.log('  다른 PC에서: 이 PC의 내부망 IP 주소를 찾지 못했습니다 — 망 연결을 확인하세요 (윈도우는 ipconfig로 IPv4 주소 확인)');
   console.log('  ※ 로그인이 없어 같은 망의 누구나 쓸 수 있습니다 — 신뢰할 수 있는 내부망에서만 쓰세요');
+  if (adminEnabled() && !String(process.env.ADMIN_ALLOW_IPS ?? '').trim() && !otpEnabled()) console.log('  ※ 관리자 기능을 암호만으로 열 수 있습니다 — .env에 ADMIN_ALLOW_IPS(관리자 PC)를 적거나 npm run admin-otp로 2단계 인증을 켜세요');
   console.log(`  ※ 다른 PC에서 안 열리면 방화벽 때문일 수 있습니다 — 윈도우는 처음 켤 때 뜨는 “Windows 보안 경고”에서 Node.js를 ‘개인 네트워크’로 허용(또는 전산 담당에게 ${PORT}번 포트 허용 요청)`);
   console.log(`  ※ 주소는 IP 숫자로 엽니다 — 컴퓨터 이름(http://이름:${PORT})으로 열려면 .env에 ALLOWED_HOSTS=이름`);
 }

@@ -15,10 +15,11 @@
 import { loadEnv } from '../config.js';
 import { anthropicProvider } from './anthropic.js';
 import { openaiCompatibleProvider } from './openai-compatible.js';
+import { withHiddenContacts } from './outbound.js';
 import { replayProvider, recordingProvider } from './replay.js';
 import { orgSettings } from '../admin.js';
 import { currentAi, exampleRun, currentRemote } from '../context.js';
-import { aiOff, personalProvider } from './personal.js';
+import { aiOff, byokOff, personalProvider } from './personal.js';
 
 /** 원격 MCP 요청(src/mcp/http.js) 안에서는 어떤 AI도 부르지 않는다 — 서버 키·저장된 답 모두 */
 const REMOTE_NO_AI = '원격 MCP에서는 서버 AI를 쓰지 않습니다.';
@@ -40,7 +41,7 @@ export function llmFromEnv(overrides = {}) {
     return r;
   }
   // 내 AI 키(화면에서 작업을 시작한 사람이 보낸 키)가 있으면 그것만 쓴다 — 서버 설정은 보지 않는다 (personal.js)
-  const mine = currentAi();
+  const mine = byokOff() ? null : currentAi();
   if (mine && !overrides.provider) return personalProvider(mine);
   // 서버 AI 끄기(AI_MODE=off): 서버 키가 있어도 쓰지 않는다 — 내 키가 없으면 저장된 AI 답(예시 입력)만
   if (aiOff()) return replayProvider({ aiOff: true });
@@ -60,12 +61,12 @@ export function llmFrom(overrides = {}) {
   if (provider === 'anthropic') {
     const apiKey = overrides.apiKey || process.env.ANTHROPIC_API_KEY;
     if (!apiKey) throw new Error('Claude를 쓰려면 API 키가 필요합니다 (기관 설정 또는 .env의 ANTHROPIC_API_KEY).');
-    return anthropicProvider({ model: overrides.model || process.env.LLM_MODEL || 'claude-opus-5-5', apiKey: overrides.apiKey || undefined });
+    return withHiddenContacts(anthropicProvider({ model: overrides.model || process.env.LLM_MODEL || 'claude-opus-5-5', apiKey: overrides.apiKey || undefined }));
   }
   if (provider === 'openai') {
     const baseURL = overrides.baseURL || process.env.LLM_BASE_URL;
     if (!baseURL) throw new Error('OpenAI 호환 서버에는 주소가 필요합니다 (예: http://localhost:11434/v1).');
-    return openaiCompatibleProvider({ baseURL, model: overrides.model || process.env.LLM_MODEL, apiKey: overrides.apiKey || process.env.LLM_API_KEY });
+    return withHiddenContacts(openaiCompatibleProvider({ baseURL, model: overrides.model || process.env.LLM_MODEL, apiKey: overrides.apiKey || process.env.LLM_API_KEY }));
   }
   throw new Error(`알 수 없는 LLM_PROVIDER: ${provider} (anthropic | openai)`);
 }

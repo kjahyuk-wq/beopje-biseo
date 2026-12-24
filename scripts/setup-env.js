@@ -2,6 +2,8 @@
  * npm run setup이 .env 글을 읽고 쓰는 순수 함수 (파일·화면을 건드리지 않아 테스트할 수 있다)
  */
 
+import { ADMIN_KEY_MIN } from '../src/security.js';
+
 /** 키 값 — 한 줄 안에서만 맞춘다 (\s는 줄바꿈까지 넘어가 다음 줄을 값으로 읽는다). 없거나 주석이면 '' */
 export const envGet = (text, k) => text.match(new RegExp(`^[ \\t]*${k}[ \\t]*=[ \\t]*(.*)$`, 'm'))?.[1].trim().replace(/^["']|["']$/g, '') ?? '';
 
@@ -13,7 +15,7 @@ export const envSet = (text, k, v) => {
 };
 
 /** 관리자 암호(ADMIN_KEY) 길이 안내 — 기관 암호와 같게 8자 이상. 문제가 없으면 '' */
-export const ADMIN_KEY_MIN = 8;
+export { ADMIN_KEY_MIN };
 export const adminKeyProblem = (v) => (v && v.length < ADMIN_KEY_MIN ? `관리자 암호는 ${ADMIN_KEY_MIN}자 이상으로 넣으세요 (숫자·기호를 섞으면 더 안전합니다).` : '');
 
 /**

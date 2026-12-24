@@ -8,21 +8,27 @@
  *                  → 그 작업이 도는 동안 메모리에만 둔다(src/context.js runWithAi). 파일·작업 기록·로그·응답에 적지 않는다
  *   OpenAI 호환    서버 주소는 운영자가 .env의 BYOK_BASE_URLS(쉼표)로 허락한 것만 — 아무 주소나 받으면
  *                  서버가 내부망의 다른 곳으로 요청을 보내는 데 쓰일 수 있다
+ *   내 AI 키 막기  .env의 BYOK=off → x-ai-key를 읽지 않고 화면의 내 AI 키 칸도 감춘다. AI_MODE=off와 함께 쓰면 외부 AI로 나가는 길이 없다
  */
 import { loadEnv } from '../config.js';
 import { orgSettings } from '../admin.js';
 import { anthropicProvider } from './anthropic.js';
 import { openaiCompatibleProvider } from './openai-compatible.js';
+import { withHiddenContacts } from './outbound.js';
 
 export const DEFAULT_MODEL = 'claude-opus-5-5';
 
+const isOff = (v) => /^(off|0|false|no|끔)$/i.test(String(v ?? '').trim());
 /** 서버 AI가 꺼져 있으면 무엇으로 껐는지 ('env' = .env의 AI_MODE, 'setting' = 운영자 화면), 켜져 있으면 null */
 export function aiOffBy() {
   loadEnv();
-  if (/^(off|0|false|no|끔)$/i.test(String(process.env.AI_MODE ?? '').trim())) return 'env';
+  if (isOff(process.env.AI_MODE)) return 'env';
   return orgSettings().aiOff ? 'setting' : null;
 }
 export const aiOff = () => !!aiOffBy();
+
+/** 직원의 ‘내 AI 키’를 받지 않는 서버인가 (.env BYOK=off). 적지 않으면 받는다 */
+export function byokOff() { loadEnv(); return isOff(process.env.BYOK); }
 
 /** 내 키로 쓸 수 있게 운영자가 허락한 OpenAI 호환 서버 주소들 (.env BYOK_BASE_URLS, 쉼표) */
 export function byokBases() {
@@ -32,9 +38,10 @@ export function byokBases() {
 
 /**
  * 요청 머리에서 내 AI 키 읽기 → { value: { provider, apiKey, model, baseURL } | null, error }
- * 키가 없으면 value null (오류 아님). 꼴이 틀리면 error — 키 글자는 오류 글에 넣지 않는다
+ * BYOK=off면 머리말을 보지 않고 늘 키 없음으로 답한다. 키가 없으면 value null (오류 아님). 꼴이 틀리면 error — 키 글자는 오류 글에 넣지 않는다
  */
 export function readPersonalAi(headers = {}) {
+  if (byokOff()) return { value: null, error: null };
   const one = (k) => { const v = headers[k]; return String(Array.isArray(v) ? v[0] : v ?? '').trim(); };
   const apiKey = one('x-ai-key');
   if (!apiKey) return { value: null, error: null };
@@ -72,9 +79,9 @@ export function plainAiError(e, ai = null) {
 
 /** 내 키로 만든 공급자 — 서버 설정(.env·기관 설정)은 하나도 쓰지 않는다. 오류는 쉬운 말로 바꾸고 키를 가린다 */
 export function personalProvider(ai) {
-  const inner = ai.provider === 'openai'
+  const inner = withHiddenContacts(ai.provider === 'openai'
     ? openaiCompatibleProvider({ baseURL: ai.baseURL, model: ai.model, apiKey: ai.apiKey })
-    : anthropicProvider({ model: ai.model || DEFAULT_MODEL, apiKey: ai.apiKey });
+    : anthropicProvider({ model: ai.model || DEFAULT_MODEL, apiKey: ai.apiKey }));
   // 형식 오류(잘린 답·JSON 아님·거절)는 원래 글 그대로 — 키와 상관없는 것
   const own = /길이 제한|JSON 꼴|거절했습니다|설치되지 않았습니다|10분 안에 답하지/;
   return {

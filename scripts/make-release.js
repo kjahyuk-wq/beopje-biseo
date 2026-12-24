@@ -51,7 +51,7 @@ const note = [
   '',
   '□ 설치·갱신 방법',
   '  1. zip 을 풀고, 기존 폴더라면 .env·org-settings.json·out 폴더는 그대로 둡니다(꾸러미에 들어 있지 않음).',
-  '  2. 처음 설치라면 폴더에서 npm install 을 한 번 실행하고, start.bat 으로 켭니다.',
+  '  2. 처음 설치라면 폴더에서 npm ci --omit=dev 를 한 번 실행하고, start.bat 으로 켭니다.',
   '  3. 켜진 서버는 껐다가 다시 켜야 새 판이 적용됩니다.',
   '',
 ].join('\r\n');

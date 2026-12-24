@@ -451,10 +451,12 @@
       </details>
       <div class="actions"><button class="primary" type="submit">담당자 저장</button><span id="authorSaved" class="muted"></span></div>
     </form>
+    <p class="notice-line ai-off-note" id="aiLeft" role="note" hidden><b>내 AI 키 안 씀</b>이 서버는 내 AI 키를 받지 않습니다. 이 브라우저에 예전에 저장한 키가 남아 있습니다. <button type="button" class="link" id="aiLeftClear">저장한 키 지우기</button></p>
     <!-- 내 AI 키: 이 브라우저에만 두고, AI를 쓰는 작업을 시작할 때만 서버로 보낸다 (서버는 저장하지 않음 — src/llm/personal.js) -->
     <form id="aiForm" class="group" autocomplete="off">
       <h3>내 AI 키 <small>(선택) 넣으면 개정안, 제정안, 검토의견 초안을 AI가 씁니다</small> <span class="saved-tag" id="aiState" hidden>연결됨</span></h3>
       <p class="muted" id="aiWhy"></p>
+      <p class="notice-line" id="aiPlain" role="note" hidden><b>암호화되지 않은 주소</b>같은 망에서 키가 보일 수 있습니다. 키는 이 프로그램을 켠 PC에서 넣거나, 운영자에게 https 적용을 요청한 뒤 넣으세요.</p>
       <div class="radio-row" id="aiProvRow" hidden>
         <label><input type="radio" name="aiProv" value="anthropic" checked> Claude (Anthropic)</label>
         <label><input type="radio" name="aiProv" value="openai"> 운영자가 허락한 다른 AI 서버 <small class="muted">(OpenAI 호환 — 국산 모델, 기관 모델)</small></label>
@@ -556,7 +558,7 @@
         <details class="more admin-sec op-only">
           <summary>AI 모델 <small class="muted">(운영자만)</small></summary>
           <h4>서버 AI 끄기</h4>
-          <label class="ad-check"><input type="checkbox" id="adAiOff"> 서버 AI를 끈다 <small class="muted">— 서버 키를 쓰지 않습니다. 자기 키를 연결한 사람만 AI 기능을 쓰고, 규칙 기능과 예시는 그대로 됩니다</small></label>
+          <label class="ad-check"><input type="checkbox" id="adAiOff"> 서버 AI를 끈다 <small class="muted">— 서버 키를 쓰지 않습니다. <span id="adAiOffWho">자기 키를 연결한 사람만 AI 기능을 쓰고,</span> 규칙 기능과 예시는 그대로 됩니다</small></label>
           <div class="actions"><button type="button" id="adAiOffSave">저장</button><span class="muted" id="adAiOffMsg" role="status"></span></div>
           <h4>서버가 쓰는 AI 모델</h4>
           <p class="muted">문장 초안을 쓰는 AI입니다. 바꿔도 문서 형식은 같습니다(대조와 조립은 규칙). 비우면 <code>.env</code> 설정.</p>

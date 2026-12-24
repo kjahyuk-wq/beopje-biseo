@@ -94,7 +94,7 @@ export function feeArticles({ head, home, names = newNames() }) {
 }
 
 /** 빈 틀 — 조 제목과 세부 담을 것을 호로 늘어놓고 ‘담당자가 써야 할 조’ */
-export function blankArticle({ title, parts }) {
+export function blankArticle({ title, parts, ground = null }) {
   const list = parts.length ? parts.map((p, i) => `${i + 1}. ${p}: ○○`) : ['1. ○○', '2. ○○'];
-  return { title, text: `${title}에 필요한 사항은 다음 각 호와 같다.\n${list.join('\n')}`, marks: [mark('담당자가 써야 할 조', '다른 지자체 조문도 길라잡이 작성례도 없어 빈 틀만 두었습니다. 직접 쓰세요.')], src: GUIDE.blank };
+  return { title, text: `${ground ? `${ground}에 따른 ` : ''}${title}에 필요한 사항은 다음 각 호와 같다.\n${list.join('\n')}`, marks: [mark('담당자가 써야 할 조', '다른 지자체 조문도 길라잡이 작성례도 없어 빈 틀만 두었습니다. 직접 쓰세요.')], src: GUIDE.blank, blank: { ground, parts } };
 }

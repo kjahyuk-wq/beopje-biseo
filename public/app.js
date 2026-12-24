@@ -71,10 +71,12 @@ function loadNoticesFrame() {
 /* ── 상태 ─────────────────────────────────────────── */
 let status = null;
 /** 내 키로 AI를 쓰는 상태인가 (저장된 AI 답만 쓰는 서버에서는 내 키를 쓰지 않는다) */
-function aiMine() { return !!myAi && !status?.replayOnly; }
+function aiMine() { return !!myAi && !status?.replayOnly && !byokOff(); }
+/** 운영자가 내 AI 키를 막은 서버(.env BYOK=off) — 키 칸을 감추고, 키를 넣으라는 안내도 하지 않는다 */
+function byokOff() { return !!status?.byok?.off; }
 /** 서버 AI가 꺼져 있고 내 키도 없다 — AI 단추를 끄고 ‘내 키 연결하기’를 보인다 (예시는 저장된 AI 답으로 된다) */
 function aiOffNoKey() { return !!status?.aiOff && !aiMine(); }
-const AI_GO = ' <button type="button" class="link ai-key-go">AI를 쓰려면 — 내 키 연결하기</button> · <a class="link" href="/manual/aikey.html" target="_blank" rel="noopener">방법 보기</a>';
+const aiGo = () => (byokOff() ? '' : ' <button type="button" class="link ai-key-go">AI를 쓰려면 — 내 키 연결하기</button> · <a class="link" href="/manual/aikey.html" target="_blank" rel="noopener">방법 보기</a>');
 const sameText = (a, b) => String(a ?? '').replace(/\s+/g, ' ').trim() === String(b ?? '').replace(/\s+/g, ' ').trim();
 /** 지금 적힌 입력이 ‘예시 넣기’의 예시 그대로인가 — 서버 AI가 꺼져 있어도 예시는 저장된 AI 답으로 해 볼 수 있다 */
 function demoReady(id) {
@@ -127,6 +129,7 @@ let viewing = null;
  */
 function renderAiHints(mine, off, replay) {
   const text = mine || (status.llm && status.llm.provider !== 'replay' && !status.aiOff) ? 'AI가 초안을 씁니다. 틀릴 수 있으니 결과를 꼭 확인하세요.'
+    : byokOff() ? '이 서버는 AI로 새 초안을 쓰지 않습니다. 예시는 저장된 AI 답으로 보여 주며, 틀릴 수 있으니 결과를 꼭 확인하세요.'
     : off ? '서버 AI가 꺼져 있습니다. 예시나 내 AI 키로만 AI가 초안을 쓰고, 틀릴 수 있으니 결과를 꼭 확인하세요.'
       : replay ? 'AI 키가 없어 예시만 저장된 AI 답으로 씁니다. AI가 쓴 글이니 결과를 꼭 확인하세요.'
         : 'AI가 설정되지 않아 초안을 쓰지 못합니다. 설정에서 내 AI 키를 연결하면 AI가 초안을 씁니다.';
@@ -159,7 +162,7 @@ async function loadStatus() {
   // 설정 맨 위 ‘지금 할 수 있는 일’ — 규칙 기능은 늘 되고, AI 초안은 키에 따라
   const can = (ok, t) => `<span class="chip ${ok ? 'ok' : 'warn'}">${esc(t)}</span>`;
   $('#capList').innerHTML = [can(true, '조례 검진과 정비안'), can(true, '입법예고 모아보기'),
-    mine || (status.llm && status.llm.provider !== 'replay' && !status.aiOff) ? can(true, 'AI 초안 쓰기') : can(false, replay ? 'AI 초안은 예시만' : 'AI 초안은 내 AI 키를 넣으면')].join(' ');
+    mine || (status.llm && status.llm.provider !== 'replay' && !status.aiOff) ? can(true, 'AI 초안 쓰기') : can(false, replay || byokOff() ? 'AI 초안은 예시만' : 'AI 초안은 내 AI 키를 넣으면')].join(' ');
   pill.textContent = problems.join(', ');
   // 휴대폰 폭에서는 짧은 한 마디만(점 하나만 남지 않게)
   pill.dataset.short = problems.length > 1 ? '확인 필요' : /시연/.test(problems[0] ?? '') ? '시연 중' : /연결 안 됨/.test(problems[0] ?? '') ? '연결 안 됨' : /인증키/.test(problems[0] ?? '') ? '키 없음' : 'AI 미설정';
@@ -168,7 +171,7 @@ async function loadStatus() {
   pill.title = `${problems.join(', ')}. 설정의 연결 상태에서 자세히 볼 수 있습니다`;
   pill.setAttribute('aria-label', pill.title);
   $('#statusDetail').innerHTML = `
-    <dt>AI 모델</dt><dd>${mine ? `<span class="chip ok"><i aria-hidden="true">✓</i> 내 키로 사용 중</span> ${esc(`${myAi.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${myAi.model || status.byok?.defaultModel || '기본 모델'}`)}${status.aiOff ? ' <small class="muted">(서버 AI는 꺼짐)</small>' : ''}` : off ? `<span class="chip blue">서버 AI 꺼짐</span> 규칙 기능과 예시는 그대로 됩니다.${AI_GO}` : status.llm?.provider === 'replay' ? `<span class="chip red"><i aria-hidden="true">!</i> AI 키 없음 · 예시만 됨</span>${more(`${esc(upDots(status.llm.model))}으로 동작합니다. 예시 입력(examples/README.md)의 개정·제정·검토의견만 되고, 새 입력에는 AI 키가 필요합니다.`)}` : status.llm ? esc(`${status.llm.provider} · ${status.llm.model}`) : `<span class="chip red"><i aria-hidden="true">!</i> AI 미설정</span> 규칙 기능만 됩니다${status.llmError ? more(esc(status.llmError)) : ''}`}</dd>
+    <dt>AI 모델</dt><dd>${mine ? `<span class="chip ok"><i aria-hidden="true">✓</i> 내 키로 사용 중</span> ${esc(`${myAi.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${myAi.model || status.byok?.defaultModel || '기본 모델'}`)}${status.aiOff ? ' <small class="muted">(서버 AI는 꺼짐)</small>' : ''}` : off ? `<span class="chip blue">서버 AI 꺼짐</span> 규칙 기능과 예시는 그대로 됩니다.${aiGo()}` : status.llm?.provider === 'replay' ? `<span class="chip red"><i aria-hidden="true">!</i> AI 키 없음 · 예시만 됨</span>${more(`${esc(upDots(status.llm.model))}으로 동작합니다. 예시 입력(examples/README.md)의 개정·제정·검토의견만 되고, 새 입력에는 AI 키가 필요합니다.`)}` : status.llm ? esc(`${status.llm.provider} · ${status.llm.model}`) : `<span class="chip red"><i aria-hidden="true">!</i> AI 미설정</span> 규칙 기능만 됩니다${status.llmError ? more(esc(status.llmError)) : ''}`}</dd>
     <dt>바꿀 수 있는 AI</dt><dd>Claude · OpenAI 호환 서버(Ollama·vLLM·AI 공통기반) <span class="chip ok"><i aria-hidden="true">✓</i> 젬마 실측</span>${SWAP_DETAIL}</dd>
     <dt>법제처 API</dt><dd>${status.lawOc ? '<span class="chip ok"><i aria-hidden="true">✓</i> 인증키 있음</span>' : status.lawSnapshot ? `<span class="chip red"><i aria-hidden="true">!</i> 인증키 없음</span> ${esc(upDot(status.lawSnapshot.date))} 저장본으로 동작${more(`예시(examples/)와 대전광역시·충청북도 기준 흐름만 됩니다. ${esc(upDot(status.lawSnapshot.date))} 뒤에 바뀐 법령은 반영되지 않습니다.`)}` : '<span class="chip red"><i aria-hidden="true">!</i> 인증키 없음</span> 영향 조례·개정·제정을 쓸 수 없습니다'}</dd>
     <dt>담당자</dt><dd>${status.author ? esc(`${status.author.org} ${status.author.dept} ${status.author.rank} ${status.author.name}`) : '<span class="chip blue">담당자 미입력</span> 문서 담당자 칸이 ○○○로 찍힙니다 — 위 ‘담당자’에 넣기'}</dd>`;
@@ -180,7 +183,7 @@ async function loadStatus() {
   // 알림판: 기준 날짜와 맨 아래 연결 상태 한 줄(법령 자료·AI)
   $('#hbDate').textContent = new Date().toLocaleDateString('ko-KR');
   const src = $('#hbSource');
-  src.innerHTML = `<span><b>법령 자료</b>${status.lawOc ? (status.lawFallback?.count > 0 ? '법제처 연결 안 됨 — 지난 자료로 답함' : '법제처에서 바로 읽음') : snap ? `법제처 저장본(${esc(upDot(status.lawSnapshot.date))}) — 예시 기관만 됩니다` : '법제처 인증키 없음 — 조회할 수 없습니다'}</span><span><b>AI</b>${mine ? '내 키로 초안 쓰기 가능' : off ? '서버 AI 꺼짐 — 초안 쓰기는 내 키를 연결해야 합니다' : !status.llm ? '설정 안 됨 — 초안 쓰기는 할 수 없습니다' : replay ? '키 없음 — 저장된 예시 답만 됩니다' : '초안 쓰기 가능'}</span><span><b>담당자</b>${status.author ? esc([status.author.dept, status.author.name].filter(Boolean).join(' ')) : '미입력 — 설정에서 넣습니다'}</span>`;
+  src.innerHTML = `<span><b>법령 자료</b>${status.lawOc ? (status.lawFallback?.count > 0 ? '법제처 연결 안 됨 — 지난 자료로 답함' : '법제처에서 바로 읽음') : snap ? `법제처 저장본(${esc(upDot(status.lawSnapshot.date))}) — 예시 기관만 됩니다` : '법제처 인증키 없음 — 조회할 수 없습니다'}</span><span><b>AI</b>${mine ? '내 키로 초안 쓰기 가능' : off ? (byokOff() ? '꺼짐 — 초안 쓰기는 예시만 됩니다' : '서버 AI 꺼짐 — 초안 쓰기는 내 키를 연결해야 합니다') : !status.llm ? '설정 안 됨 — 초안 쓰기는 할 수 없습니다' : replay ? '키 없음 — 저장된 예시 답만 됩니다' : '초안 쓰기 가능'}</span><span><b>담당자</b>${status.author ? esc([status.author.dept, status.author.name].filter(Boolean).join(' ')) : '미입력 — 설정에서 넣습니다'}</span>`;
   src.hidden = false;
   // 키가 없으면 할 수 없는 일은 단추를 끄고 이유를 보여 준다
   //   AI 키: 개정·제정 / 법제처 키: 위임사항·건강검진 (의견조회 대조는 키 없이도 일부 됨)
@@ -196,7 +199,7 @@ async function loadStatus() {
     b.title = why;
     let note = b.parentElement.querySelector('.ai-need');
     if (!ok && !note) { note = document.createElement('span'); note.className = 'ai-need alert'; note.id = id + 'Need'; b.after(note); }
-    if (note) { note.className = `ai-need alert${aiOffHere ? ' warn' : ''}`; note.innerHTML = ok ? '' : `<b><i aria-hidden="true">!</i> ${esc(head)}</b>${esc(tail)}${aiOffHere ? AI_GO : ''}`; }
+    if (note) { note.className = `ai-need alert${aiOffHere ? ' warn' : ''}`; note.innerHTML = ok ? '' : `<b><i aria-hidden="true">!</i> ${esc(head)}</b>${esc(tail)}${aiOffHere ? aiGo() : ''}`; }
     if (ok && note) note.remove();
     if (ok) b.removeAttribute('aria-describedby'); else b.setAttribute('aria-describedby', id + 'Need');
   }
@@ -225,7 +228,7 @@ function renderAiOff() {
   a.disabled = off;
   const n = $('#rvAiOff');
   n.hidden = !off;
-  n.innerHTML = off ? `<b>서버 AI 꺼짐</b>AI 검토의견과 ‘조례마다 고칠지 판단’은 내 키가 있어야 합니다. 나머지는 그대로 됩니다.${AI_GO}` : '';
+  n.innerHTML = off ? `<b>서버 AI 꺼짐</b>AI 검토의견과 ‘조례마다 고칠지 판단’은 ${byokOff() ? '할 수 없습니다' : '내 키가 있어야 합니다'}. 나머지는 그대로 됩니다.${aiGo()}` : '';
   n.title = off ? '키 없이 되는 것: 의안 대조, 영향 조례 찾기, 규칙으로 뽑는 의견. ‘예시로 해 보기’는 저장된 AI 답으로 됩니다.' : '';
 }
 document.addEventListener('click', (e) => {
@@ -245,6 +248,9 @@ function aiProvChanged() {
   $('#aiModel').placeholder = open ? '예) 그 서버의 모델 이름' : `예) ${status?.byok?.defaultModel ?? ''}`;
 }
 function fillAiForm() {
+  // 내 AI 키를 막은 서버 — 칸을 감춘다. 예전에 저장한 키가 이 브라우저에 남아 있으면 지우는 단추만 보인다
+  $('#aiForm').hidden = byokOff();
+  $('#aiLeft').hidden = !(byokOff() && myAi);
   const bases = status?.byok?.bases ?? [];
   $('#aiProvRow').hidden = !bases.length;
   $$('input[name=aiProv]').forEach((r) => { r.checked = r.value === (bases.length && myAi?.provider === 'openai' ? 'openai' : 'anthropic'); });
@@ -257,10 +263,11 @@ function fillAiForm() {
   $('#aiKeyNote').textContent = myAi ? '저장된 키가 있습니다 — 바꿀 때만 새 키를 붙여 넣으세요(저장된 키는 다시 보여 주지 않습니다)' : '';
   $('#aiClear').hidden = !myAi;
   const plain = location.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  $('#aiWhy').textContent = (status?.replayOnly ? '이 서버는 저장된 AI 답만 쓰는 상태라 내 키를 쓰지 않습니다.'
+  // 막지 않고 알리기만 한다 — 기관이 이미 내부망 공유로 쓰고 있을 수 있다. 아예 막으려면 .env의 BYOK=off
+  $('#aiPlain').hidden = !plain;
+  $('#aiWhy').textContent = status?.replayOnly ? '이 서버는 저장된 AI 답만 쓰는 상태라 내 키를 쓰지 않습니다.'
     : status?.aiOff ? '서버 AI가 꺼져 있어 AI 기능은 내 키로만 됩니다. 건강검진 같은 규칙 기능은 키 없이 됩니다.'
-      : '서버에 AI가 연결되어 있으면 키 없이도 됩니다. 내 키를 넣으면 그때부터 내 키로 AI를 씁니다.')
-    + (plain ? ' 이 주소는 암호화(https)되지 않아 같은 망에서 키가 보일 수 있습니다 — 운영자에게 https 적용을 요청하세요.' : '');
+      : '서버에 AI가 연결되어 있으면 키 없이도 됩니다. 내 키를 넣으면 그때부터 내 키로 AI를 씁니다.';
   $('#aiWhy').title = status?.aiOff && !status?.replayOnly ? '키 없이 되는 규칙 기능: 건강검진, 자가진단, 위임사항 확인, 초안 검사, 의안 대조' : '';
 }
 /** 화면에 적힌 값(키 칸이 비었으면 저장된 키) → { provider, key, model, base } 또는 { error } */
@@ -287,7 +294,7 @@ $('#aiForm').addEventListener('submit', (e) => {
   aiSay(kept ? '저장했습니다 — 이 PC의 이 브라우저에만. ‘연결 확인’을 눌러 보세요' : '이 브라우저가 저장을 막아 두어 이 화면을 닫으면 사라집니다');
   loadStatus();
 });
-$('#aiClear').addEventListener('click', () => {
+for (const id of ['#aiClear', '#aiLeftClear']) $(id).addEventListener('click', () => {
   myAi = null;
   try { localStorage.removeItem(AI_KEY); } catch { /* 저장 못 하는 브라우저 */ }
   $('#aiKey').value = ''; $('#aiModel').value = '';
@@ -2025,9 +2032,11 @@ function finish(j, title) {
       let from = r.from;
       // 새벽 검진으로 만든 정비안(알림판 ‘법이 바뀌었습니다’) — 저장된 검진 보고서를 새 창으로
       if (from === 'batch') { window.open(`/stats/report/${encodeURIComponent(status.home.org)}`, '_blank', 'noopener'); return; }
+      const list = await fetch('/api/jobs').then((res) => res.json()).catch(() => null);
+      const jobs = Array.isArray(list) ? list : list?.jobs ?? [];
+      // 보관 기간이 지나거나 직접 지워 그 검진이 없으면 다른 날 검진을 대신 열지 않고 알린다(2026. 12. 24.)
+      if (from && list && !jobs.some((k) => k.id === from)) { alert('이 정비안을 만든 건강검진 기록은 지워졌습니다. 건강검진을 다시 하면 지금 기준으로 볼 수 있습니다.'); return; }
       if (!from) {
-        const list = await fetch('/api/jobs').then((res) => res.json()).catch(() => []);
-        const jobs = Array.isArray(list) ? list : list.jobs ?? [];
         from = jobs.filter((k) => k.type === 'checkup' && k.status === 'done' && (k.started ?? 0) < (j.started ?? Infinity)).sort((a, b) => (b.started ?? 0) - (a.started ?? 0))[0]?.id;
       }
       if (from) openJob(from); else alert('정비안을 만든 건강검진 결과를 찾지 못했습니다. 작업 기록에서 여세요.');
@@ -2441,7 +2450,7 @@ async function loadAdmin() {
     <dt>법제심사 부서</dt><dd>${esc(a.legalReviewer ?? '기관 규정에서 찾은 부서')}</dd>
     <dt>공고번호 앞부분</dt><dd>${esc(a.noticeHead ?? '기본값')}</dd>
     <dt>절차와 심의회 일정</dt><dd>${esc(proc)}</dd>
-    <dt>AI 모델</dt><dd>${a.aiOff ? `<b>서버 AI 꺼짐</b> — 자기 키를 연결한 사람만 AI 기능을 씀${a.aiOff === 'env' ? ' (.env AI_MODE=off)' : ''}` : a.llm ? esc(`${a.llm.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${a.llm.model || '기본 모델'}`) : '서버 .env 설정'}</dd>
+    <dt>AI 모델</dt><dd>${a.aiOff ? `<b>서버 AI 꺼짐</b> — ${byokOff() ? '내 AI 키도 받지 않음(.env BYOK=off), 예시만 됨' : '자기 키를 연결한 사람만 AI 기능을 씀'}${a.aiOff === 'env' ? ' (.env AI_MODE=off)' : ''}` : a.llm ? esc(`${a.llm.provider === 'openai' ? 'OpenAI 호환' : 'Claude'} · ${a.llm.model || '기본 모델'}`) : '서버 .env 설정'}</dd>
     ${a.updated ? `<dt>이 기관 마지막 수정</dt><dd>${esc(adWhen(a.updated.at))} · ${esc(a.updated.who)} · ${esc(a.updated.what)}</dd>` : ''}`;
   $('#adminOff').hidden = a.enabled;
   $('#adOtp').hidden = !a.otp;
@@ -2502,6 +2511,7 @@ async function adOpen(a) {
   $('#adStages tbody').innerHTML = (d.procedure.stages ?? []).map(stageRow).join('');
   $('#adRows tbody').innerHTML = (d.procedure.schedule?.rows ?? []).map(schedRow).join('');
   // 서버 AI 끄기 — .env의 AI_MODE=off로 껐으면 화면에서는 바꿀 수 없다
+  $('#adAiOffWho').textContent = byokOff() ? '내 AI 키도 막아 둔 서버라(.env BYOK=off) 새 초안은 쓸 수 없고,' : '자기 키를 연결한 사람만 AI 기능을 쓰고,';
   $('#adAiOff').checked = !!a.aiOff;
   $('#adAiOff').disabled = a.aiOff === 'env';
   $('#adAiOffSave').disabled = a.aiOff === 'env';

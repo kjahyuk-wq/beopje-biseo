@@ -58,3 +58,34 @@ test('의견조회: 빠진 단서 삭제, 자리를 잘못 적은 지시, 부칙
   assert.match(read('제3조 단서 중 “비용을”을 “경비를”로 한다.', o, '제3조(지원) ------ 경비를 -----. ------------.'), /다른 문장에 있습니다/);
   assert.match(read('제3조 본문 중 “비용을”을 “경비를”로 한다.', o, '제3조(지원) ------ 경비를 -----. ------------.', ['제5조의 개정규정은 2027년부터 적용한다.']), /제5조의 개정규정/);
 });
+
+const L1 = '생활시설 관리법', drafted = async (items, peers = []) => {
+  const { buildSkeleton } = await import('../src/delegate/skeleton.js');
+  const { resolveHome } = await import('../src/home.js');
+  return buildSkeleton({ home: resolveHome('대전광역시'), laws: [], peers, items: items.map((x, i) => ({ id: `M${i}`, law: L1, kind: 'must', on: true, ...x })) });
+};
+
+test('위임조례 초안: 제목이 같은 빈 틀은 맡긴 조항마다 항 하나로 합치고 근거 조항을 적는다', async () => {
+  const d = await drafted([{ at: '제6조제1항', title: '시설의 표지 등', parts: [] }, { at: '제6조제2항', title: '시설의 표지 등', parts: [] }, { at: '제9조', title: '시설의 점검', parts: ['주기'] }]);
+  assert.deepEqual(d.articles.map((a) => a.title), ['목적', '시설의 표지', '시설의 점검']);
+  assert.match(d.articles[1].text, /^① 「생활시설 관리법」 제6조제1항에 따라[\s\S]*\n② 「생활시설 관리법」 제6조제2항에 따라/);
+  assert.match(d.articles[2].text, /^「생활시설 관리법」 제9조에 따른 시설의 점검에 필요한 사항은/);
+  assert.equal(d.articles[1].basis.length, 2);
+  assert.ok(!('blank' in d.articles[1]));
+});
+
+test('위임조례 초안: 뜻이 없는 머리말은 제목으로 쓰지 않고, 여러 낱말은 쉼표로 잇는다', async () => {
+  const d = await drafted([{ at: '제13조제3항', title: '시설의 관리', heads: [{ head: '자', parts: ['자격'] }] },
+    { at: '제14조', title: '포상', heads: [{ head: '포상', parts: ['기준', '방법', '절차'] }] },
+    { at: '제15조', title: '부담금 등', heads: [{ head: '부담금', parts: ['기준'] }, { head: '밖', parts: ['필요한 사항'] }] },
+    { at: '제16조', title: '설치 제한', heads: [{ head: '제한', parts: ['기준'] }] }]);
+  assert.deepEqual(d.articles.slice(1).map((a) => a.title), ['시설의 관리', '포상의 기준, 방법 및 절차', '부담금의 기준', '제한의 기준']);
+});
+
+test('위임조례 초안: 가져온 조문이 정하지 않고 쓴 “시장”은 처음 나오는 곳에서 정한다', async () => {
+  const d = await drafted([{ at: '제6조', title: '시설의 운영', parts: ['운영'] }], [{ org: '부산광역시', name: '부산광역시 시설 조례', articles: [
+    { label: '제5조', title: '시설의 운영', text: '「생활시설 관리법」 제6조에 따라 전통 시장의 시설은 시장이 운영한다. 시장은 매년 점검한다.' }] }]);
+  const t = d.articles.at(-1).text;
+  assert.match(t, /대전광역시장\(이하 “시장”이라 한다\)이 운영한다\. 시장은 매년/);
+  assert.match(t, /전통 시장의 시설/);
+});

@@ -12,7 +12,7 @@ async function loadSdk() {
     sdk = (await import('@anthropic-ai/sdk')).default;
   } catch (e) {
     if (e?.code !== 'ERR_MODULE_NOT_FOUND') throw e;
-    throw new Error('Claude 연결 부품(@anthropic-ai/sdk)이 설치되지 않았습니다 — 인터넷이 되는 곳에서 start.bat(맥은 start.command) 또는 npm install을 다시 실행하세요. 키 없이 해 보기는 그대로 됩니다.');
+    throw new Error('Claude 연결 부품(@anthropic-ai/sdk)이 설치되지 않았습니다 — 인터넷이 되는 곳에서 start.bat(맥은 start.command) 또는 npm ci --omit=dev를 다시 실행하세요. 키 없이 해 보기는 그대로 됩니다.');
   }
   return sdk;
 }

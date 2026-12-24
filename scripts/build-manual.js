@@ -78,7 +78,7 @@ function page({ title, body, pdf, here }) {
   <a class="m-brand" href="index.html">법제비서 <small>사용자 매뉴얼</small></a>
   <nav class="m-tools" aria-label="매뉴얼 도구">
     ${here === 'index' ? '' : '<a class="btn" href="index.html">목차</a>'}
-    <button type="button" class="btn" onclick="window.print()">인쇄 / PDF로 저장</button>
+    <button type="button" class="btn" id="print">인쇄 / PDF로 저장</button>
     ${dl}
   </nav>
 </header>
@@ -86,6 +86,7 @@ function page({ title, body, pdf, here }) {
 ${body}
 </main>
 <footer class="m-foot">${esc(TITLE)} · ${EDITION} 기준 화면</footer>
+<script src="print.js"></script>
 </body>
 </html>
 `;

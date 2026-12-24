@@ -70,8 +70,9 @@ export const orgSetting = (org) => orgSettings().orgs?.[org] ?? {};
 export const singleOrg = () => orgSettings().single ?? null;
 
 function write(cur) {
-  const tmp = SETTINGS_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(cur, null, 2));
+  const tmp = SETTINGS_FILE + '.tmp'; // AI 키가 들어 있을 수 있어 이 PC의 실행 계정만 읽게(윈도우는 폴더 권한을 따름)
+  fs.rmSync(tmp, { force: true });
+  fs.writeFileSync(tmp, JSON.stringify(cur, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, SETTINGS_FILE);
   // 방금 쓴 값을 그대로 기억 — 저장 직후 파일이 없어져도 빈 설정으로 덮어쓰지 않게
   cache = cur; cacheAt = fs.statSync(SETTINGS_FILE).mtimeMs;

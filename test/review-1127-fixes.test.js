@@ -97,7 +97,7 @@ const get = (p) => fetch(base + p, { headers: H }).then((r) => r.json());
 const post = async (p, body, extra = {}) => { const r = await fetch(base + p, { method: 'POST', headers: { ...H, ...extra }, body: JSON.stringify(body) }); return { code: r.status, ...(await r.json()) }; };
 const SANDBOX = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads';
 
-test('결과 보고서(HTML)는 떨어진 출처(CSP sandbox)로 — 한글·PDF 파일과 앱 화면에는 붙이지 않는다', async () => {
+test('결과 보고서(HTML)는 떨어진 출처(CSP sandbox)로 — 한글·PDF 파일에는 붙이지 않고 앱 화면은 떨어뜨리지 않는다', async () => {
   const report = await fetch(`${base}/jobs/ab12cd34/report.html`);
   assert.equal(report.status, 200);
   assert.equal(report.headers.get('content-security-policy'), SANDBOX);
@@ -107,9 +107,9 @@ test('결과 보고서(HTML)는 떨어진 출처(CSP sandbox)로 — 한글·PDF
   assert.equal(hwpx.headers.get('content-security-policy'), null);
   assert.match(hwpx.headers.get('content-disposition'), /^attachment/);
   assert.equal((await fetch(`${base}/jobs/ab12cd34/${encodeURIComponent('검진.pdf')}`)).headers.get('content-security-policy'), null);
-  // 앱 화면·화면 스크립트는 그대로(같은 출처)
+  // 앱 화면·화면 스크립트는 그대로(같은 출처) — 화면에는 2026. 12. 24.부터 화면용 CSP가 붙지만 떨어진 출처(sandbox)는 아니다
   const app = await fetch(`${base}/`);
-  assert.equal(app.headers.get('content-security-policy'), null);
+  assert.doesNotMatch(app.headers.get('content-security-policy'), /sandbox/);
   const mod = await fetch(`${base}/needs-ai.js`);
   assert.equal(mod.status, 200);
   assert.match(mod.headers.get('content-type'), /javascript/);

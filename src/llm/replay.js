@@ -12,6 +12,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { ROOT } from '../config.js';
+import { byokOff } from './personal.js';
 
 export const REPLAY_FILE = path.join(ROOT, 'snapshot', 'llm-replay.json.gz');
 export const LLM_RECORD_DIR = path.join(ROOT, 'out', 'llm-record');
@@ -43,7 +44,7 @@ export function replayProvider({ aiOff = false, example = false } = {}) {
       // 서버 AI를 꺼 둔 서버(AI_MODE=off): 새 요청은 설치한 분이 아니라 본인 키로
       // 예시 작업(키가 있어도 저장된 답만): 저장된 답이 없으면 AI를 부르지 않고 까닭을 알린다
       if (!hit && example) throw new Error('예시는 저장된 AI 답으로만 만듭니다(내 AI 키나 서버 AI를 부르지 않습니다). 이 입력은 저장된 AI 답이 없어 만들지 않았습니다 — 대전광역시·충청북도 예시만 저장되어 있고, 법령 자료가 저장한 때와 달라졌어도 이렇게 됩니다. 예시 글을 고쳐 내 요청으로 시작하면 AI가 새로 씁니다(AI 연결이 있을 때).');
-      if (!hit && aiOff) throw new Error('이 서버는 AI를 꺼 두어 예시와 같은 입력만 만들 수 있습니다. 이 요청은 저장된 AI 답이 없어 만들지 않았습니다 — ‘예시 넣기’로 해 보시거나, 새 요청은 설정 › 내 AI 키에 본인 키를 연결한 뒤 하세요.');
+      if (!hit && aiOff) throw new Error('이 서버는 AI를 꺼 두어 예시와 같은 입력만 만들 수 있습니다. 이 요청은 저장된 AI 답이 없어 만들지 않았습니다 — ' + (byokOff() ? '‘예시 넣기’로 해 보세요.' : '‘예시 넣기’로 해 보시거나, 새 요청은 설정 › 내 AI 키에 본인 키를 연결한 뒤 하세요.'));
       if (!hit) throw new Error('키 없는 시연 모드라 예시와 같은 입력만 만들 수 있습니다. 이 요청은 저장된 AI 답이 없어 만들지 않았습니다 — ‘예시 넣기’로 해 보시거나, 새 요청은 AI 키를 넣고 하세요(설치한 분께 ‘npm run setup’ 부탁).');
       return { ...hit, provider: 'replay', model: `${hit.model} · 저장된 답`, usage: { input: 0, output: 0 } };
     },

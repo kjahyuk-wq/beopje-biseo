@@ -13,7 +13,7 @@
   <a class="m-brand" href="index.html">법제비서 <small>사용자 매뉴얼</small></a>
   <nav class="m-tools" aria-label="매뉴얼 도구">
     <a class="btn" href="index.html">목차</a>
-    <button type="button" class="btn" onclick="window.print()">인쇄 / PDF로 저장</button>
+    <button type="button" class="btn" id="print">인쇄 / PDF로 저장</button>
     <a class="btn dl" href="manual.pdf" download="법제비서_사용자매뉴얼.pdf">전체 매뉴얼 내려받기 (PDF)</a>
   </nav>
 </header>
@@ -26,7 +26,7 @@
     
     <div class="m-cols">
       <ol class="steps"><li>여러 기관이 함께 쓰는 서버는 <b>서버 AI를 꺼 둔다</b>. 외부 AI 서비스를 기관 서버에서 쓰려면 보안성 검토가 필요하기 때문이다. 서버에 AI 키가 들어 있어도 쓰지 않는다.</li><li><b>키 없이 되는 일</b>: 조례 건강검진과 정비안, 위임조례 자가진단, 위임사항 확인, 초안 검사, 전국 현황, 의견조회의 의안 대조와 영향받는 조례 찾기. 모두 정해진 규칙으로 판단하며 AI를 쓰지 않는다.</li><li><b>내 키가 있어야 되는 일</b>: 조례 고치기의 개정안 초안, 조례 만들기의 제정안 초안, 의견조회 회신의 AI 검토의견과 ‘영향받는 조례마다 고칠지 판단’.</li><li>키가 없으면 위 기능의 시작 단추 옆에 <b>서버 AI 꺼짐</b>이 나온다. 옆의 ‘내 키 연결하기’를 누르면 설정의 내 AI 키 칸으로 간다.</li><li><b>예시</b>는 키 없이 된다. ‘예시 넣기’와 ‘예시로 해 보기’는 미리 저장해 둔 AI 답으로 돌아가므로 처음 써 볼 때 쓴다. 예시의 글을 한 글자라도 고치면 내 키가 필요하다.</li></ol>
-      <aside class="cp"><h3>Check Point!</h3><ul><li>서버 AI가 꺼져 있는지는 설정의 ‘연결 상태’와 알림판 맨 아래 줄에서 볼 수 있다.</li><li>키를 연결하면 화면 위쪽에 <b>내 키로 AI 사용 중</b>이 나온다.</li><li>작업 기록과 결과 화면에는 그 작업이 AI를 무엇으로 썼는지(내 키, 서버, 저장된 답)만 남는다. 키 글자는 남지 않는다.</li></ul></aside>
+      <aside class="cp"><h3>Check Point!</h3><ul><li>운영자가 <b>내 AI 키를 막아 둔 서버</b>에서는 설정에 내 AI 키 칸이 나오지 않는다. 이때는 예시와 키 없이 되는 일만 할 수 있다.</li><li>서버 AI가 꺼져 있는지는 설정의 ‘연결 상태’와 알림판 맨 아래 줄에서 볼 수 있다.</li><li>키를 연결하면 화면 위쪽에 <b>내 키로 AI 사용 중</b>이 나온다.</li><li>작업 기록과 결과 화면에는 그 작업이 AI를 무엇으로 썼는지(내 키, 서버, 저장된 답)만 남는다. 키 글자는 남지 않는다.</li></ul></aside>
     </div>
   </section>
   <section class="m-how" id="aikey-s2">
@@ -42,7 +42,7 @@
     <figure class="shot"><div class="shot-in"><img src="img/aikey.png" width="1366" height="600" alt="AI 연결하기(내 키) 화면 — 설정에 키를 넣고 확인하는 방법"><span class="bx" style="left:17.28%;top:41.03%;width:80.38%;height:6.83%"><i>1</i></span><span class="bx" style="left:17.28%;top:53%;width:15.61%;height:6.83%"><i>2</i></span><span class="bx" style="left:22.8%;top:63%;width:6.48%;height:6%"><i>3</i></span><span class="bx" style="left:17.28%;top:62.83%;width:5.23%;height:6.33%"><i>4</i></span><span class="bx" style="left:17.28%;top:70.16%;width:80.38%;height:19.55%"><i>5</i></span></div><figcaption>AI 연결하기(내 키) 화면. 빨간 번호는 아래 설명의 번호와 같다.</figcaption></figure>
     <div class="m-cols">
       <ol class="steps red"><li>설정 화면의 <b>내 AI 키</b>에서 API 키 칸에 복사한 키를 붙여 넣는다. 넣은 글자는 점으로 가려진다.</li><li><b>모델 이름</b>은 비워 두면 기본 모델을 쓴다. 다른 모델을 쓰려면 콘솔에 나오는 모델 이름을 그대로 적는다.</li><li><b>연결 확인</b>을 누른다. 짧은 요청을 한 번 보내 보고 ‘연결됨’ 또는 안 되는 까닭을 알려 준다.</li><li><b>저장</b>을 누른다. 저장한 뒤에는 화면 위쪽에 ‘내 키로 AI 사용 중’이 나오고, 꺼져 있던 단추가 켜진다.</li><li>아래 <b>지킬 것</b>을 읽는다. 키는 이 PC의 이 브라우저에만 저장되고, 공개된 내용만 넣는다.</li></ol>
-      <aside class="cp"><h3>Check Point!</h3><ul><li><b>키가 올바르지 않습니다</b>: 키를 다시 복사해 붙여 넣는다. 앞뒤에 빈칸이 들어갔거나 끝 글자가 빠진 경우가 많다.</li><li><b>결제 수단이나 잔액이 없습니다</b>: 콘솔의 요금·결제 화면에서 카드 등록과 잔액을 확인한다.</li><li><b>한도를 넘었습니다</b>: 잠시 뒤 다시 하거나 콘솔에서 월 사용 한도를 확인한다.</li><li><b>나가는 길이 막혀 있습니다</b>: 서버에서 AI 회사로 가는 통신이 막힌 것이다. 내 키의 문제가 아니므로 서비스 운영자에게 알린다.</li><li>키는 서버에 저장하지 않는다. 작업을 시작할 때만 서버로 보내 그 작업에만 쓰고, 작업 기록과 결과 파일에 적지 않는다.</li><li>다른 PC나 다른 브라우저에서는 키를 다시 넣어야 한다.</li></ul></aside>
+      <aside class="cp"><h3>Check Point!</h3><ul><li><b>키가 올바르지 않습니다</b>: 키를 다시 복사해 붙여 넣는다. 앞뒤에 빈칸이 들어갔거나 끝 글자가 빠진 경우가 많다.</li><li><b>결제 수단이나 잔액이 없습니다</b>: 콘솔의 요금·결제 화면에서 카드 등록과 잔액을 확인한다.</li><li><b>한도를 넘었습니다</b>: 잠시 뒤 다시 하거나 콘솔에서 월 사용 한도를 확인한다.</li><li><b>나가는 길이 막혀 있습니다</b>: 서버에서 AI 회사로 가는 통신이 막힌 것이다. 내 키의 문제가 아니므로 서비스 운영자에게 알린다.</li><li>키는 서버에 저장하지 않는다. 작업을 시작할 때만 서버로 보내 그 작업에만 쓰고, 작업 기록과 결과 파일에 적지 않는다.</li><li>설정에 <b>암호화되지 않은 주소</b>라는 알림이 보이면 같은 망에서 키가 보일 수 있다. 프로그램을 켠 PC에서 넣거나 운영자에게 https 적용을 요청한 뒤 넣는다.</li><li>다른 PC나 다른 브라우저에서는 키를 다시 넣어야 한다.</li></ul></aside>
     </div>
   </section>
   <section class="m-how" id="aikey-s4">
@@ -57,5 +57,6 @@
 <nav class="m-nav" aria-label="앞뒤 화면"><a href="settings.html">‹ 11. 설정</a><a href="index.html">목차</a><span></span></nav>
 </main>
 <footer class="m-foot">법제비서 사용자 매뉴얼 · 2026. 11. 30. 기준 화면</footer>
+<script src="print.js"></script>
 </body>
 </html>

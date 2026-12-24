@@ -223,6 +223,26 @@ function groupsOf(item, laws) {
   return [{ head, parts: item.parts ?? [], fromTitle: true }];
 }
 
+/** 제목으로 쓸 수 없는 머리말 — 꾸미는 말이 떨어져 나간 한 낱말(“자의 자격”, “등의 징수”, “목적의 기준”)이나 문장 토막(“…징수하는”) */
+const NO_HEAD = /^(?:등|자|것|밖|외|목적|경우|사항|그)$|(?:하는|되는|하여야)$/;
+
+/**
+ * 만든 조를 더한다 — 같은 제목의 조가 이미 있으면 되풀이하지 않고 합친다(2026. 12. 24.)
+ *   빈 틀: 맡긴 조항마다 항 하나로. 작성례: 글이 똑같으면(“주차요금의 징수” 두 번) 근거만 더한다
+ */
+function addMade(body, a) {
+  const old = body.find((x) => !x.from && x.title === a.title && !!x.blank === !!a.blank);
+  const bare = (t) => nsp(t).replace(/\(이하[^()]*\)/g, '').replace(/[가-힣]*(?=(?:시장|도지사|군수|구청장)[은는이가])/g, '');
+  if (old && !a.blank && bare(old.text) === bare(a.text)) { old.basis = [...new Set([...old.basis, ...a.basis])]; return; }
+  if (!old || !a.blank) { body.push({ ...a, ...(a.blank ? { blank: [a.blank] } : {}) }); return; }
+  old.basis = [...new Set([...old.basis, ...a.basis])];
+  const same = old.blank.find((b) => b.ground === a.blank.ground);
+  if (same) same.parts = [...new Set([...same.parts, ...a.blank.parts])]; else old.blank.push(a.blank);
+  const list = (b) => (b.parts.length ? b.parts.map((p, i) => `${i + 1}. ${p}: ○○`) : ['1. ○○', '2. ○○']).join('\n');
+  old.text = old.blank.length === 1 ? `${old.text.split('\n')[0]}\n${list(old.blank[0])}`
+    : old.blank.map((b, i) => `${String.fromCodePoint(0x2460 + i)} ${b.ground ?? a.title}에 따라 조례로 정하는 사항은 다음 각 호와 같다.\n${list(b)}`).join('\n');
+}
+
 const kindOfHead = (head) => (/(?:위원회|협의회|심의회|기구)$/.test(head ?? '') ? 'committee' : /기금$/.test(head ?? '') ? 'fund' : /(?:사용료|수수료|이용료|요금)$/.test(head ?? '') ? 'fee' : 'blank');
 
 /**
@@ -308,16 +328,24 @@ export function buildSkeleton({ home, items, allItems = null, peers = [], laws =
     }
     if (taken) continue;
     // 2. 길라잡이 작성례 틀, 3. 빈 틀
-    for (const g of groupsOf(it, laws)) {
+    const ground = it.law && it.at ? `「${it.law}」 ${it.at}` : null, plain = String(it.title ?? '').replace(/\s*등$/, '');
+    const groups = groupsOf(it, laws);
+    for (const g of groups) {
+      // “그 밖의 필요한 사항”은 담을 것의 이름이 아니다 — 다른 묶음이 있으면 조로 만들지 않는다
+      if (/^(?:그\s*)?밖$/.test(g.head ?? '') && groups.length > 1) continue;
       const kind = kindOfHead(g.head);
       const setup = kind === 'committee' || kind === 'fund' ? setupOf(it, g.head, laws) : null;
-      const arts = kind === 'committee' ? committeeArticles({ head: g.head, parts: g.parts, home, setup, names })
+      // “시ㆍ도도시공원위원회”, “시ㆍ군도시공원위원회”는 법이 여러 기관을 한꺼번에 부르는 이름이다 → “대전광역시 도시공원위원회”
+      const own = kind === 'committee' && home?.org ? String(g.head).replace(/^시ㆍ(?:도|군(?:ㆍ구)?)(?=[가-힣]{3,}$)/, `${home.org} `) : g.head;
+      const named = g.head && g.parts.length && !NO_HEAD.test(g.head) ? `${g.head}의 ${andList(g.parts)}` : null;
+      const blank = (title) => blankArticle({ title: title || named || plain, parts: g.parts, ground });
+      const arts = kind === 'committee' ? committeeArticles({ head: own, parts: g.parts, home, setup, names })
         : kind === 'fund' ? fundArticles({ head: g.head, parts: g.parts, home, setup: setup === 'unknown' ? null : setup, names })
           : kind === 'fee' ? feeArticles({ head: g.head, home, names })
-            : [blankArticle({ title: g.head && !g.fromTitle && g.parts.length && g.parts.length <= 3 ? `${g.head}의 ${g.parts.join(' 및 ')}` : String(it.title ?? '').replace(/\s*등$/, '') || `${g.head ?? ''} ${g.parts.join(' 및 ')}`.trim(), parts: g.parts })];
+            : [blank(!g.fromTitle && g.parts.length <= 3 ? named || plain : plain)];
       // 작성례가 세부 담을 것을 하나도 못 만들면(“복지기금의 존속기한”) 빈 틀로(Codex 검토 10)
-      const made = arts.length ? arts : [blankArticle({ title: g.head && g.parts.length ? `${g.head}의 ${g.parts.join(' 및 ')}` : String(it.title ?? '').replace(/\s*등$/, ''), parts: g.parts })];
-      for (const a of made) body.push({ ...a, basis: kind === 'blank' || !arts.length ? [lid] : [lid, 'G'] });
+      const made = arts.length ? arts : [blank(named)];
+      for (const a of made) addMade(body, { ...a, basis: kind === 'blank' || !arts.length ? [lid] : [lid, 'G'] });
     }
   }
   // 한 조례에서 가져온 조끼리는 그 조례의 차례대로 — 맡긴 사항 차례로 두면 “위원의 임기”가 “설치”보다 앞서 약칭을 정하기 전에 쓴다(2026. 12. 23.)
@@ -371,7 +399,7 @@ export function buildSkeleton({ home, items, allItems = null, peers = [], laws =
   const mainPoints = articles.slice(1).map((a, i) => `${MARK[i] ?? '-'}. ${a.title}(안 제${a.jo}조)`);
   const sources = articles.map((a) => ({ jo: a.jo, title: a.title, src: a.src, basis: a.basis, marks: a.marks }));
   return {
-    title, kind: '제정', articles: articles.map(({ from, ...a }) => a), addenda, reason, mainPoints, skipped, sources, notes,
+    title, kind: '제정', articles: articles.map(({ from, blank, ...a }) => a), addenda, reason, mainPoints, skipped, sources, notes,
     refs: { L, S: S.map((p) => ({ id: p.id, org: p.org, name: p.name, effective: p.effective ?? null, link: p.link ?? null })) },
     note: DRAFT_NOTE, allItems: allItems ?? items.length,
   };

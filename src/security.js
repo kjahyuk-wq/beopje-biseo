@@ -118,6 +118,13 @@ export function newOtpSecret(label = '법제비서 관리자') {
   return { secret, uri: `otpauth://totp/${encodeURIComponent(label)}?secret=${secret}&issuer=${encodeURIComponent('법제비서')}&algorithm=SHA1&digits=6&period=30` };
 }
 
+/** 운영자 암호가 짧으면 켤 때 알릴 글 — .env에 직접 적은 값은 setup의 길이 확인을 거치지 않는다. 막지는 않는다. 괜찮으면 null (암호 값은 넣지 않는다) */
+export const ADMIN_KEY_MIN = 8;
+export function weakAdminKey(key = process.env.ADMIN_KEY) {
+  const n = String(key ?? '').length;
+  return n > 0 && n < ADMIN_KEY_MIN ? `운영자 암호(.env ADMIN_KEY)가 ${ADMIN_KEY_MIN}자보다 짧습니다. 짐작하기 쉬우니 ${ADMIN_KEY_MIN}자 이상으로 바꾼 뒤 서버를 다시 켜세요.` : null;
+}
+
 /* ── 3. 접속 기록 ───────────────────────────────── */
 const SKIP = /\.(js|css|png|svg|ico|woff2?|map|json|jpg|webp)$/i; // 화면 꾸밈 파일은 건수만 늘려 뺀다 (/api/… 는 남김)
 export const accessLogOn = () => String(process.env.ACCESS_LOG ?? '').toLowerCase() !== 'off' && !process.env.NODE_TEST_CONTEXT;

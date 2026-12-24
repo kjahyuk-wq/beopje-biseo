@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ROOT } from './config.js';
+import { CONTACTS } from './contacts.js';
 import { safeFileName } from './bill/text.js';
 import { ISSUE } from './checkup/index.js';
 import { issueBucket, gapBucketNo, rowBucket, rightsBucket, rightsFold } from './checkup/bucket.js';
@@ -120,16 +121,7 @@ export function itemsOf(r, issueTitle = (t) => ISSUE[t]?.title ?? t) {
 
 /* ── 입력 다듬기 ───────────────────────────────────── */
 /** 저장 전 가림 — 주민등록번호·전화번호·전자우편 꼴 */
-export function mask(s) {
-  return String(s ?? '')
-    .replace(/(?<!\d)\d{6}\s*[-–—]?\s*[1-8]\d{6}(?!\d)/g, '[주민번호 가림]')
-    .replace(/[A-Za-z0-9._%+-]+\s*@\s*[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g, '[전자우편 가림]')
-    .replace(/(?<![\d-])(?:\+?82[-.\s]?\d{1,2}|\(?0\d{1,2})[-.\s)]{1,2}\d{3,4}[-.\s]\d{4}(?![\d-])/g, '[전화번호 가림]')
-    .replace(/(?<![\d-])01[016789]\d{7,8}(?!\d)/g, '[전화번호 가림]')
-    .replace(/(?<![\d-])0\d{1,2}\d{3,4}\d{4}(?!\d)/g, '[전화번호 가림]')
-    // 국번 없는 번호(270-1234) — 공고·의안 번호(“제2026-1234호”)는 그대로
-    .replace(/(?<![\d-])(?!(?:19|20)\d{2}-)\d{3,4}-\d{4}(?![\d-]|\s*호)/g, '[전화번호 가림]');
-}
+export const mask = (s) => CONTACTS.reduce((t, [label, re]) => t.replace(re, `[${label} 가림]`), String(s ?? ''));
 /** 글자로만 — 보이지 않는 제어 글자는 빼고, 빈칸은 하나로 */
 const plain = (s) => String(s ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
 const tooLong = (raw, max, name) => { if ([...String(raw ?? '')].length > max) throw new Error(`${name}은(는) ${max}자까지 적을 수 있습니다.`); };
