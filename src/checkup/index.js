@@ -1694,6 +1694,15 @@ const termVariants = (w) => [w, ...(/^(지방|지역)/.test(w) && w.length >= 6 
  * (읍·면·동 평생학습센터 위임 자체를 찾을 때는 그대로)
  */
 const coveredBy = (t, k, hall = false) => (hall ? new RegExp(`(?<!동|읍|면|권역)${escRe(k)}`).test(t) : t.includes(k));
+/**
+ * 안내에 보기로 들 조례 하나 — 제명에 그 법령의 이름(「주차장법」→주차장)이 든 것, 목적 조에서 근거로 든 것 차례로 고른다.
+ * 처음 나온 것을 들어 「주차장법」 제17조에 「고성군 건축 조례」를 확인하라고 하던 것(2026. 12. 24.)
+ */
+export function bestCiting(citing, lawName) {
+  const stem = nameKey(lawName).replace(/(?:시행령|시행규칙)$/, '').replace(/(?:등)?(?:에관한)?(?:특별법|기본법|법률|법|규정)$/, '');
+  const score = ({ ord, c }) => (stem.length >= 2 && nameKey(ord.name).includes(stem) ? 4 : 0) + (isPurposeArticle(c.article) ? 2 : 0) + (/특별회계|기금/.test(ord.name) ? 0 : 1);
+  return citing.reduce((best, x) => (!best || score(x) > score(best) ? x : best), null);
+}
 const isPurposeArticle = (a) => a?.label === '제1조' || /^목적$/.test(a?.title ?? '');
 
 /**
@@ -2660,7 +2669,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       const articleCites = !plan?.hangOnly && !d.optional && citedJo.has(jk)
         ? citing.filter(({ c }) => c.locs.some((l) => sameArticle(l) && !l.hang) || spacedSubJos(c.context, c.locs).includes(jk))
         : [];
-      const ref = articleCites[0];
+      const ref = bestCiting(articleCites, r.law.name);
       // 같은 제도의 기준과 절차는 제도 이름만으로 구분할 수 없다. 서로 다른 항에만 대상 낱말을 더 본다.
       const detail = d.hang && compact(d.sentence).match(/(기준|절차|방법|범위|요건|대상|비율|한도|기간|이율|상환|기한|정원)[은는].*조례로/)?.[1];
       if (ref || detail || terms.length) {
@@ -2830,7 +2839,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         : weakAsk && !d.optional && !baseMay && !d.ask && !otherAsk ? { ask: weakAsk, weakAsk: true }
         // “조례로 정하는 바에 따라 … 지급한다ㆍ관리하여야 한다” 꼴은 그 일을 다루는 다른 조례(복무ㆍ주차장 조례)에 이미 들어 있기 쉽다 — 이 법령을 인용한 조례가 있으면 확인할 것으로
         //   법제처가 ‘미마련’으로 본 것은 아래 마련현황 대조에서 다시 고칠 것으로 (우리 판단 — 2026. 12. 16. 구 대조: 「지방공무원 수당 등에 관한 규정」 제18조의5는 복무 조례 제19조, 「주차장법」 제17조는 주차장 조례 제8조로 법제처가 마련 처리)
-        : d.byOrd && !d.optional && !baseMay && !d.ask && !otherAsk && citing.length ? { ask: `법이 “조례로 정하는 바에 따라” 하라고 한 일입니다. 이 법령을 인용한 「${citing[0].ord.name}」 같은 조례에 이미 들어 있을 수 있으니 확인하세요`, byOrdAsk: true } : {};
+        : d.byOrd && !d.optional && !baseMay && !d.ask && !otherAsk && citing.length ? { ask: `법이 “조례로 정하는 바에 따라” 하라고 한 일입니다. 이 법령을 인용한 「${bestCiting(citing, r.law.name).ord.name}」 같은 조례에 이미 들어 있을 수 있으니 확인하세요`, byOrdAsk: true } : {};
       // 임의 제도인데 그 제도 이름이 우리 다른 자치법규 본문에 나오면(둔 흔적) 참고로 내리지 않고 확인할 것으로 둔다 — 놓침 막기
       const traced = d.optional && d.mayInst && mayInstTrace(d.mayInst, texts);
       const guide = traced ? { ask: mayInstTraceText(d.mayInst) }

@@ -115,3 +115,12 @@ test('시장ㆍ군수ㆍ구청장만 지정하는 것의 지정절차는 도에 
   const e = { name: '가짜 훈련법', articles: [article(8, '훈련기관', '② 지방훈련원을 설치하지 아니한 시ㆍ도의 경우 다른 시ㆍ도의 훈련원에서 통합하여 실시한다.\n④ 제2항에 따른 통합훈련의 방법 및 절차 등에 관하여 필요한 사항은 관계 시ㆍ도의 조례로 정한다.')] };
   assert.match(delegations(e, resolveHome('충청북도'))[0].ask, /지방훈련원을 두지 않은/);
 });
+
+test('안내에 보기로 들 조례: 제명에 그 법 이름이 든 것, 목적 조에서 근거로 든 것 차례 (주차장법 제17조)', async () => {
+  const { bestCiting } = await import('../src/checkup/index.js');
+  const x = (name, label = '제5조') => ({ ord: { name }, c: { article: { label } } });
+  const pick = (law, ...l) => bestCiting(l, law).ord.name;
+  assert.equal(pick('주차장법', x('고성군 건축 조례'), x('고성군 주차장 특별회계 설치 조례', '제1조'), x('고성군 주차장 설치 및 관리 조례', '제1조')), '고성군 주차장 설치 및 관리 조례');
+  assert.equal(pick('지방공무원 수당 등에 관한 규정', x('보성군 공무국외출장 규칙'), x('보성군 지방공무원 여비 조례', '제1조')), '보성군 지방공무원 여비 조례');
+  assert.equal(pick('주차장법', x('고성군 건축 조례'), x('고성군 도로 조례')), '고성군 건축 조례');
+});
