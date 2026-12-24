@@ -9,7 +9,7 @@
  *   위임 공백  인용 중인 법령이 “조례로 정한다”고 한 조를 우리 자치법규 어디도 인용하지 않음
  */
 import { finalConsonant } from '../ordinance/josa.js';
-import { listOrgOrdinances, getOrdinance, ordinanceVersions, findLaw, findExactLaw, upcomingVersions, pastVersions, loadVersion, findAdminRule, collectiveLaws, lawStatus, similarLaws, similarAdminRules, searchOrdinanceByTitle, nameSimilarity, isMerging } from '../law/api.js';
+import { listOrgOrdinances, getOrdinance, ordinanceVersions, findLaw, findExactLaw, upcomingVersions, pastVersions, loadVersion, findAdminRule, collectiveLaws, lawStatus, typoLaws, similarLaws, similarAdminRules, searchOrdinanceByTitle, nameSimilarity, isMerging } from '../law/api.js';
 import { citedLaws, bareNameCandidates, unquotedCites, hasBareCite, withPlainQuotes } from '../impact/citations.js';
 import { elisEnabled, listOrgDirectives, getDirective } from '../law/elis.js';
 import { delegationSentences } from '../delegation/index.js';
@@ -2958,8 +2958,10 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   // 고시·지침으로 본 것도(「…규정」은 대통령령일 수 있다) 법령 후보를 함께 찾아, 법령 쪽이 더 닮았으면 “법령을 찾을 수 없음”으로 올린다
   const similar = new Map();
   const lookup = async (key, fn) => { if (!similar.has(key)) { try { similar.set(key, await fn()); } catch { similar.set(key, []); } } return similar.get(key); };
+  const knownLaws = [...laws.values()].map((r) => r?.law?.name).filter(Boolean);
   for (const x of issues.filter((i) => i.type === 'notFound' || i.type === 'adminNotFound')) {
-    const laws = await lookup('law|' + x.law, () => similarLaws(x.law));
+    let laws = await lookup('law|' + x.law, () => similarLaws(x.law));
+    if (!laws.length && x.type === 'notFound') laws = typoLaws(x.law, knownLaws);
     const admins = x.type === 'adminNotFound' ? await lookup('admin|' + x.law, () => similarAdminRules(x.law)) : [];
     // 지침·기준·요령·고시·훈령·예규로 끝나는 이름은 법령(법률·대통령령·부령)일 수 없다 — 닮은 법령이 있어도 “법령을 찾을 수 없음”(고칠 곳)으로 올리지 않는다
     // (강릉 건축 조례 「무허가 축사 개선 세부실시 요령」이 고칠 곳으로 올라가던 것). 「…규정」「…규칙」만 대통령령·부령일 수 있다

@@ -20,7 +20,9 @@ const SAME_JO = /^같은\s*조\s*제(\d+)항(?:\s*제(\d+)호(?:의(\d+))?)?/;
 const ANNEX = /^별표\s*(\d+)(?:의(\d+))?/;
 const BOUND = new RegExp(`(?:다\\.|[①-⑳㉑-㉟㊱-㊿]|(?<![\\d제])\\d+\\.\\s|${MOKC}\\.\\s)`, 'g');
 
-const norm = (s) => compact(s).replace(/[「」]/g, '');
+// 가운뎃점 자리에 다른 글자를 쓴 이름 — 「초･중등교육법」(반각), 「…관리．지원에 관한 법률」, 한글 특수문자(U+F09E·U+F0A0). 있는 법을 없다고 하던 것(전국 약 60건, 2026. 12. 24.)
+export const evenDots = (s) => String(s).replace(/&#8231;/g, 'ㆍ').replace(/(?<=[가-힣\d]\s?)[\uFF65\u30FB\u22C5\u2E31\u2024\uFF0E\u0387\uF09E\uF0A0](?=\s?[가-힣\d])/g, 'ㆍ');
+const norm = (s) => compact(evenDots(s)).replace(/[「」]/g, '');
 /**
  * 반각 낫표(｢주택법｣)·모서리 기호(⌜…⌟)로 적은 인용, 겹낫표(『재난 및 안전관리 기본법』)로 적은 법령·자치법규 이름을 보통 낫표로 읽는다.
  * 그대로 두면 그 인용이 통째로 빠지고, “(이하 “법”이라 한다)”로 정한 약칭까지 모두 놓친다(충청북도 주거 기본 조례 — 인용 0곳으로 읽던 것).
@@ -203,7 +205,7 @@ function collectAliases(articles, ownName = '') {
     const t = a.text ?? '';
     // 이 조의 낫표 법령 자리 — “같은 법 시행령(이하 …)”이 가리킬 직전 법령
     const quoted = [...t.matchAll(/「([^「」]{2,100})」/g)].filter((m) => !SAME_IN.test(m[1]))
-      .map((m) => ({ at: m.index, name: norm(m[1].replace(/&#8231;/g, 'ㆍ').replace(INNER_ALIAS, '$1')).replace(/시행(령|규칙)$/, '') }));
+      .map((m) => ({ at: m.index, name: norm(evenDots(m[1]).replace(INNER_ALIAS, '$1')).replace(/시행(령|규칙)$/, '') }));
     // 낫표 없이 적은 법률도 — “건축법(이하 “법”이라 한다) 제5조와 같은 법 시행령(이하 “영”이라 한다)”(2026. 12. 22.)
     const spans = [...t.matchAll(/「[^「」]*」/g)].map((m) => [m.index, m.index + m[0].length]);
     const inQuote = (at) => spans.some(([x, y]) => at > x && at < y);
@@ -395,7 +397,7 @@ export function citedLaws(ordinance) {
     const cuts = gluedItemCuts(art.text);
     // 닫는 낫표가 빠진 인용: “「산업입지 및 개발에 관한 법률 제38조의4제2항에 따라” — 법령·조문은 그대로 검사하고 따로 알린다
     for (const m of art.text.matchAll(/「([^「」]{2,60}?(?:법|법률|령|규칙|규정|조례))(\s*)(제\d+조)/g)) {
-      const raw = m[1].replace(/&#8231;/g, 'ㆍ');
+      const raw = evenDots(m[1]);
       const end = m.index + 1 + m[1].length;
       // 다음 「 전에 」로 닫히면 낫표 안에 조 번호까지 쓴 것 — 「건축법 제22조」, 제명에 조 번호가 든 「지방자치법 제156조제1항 단서에 따른 … 규정」
       const rest = art.text.slice(m.index + m[0].length);
@@ -439,7 +441,9 @@ export function citedLaws(ordinance) {
         if (/\(이하\s*["“'‘]\s*$/.test(before)) continue;
         // 폐지하는 문장: 「A 조례」와 「B 조례」는 이를 폐지한다
         if (REPEAL_AFTER.test(art.text.slice(end, end + 200))) continue;
-        const raw = m[1].replace(/&#8231;/g, 'ㆍ');
+        const raw = evenDots(m[1]);
+        // “훈령이란 … 이를 「규정」으로 표기한다” — 이름이 아니라 적는 말을 정한 것 (전국 14건, 2026. 12. 24.)
+        if (/^\s*(?:규정|지침|훈령|예규|고시|요령|기준|규칙)\s*$/.test(raw) && /^\s*(?:으로|로|이라고?|라고?)\s*표기/.test(art.text.slice(m.index + m[0].length))) continue;
         const inner = raw.match(INNER_ALIAS);
         const sameIn = raw.match(SAME_IN); // 「같은법 시행령」「동법 시행령」은 직전 법령의 하위법령
         const bare = raw.match(/^\s*(시행령|시행규칙)\s*$/); // 같은 법 「시행령」

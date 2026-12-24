@@ -1000,6 +1000,34 @@ export async function similarAdminRules(name, limit = 2) {
   return [...seen].map(([n, score]) => ({ name: n, score })).filter((x) => x.score >= 0.6).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
+/**
+ * 글자 한둘을 잘못 적은 법령 이름 — 「공무원연급법」→「공무원연금법」, 「대기환경보존법」→「대기환경보전법」.
+ * 한 낱말로 된 이름은 첫 낱말 검색으로 못 찾아, 같은 기관의 자치법규가 바르게 인용한 이름(known)과 글자를 견준다(추가 조회 없음, 2026. 12. 24.).
+ * 다섯 글자 이상에서 한 글자, 아홉 글자 이상에서 두 글자까지. 가장 가까운 것이 여럿이면 둘까지 보인다. 확정이 아니라 후보다 —
+ * 「영유아교육법」은 유아교육법인지 영유아보육법인지 사람이 골라야 하므로 자동 고침 기준(0.8)보다 낮은 점수를 준다
+ */
+export function typoLaws(name, known, limit = 2) {
+  const key = lawKey(name);
+  if (key.length < 5 || /법령$/.test(key)) return [];
+  const max = key.length >= 9 ? 2 : 1, tail = (k) => k.match(/시행령|시행규칙|법|규정|규칙|령$/g)?.at(-1);
+  const near = [...new Set(known)].map((n) => ({ name: n, key: lawKey(n) }))
+    .filter((x) => x.key !== key && tail(x.key) === tail(key)).map((x) => ({ ...x, d: editDistance(key, x.key, max) })).filter((x) => x.d <= max);
+  const best = Math.min(...near.map((x) => x.d));
+  return near.filter((x) => x.d === best).map((x) => ({ name: x.name, score: Math.min(nameSimilarity(name, x.name), 0.79) })).sort((a, b) => b.score - a.score).slice(0, limit);
+}
+/** 두 글의 글자 차이 수(넣기·빼기·바꾸기) — max를 넘으면 max + 1 */
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    if (Math.min(...next) > max) return max + 1;
+    row = next;
+  }
+  return row[b.length];
+}
+
 /** 두 법령명이 얼마나 닮았는지 (두 글자 묶음 겹침, 0~1) — 띄어쓰기·가운뎃점은 무시 */
 export function nameSimilarity(a, b) {
   const grams = (t) => { const k = lawKey(t); return new Set([...k].slice(0, -1).map((c, i) => c + k[i + 1])); };
@@ -1016,7 +1044,7 @@ export function nameSimilarity(a, b) {
 export const ordTitle = (s) => (s == null ? s : String(s).replace(/\s*[[〔［][^\]〕］]*(?:개정|제정|폐지|정지|결정|시행|\d{4}\s*\.)[^\]〕］]*[\]〕］]\s*$/, ''));
 
 /** 법령 이름 맞대기용: 띄어쓰기·가운뎃점 차이는 같은 이름 — 숫자 사이 마침표(“5.18”)도 가운뎃점(“5ㆍ18”)과 같게 */
-export const lawKey = (s) => String(s ?? '').replace(/&#8231;/g, '').replace(/(\d)\s*\.\s*(?=\d)/g, '$1').replace(/[\s·‧∙•ㆍ]/g, '');
+export const lawKey = (s) => String(s ?? '').replace(/&#8231;/g, '').replace(/(\d)\s*\.\s*(?=\d)/g, '$1').replace(/[\s·‧∙•․・･⋅⸱\u0387\uF09E\uF0A0ㆍ]/g, '');
 
 /**
  * 판례 찾기(사건번호) — 법제처 판례 목록(대법원 판례 대부분과 하급심 일부만 실림). 없으면 빈 목록

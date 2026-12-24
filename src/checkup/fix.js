@@ -22,11 +22,11 @@ import { loadMinistries, ministryEdits } from './ministries.js';
 import { orNamesRo } from './split-pick.js';
 
 const TYPO_MIN = 0.8, TYPO_GAP = 0.15;
-const DOTS = /[ㆍ·‧∙•․・･]/;
+const DOTS = /[ㆍ·‧∙•․・･⋅⸱．\u0387\uF09E\uF0A0]/;
 // 조례에 적힌 모양 그대로 찾는다: 띄어쓰기 유무, 가운뎃점(ㆍ·) 차이, 반각·겹낫표(｢주택법｣『주택법』)를 허용.
 // 뒤에 붙은 조사도 함께 읽어 새 이름의 받침에 맞춘다 (“「…법」으로” → “「…법률」로”)
 // 조사는 긴 것부터 맞춘다(“이라”를 “이”로 읽지 않게) — 받침 있는 꼴·없는 꼴의 짝은 JOSA_PAIRS
-const flexible = (name) => new RegExp(`[「｢⌜『]${[...name.replace(/\s+/g, '')].map((c) => (DOTS.test(c) ? '[ㆍ·‧∙•․・･]' : esc(c))).join('\\s*')}[」｣⌟』](?:(으로|로|이든지|든지|이나|이며|이라|이란|은|는|을|를|과|와|나|며|라|란|이|가)(?=[^가-힣]|서|써|의|부터|는|도|만|고|$))?`, 'g');
+const flexible = (name) => new RegExp(`[「｢⌜『]${[...name.replace(/\s+/g, '')].map((c) => (DOTS.test(c) ? '[ㆍ·‧∙•․・･⋅⸱．\u0387\uF09E\uF0A0]' : esc(c))).join('\\s*')}[」｣⌟』](?:(으로|로|이든지|든지|이나|이며|이라|이란|은|는|을|를|과|와|나|며|라|란|이|가)(?=[^가-힣]|서|써|의|부터|는|도|만|고|$))?`, 'g');
 const JOSA_PAIRS = [['이', '가'], ['은', '는'], ['을', '를'], ['과', '와'], ['이나', '나'], ['이며', '며'], ['이라', '라'], ['이란', '란'], ['이든지', '든지']];
 function josaFor(j, word) {
   const f = finalConsonant(word);
@@ -46,7 +46,7 @@ export function fixFor(issue) {
   // 바꿀 이름이 같으면(띄어쓰기·가운뎃점만 다름) 고칠 것이 없다 — “「X」”를 “「X」”로 하는 개정문을 만들지 않게
   return f && (f.kind === 'bracket' || !sameName(f.from, f.to)) ? f : null;
 }
-const sameName = (a, b) => a.replace(/[\s「」ㆍ·‧∙•․・･]/g, '') === b.replace(/[\s「」ㆍ·‧∙•․・･]/g, '');
+const sameName = (a, b) => a.replace(/[\s「」ㆍ·‧∙•․・･⋅⸱．\u0387\uF09E\uF0A0]/g, '') === b.replace(/[\s「」ㆍ·‧∙•․・･⋅⸱．\u0387\uF09E\uF0A0]/g, '');
 function fixOf(issue) {
   if (issue.type === 'renamed' && issue.current) {
     // 별표만 인용했어도 전부개정 뒤엔 별표 번호가 바뀌었을 수 있다
@@ -86,7 +86,7 @@ const compactName = (n) => String(n ?? '').replace(/\s+/g, '');
  */
 export function droppedWordUsed(from, to, context) {
   const words = (n) => String(n ?? '').split(/[\sㆍ·,및]+/).map((w) => w.replace(/(?:에|의|에관한|을|를)$/, '')).filter((w) => w.length >= 2);
-  const nodot = (n) => compactName(n).replace(/[ㆍ·‧∙•․・･]/g, '');
+  const nodot = (n) => compactName(n).replace(/[ㆍ·‧∙•․・･⋅⸱．\u0387\uF09E\uF0A0]/g, '');
   const kept = nodot(to);
   // 새 이름이 옛 이름에서 글자를 빼기만 한 꼴일 때만(내용을 떼어 냄) — 「공용차량 관리 규정」→「공무용 차량 관리 규정」 같은 이름 바꿈은 아니다
   const old = nodot(from);
