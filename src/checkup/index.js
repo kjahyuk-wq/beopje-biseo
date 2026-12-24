@@ -1703,6 +1703,28 @@ export function bestCiting(citing, lawName) {
   const score = ({ ord, c }) => (stem.length >= 2 && nameKey(ord.name).includes(stem) ? 4 : 0) + (isPurposeArticle(c.article) ? 2 : 0) + (/특별회계|기금/.test(ord.name) ? 0 : 1);
   return citing.reduce((best, x) => (!best || score(x) > score(best) ? x : best), null);
 }
+// 법이 붙인 두루 이름(“지역위원회”)을 조례는 제 이름으로 둔다 — 「재난 및 안전관리 기본법」 제11조⑤의 지역위원회는 안전관리위원회(①)이고, 실무조정위원회(③)는 “둘 수 있다”
+// (태백시·고양시 「안전관리위원회 운영 조례」 제1조가 제11조를 들고 실무위원회까지 정했는데 공백이라 하던 것, 전국 약 100곳, 2026. 12. 24.)
+const LOCAL_NAME = { 재난및안전관리기본법: { '11-0': '안전관리위원회' } };
+/** 위임을 정한 조례인가 — 그 조를 인용한 조례의 제명이나 인용한 조의 제목에 제 이름의 기관이 든 것 (민관협력위원회는 다른 기관이다) */
+export function localNamed(lawName, d, ordName, head = '') {
+  const name = LOCAL_NAME[nameKey(lawName)]?.[`${d.jo}-${d.joSub || 0}`];
+  return !!name && [ordName, head].some((t) => nameKey(t ?? '').includes(name));
+}
+/**
+ * 여비 가산징수의 절차(「지방공무원 수당 등에 관한 규정」 제18조의8②)는 여비 조례가 정한다 — 국외출장 규칙이 그 조를 인용했다고 그 규칙을 확인하라 하던 것(전국 100여 곳, 2026. 12. 24.)
+ * 절차(고지·통지·납부기한)까지 있으면 done, 5배 가산만 있으면 그 조를 짚어 확인할 것으로 둔다 (춘천·태백·정선 여비 조례는 가산만 정함)
+ * @param {{name: string, arts: string[], heads: [string, string][]}[]} ords
+ */
+export function travelPenalty(lawName, d, ords) {
+  if (nameKey(lawName) !== '지방공무원수당등에관한규정' || d.jo !== 18 || d.joSub !== 8) return null;
+  const hits = ords.filter((o) => /여비.*조례$/.test(nameKey(o.name)))
+    .flatMap((o) => o.arts.map((t, i) => ({ ordinance: o.name, article: o.heads[i]?.[0] ?? '', text: nameKey(t) })).filter((x) => /가산(?:하여)?징수/.test(x.text)));
+  if (!hits.length) return null;
+  const full = hits.find((x) => /절차|고지|통지|통보|납부기한|납입기한/.test(x.text));
+  const { ordinance, article } = full ?? hits[0];
+  return { done: !!full, ordinance, article };
+}
 const isPurposeArticle = (a) => a?.label === '제1조' || /^목적$/.test(a?.title ?? '');
 
 /**
@@ -2664,6 +2686,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       // (자치법규 목록을 시험으로 일부만 읽었으면 판단하지 않는다)
       if (limit) continue;
       if (orgSetupCovered(r.law.name, d, orgOrds())) { covered.add(ck); continue; }
+      const travel = travelPenalty(r.law.name, d, d.joSub === 8 ? [...ordBodies].map(([mst, o]) => ({ name: o.name, arts: artsOf.get(mst) ?? [], heads: artHeads.get(mst) ?? [] })) : []);
+      if (travel?.done) { covered.add(ck); continue; }
       let terms = d.terms ?? topicTerms(d.title, d.sentence), plainOnly = false, otherAsk = null, otherName = null, weakAsk = null;
       // 조 번호만 적었다면 인용한 조례 안에 대상도 있어야 한다. 다른 조례의 같은 말로 넘기지 않는다.
       const articleCites = !plan?.hangOnly && !d.optional && citedJo.has(jk)
@@ -2705,6 +2729,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
           const given = d.sentence.match(/([가-힣]{2,})(?:은|는)\s*(?:해당\s*|그\s*)?(?:지방자치단체의\s*)?조례로\s*정/)?.[1];
           const found = articleCites.some(({ ord, c }) => {
             const title = nameKey(ord.name);
+            if (localNamed(r.law.name, d, ord.name, (artHeads.get(ord.mst) ?? []).find(([l]) => l === c.article?.label)?.[1])) return true;
             if (given && !GENERIC.test(given) && !ABSTRACT.test(given) && title.includes(given)) return true;
             // 조 제목이 흔한 말뿐이면(“과태료의 부과”, “사용료”) 그 조를 인용한 우리 조의 제목이 같은 말인지로 (옥외광고물법 시행령 제55조, 공유재산법 시행령 제14조)
             if (!d.hang && !keys.length && FEE_WORD.test(d.title)) {
@@ -2727,14 +2752,18 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
           });
           // “조례로 정하는 바에 따라 … 하여야 한다” 꼴은 그 조를 인용한 조례가 그 의무를 이행하는 조례다 (「지방소방기관 설치에 관한 규정」 제5조 ← 행정기구 및 정원 조례, 법제처도 마련으로 봄)
           if (found || d.byOrd) { covered.add(ck); continue; }
-          d.ask = `「${ref.ord.name}」 ${ref.c.article.label}에서 인용했습니다. 이 조례에 위임한 내용까지 정했는지 확인하세요.`;
+          d.ask = travel ? `「${travel.ordinance}」 ${travel.article}에 가산징수는 있지만 징수 절차는 보이지 않습니다. 절차까지 정했는지 확인하세요.`
+            : `「${ref.ord.name}」 ${ref.c.article.label}에서 인용했습니다. 이 조례에 위임한 내용까지 정했는지 확인하세요.`;
         }
         // “제1항에 따른 수수료”처럼 흔한 말을 받는 위임은 제목 낱말(건축허가)과 그 말이 한 조 안에 함께 있어야 — 공무원 행동강령의 “건축허가”는 아니다
         // 낱말은 겹치는데 기관 이름이 없거나 흔한 낱말뿐이면 지우지 않고 ‘확인할 것’으로 (놓침 금지) — 아래에서 다른 근거를 찾으면 그쪽이 먼저
         if (!ref && !(plan?.with || detail) && !texts.some(textHit)) {
           const seen = keys.filter(([k, hall]) => texts.some((t) => coveredBy(t, k, hall))).map(([k]) => k);
           if (seen.length) weakAsk = `우리 자치법규에 ‘${seen.slice(0, 3).join('’, ‘')}’${instKeys ? ` 낱말은 나오지만 ‘${inst[0]}’ 같은 기관 이름은 보이지 않습니다` : '만 겹칩니다(자치법규 곳곳에 나오는 낱말)'} — 이 위임을 정한 조례가 있는지 확인하세요`;
+          // 회계감사인은 지방직영기업에만 둔다(지방공기업법 제2조①·제35조의2①) — 직영기업이 없는 곳에도 뜨므로 그 조건을 함께 적는다 (2026. 12. 24.)
+          if (weakAsk && nameKey(r.law.name) === '지방공기업법' && d.jo === 35 && d.joSub === 2) weakAsk += '. 지방직영기업(상하수도 등)을 운영하지 않으면 해당이 없습니다';
         }
+        if (!ref && travel) weakAsk = `「${travel.ordinance}」 ${travel.article}에 가산징수는 있지만 징수 절차는 보이지 않습니다. 절차까지 정했는지 확인하세요`;
         if (!ref && (plan?.with || detail ? allArts().some(matches) : texts.some(textHit))) { covered.add(ck); continue; }
         if (!ref && plan?.bare && [...ownNames.keys()].some((n) => n.includes(plan.bare) && n.includes(plan.act))) { covered.add(ck); continue; }
         // 위임 문장이 조례로 넘긴 대상으로도 — “지방의회나 그 위원회에 출석하여 답변할 수 있는 관계 공무원은 조례로 정한다”(지방자치법 제51조③)

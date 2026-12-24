@@ -124,3 +124,24 @@ test('안내에 보기로 들 조례: 제명에 그 법 이름이 든 것, 목�
   assert.equal(pick('지방공무원 수당 등에 관한 규정', x('보성군 공무국외출장 규칙'), x('보성군 지방공무원 여비 조례', '제1조')), '보성군 지방공무원 여비 조례');
   assert.equal(pick('주차장법', x('고성군 건축 조례'), x('고성군 도로 조례')), '고성군 건축 조례');
 });
+
+test('재난안전법 제11조의 지역위원회는 안전관리위원회 조례로 정한 것 — 민관협력위원회는 아니다 (태백시)', async () => {
+  const { localNamed } = await import('../src/checkup/index.js');
+  const law = '재난 및 안전관리 기본법', d = { jo: 11, joSub: 0 };
+  assert.ok(localNamed(law, d, '태백시 안전관리위원회 운영 조례', '목적'));
+  assert.ok(localNamed(law, d, '철원군 재난 및 안전관리 기본 조례', '안전관리위원회의 구성'));
+  assert.ok(!localNamed(law, d, '태백시 안전관리민관협력위원회 구성 및 운영 조례', '목적'));
+  assert.ok(!localNamed(law, { jo: 12, joSub: 2 }, '태백시 안전관리위원회 운영 조례', '목적'));
+  assert.ok(!localNamed('자연재해대책법', d, '태백시 안전관리위원회 운영 조례', '목적'));
+});
+
+test('여비 가산징수 절차: 여비 조례에 절차까지 있으면 정한 것, 가산만 있으면 그 조를 짚는다 (수당 규정 제18조의8)', async () => {
+  const { travelPenalty } = await import('../src/checkup/index.js');
+  const law = '지방공무원 수당 등에 관한 규정', d = { jo: 18, joSub: 8 };
+  const ord = (name, text) => ({ name, arts: ['목적', text], heads: [['제1조', '목적'], ['제5조', '가산징수']] });
+  const amount = '부정 수령액의 5배 금액을 가산하여 징수한다.', full = '환수금액과 가산징수 금액을 확정하여 그 공무원에게 고지해야 한다.';
+  assert.deepEqual(travelPenalty(law, d, [ord('춘천시 공무원 여비 조례', amount)]), { done: false, ordinance: '춘천시 공무원 여비 조례', article: '제5조' });
+  assert.equal(travelPenalty(law, d, [ord('춘천시 공무원 여비 조례', amount), ord('대전광역시 지방공무원 여비 조례', full)]).done, true);
+  assert.equal(travelPenalty(law, d, [ord('고성군 공무국외출장 규칙', full)]), null);
+  assert.equal(travelPenalty(law, { jo: 18, joSub: 5 }, [ord('춘천시 공무원 여비 조례', full)]), null);
+});
