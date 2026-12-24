@@ -66,14 +66,15 @@ export function resolveHome(input) {
   const words = rest.split(' ').filter(Boolean);
   // 시·군·구 이름은 한글만 (“../x구”처럼 경로 글자가 든 이름은 받지 않는다 — 파일 이름에 쓰인다)
   let sigungu = /^[가-힣]+[시군구]$/.test(words[0] ?? '') ? words[0] : null;
+  const unread = rest && !sigungu ? rest : null;
   if (sigungu && words[1] && /구$/.test(words[1]) && /시$/.test(sigungu)) notes.push(`${words[1]}은(는) 일반구라 ${sigungu}(으)로 봄`);
   if (sigungu && ADMIN_CITY.has(sigungu) && R.name === '제주특별자치도') { notes.push(`${sigungu}는 행정시라 ${R.name}(으)로 봄`); sigungu = null; }
-  if (rest && !sigungu && !notes.length) notes.push(`“${rest}”을(를) 시·군·구로 읽지 못해 ${R.name}(으)로 봄`);
+  if (unread) notes.push(`“${rest}”을(를) 시·군·구로 읽지 못해 ${R.name}(으)로 봄`);
   const sido = sidoInfo(R.name);
   const note = notes.length ? notes.join(' · ') : null;
   if (!sigungu) {
     return {
-      org: R.name, level: 'sido', sidoKey, sidoName: R.name, sigungu: null, note,
+      org: R.name, level: 'sido', sidoKey, sidoName: R.name, sigungu: null, note, unread,
       ordPrefix: R.name,
       head: headOf(R.name), headTitle: sido.head, unit: sido.unit, short: sido.short, local: sido.local,
       superior: '행정안전부장관',

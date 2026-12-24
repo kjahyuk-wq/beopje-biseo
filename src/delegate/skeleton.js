@@ -223,8 +223,12 @@ function groupsOf(item, laws) {
   return [{ head, parts: item.parts ?? [], fromTitle: true }];
 }
 
-/** 제목으로 쓸 수 없는 머리말 — 꾸미는 말이 떨어져 나간 한 낱말(“자의 자격”, “등의 징수”, “목적의 기준”)이나 문장 토막(“…징수하는”) */
-const NO_HEAD = /^(?:등|자|것|밖|외|목적|경우|사항|그)$|(?:하는|되는|하여야)$/;
+/**
+ * 제목이나 담을 것의 이름으로 쓸 수 없는 말 — 꾸미는 말이 떨어져 나간 한 낱말(“자의 자격”, “등의 징수”, “목적의 기준”)이나
+ *   법 문장의 토막(“제2항에 따른의 요청”, “지역자원시설세를 부과할의 지역”, “같다)의 작성”). 이럴 때는 법 조문의 제목을 쓴다(2026. 12. 24.)
+ */
+const NO_HEAD = /^(?:등|자|것|밖|외|목적|경우|사항|그|리|호|장|하나|[가-하]목까지)$|(?:하는|되는|하여야|할|있는|따른|규정된|관하여|대하여|까지|[이가]나|\S에)$/;
+const sound = (t) => !/제\d+(?:조|항|호)/.test(t) && (t.match(/\(/g) ?? []).length === (t.match(/\)/g) ?? []).length && !/(?:\s이|\S에|으며|하고)$|(?:장|자)[이가]\s/.test(t);
 
 /**
  * 만든 조를 더한다 — 같은 제목의 조가 이미 있으면 되풀이하지 않고 합친다(2026. 12. 24.)
@@ -336,9 +340,11 @@ export function buildSkeleton({ home, items, allItems = null, peers = [], laws =
       const kind = kindOfHead(g.head);
       const setup = kind === 'committee' || kind === 'fund' ? setupOf(it, g.head, laws) : null;
       // “시ㆍ도도시공원위원회”, “시ㆍ군도시공원위원회”는 법이 여러 기관을 한꺼번에 부르는 이름이다 → “대전광역시 도시공원위원회”
-      const own = kind === 'committee' && home?.org ? String(g.head).replace(/^시ㆍ(?:도|군(?:ㆍ구)?)(?=[가-힣]{3,}$)/, `${home.org} `) : g.head;
-      const named = g.head && g.parts.length && !NO_HEAD.test(g.head) ? `${g.head}의 ${andList(g.parts)}` : null;
-      const blank = (title) => blankArticle({ title: title || named || plain, parts: g.parts, ground });
+      const own = kind === 'committee' && home?.org ? String(g.head).replace(/^시ㆍ(?:도|군(?:ㆍ구)?)(?!(?:위원회|협의회|심의회)$)(?=[가-힣]{3,}$)/, `${home.org} `) : g.head;
+      const parts = g.parts.filter(sound);
+      const name = g.head && parts.length && !NO_HEAD.test(g.head) ? `${g.head}${/에 (?:관|대)한$/.test(g.head) ? '' : '의'} ${andList(parts)}` : '';
+      const named = sound(name) ? name : '';
+      const blank = (title) => blankArticle({ title: title || named || plain, parts, ground });
       const arts = kind === 'committee' ? committeeArticles({ head: own, parts: g.parts, home, setup, names })
         : kind === 'fund' ? fundArticles({ head: g.head, parts: g.parts, home, setup: setup === 'unknown' ? null : setup, names })
           : kind === 'fee' ? feeArticles({ head: g.head, home, names })
@@ -479,6 +485,8 @@ function titleOf(home, on, S) {
   }
   const heads = on.flatMap((x) => x.heads?.map((h) => h.head) ?? []).filter(Boolean);
   if (on.length && heads.length && heads.every((h) => /기금$/.test(h))) return `${prefix} ${heads[0]} 설치 및 운용 조례`;
-  const core = baseLawName(on[0]?.law ?? '○○').replace(/\s*에\s*관한\s*법률$|\s*특별법$|\s*법률$|법$/, '').trim();
+  // “…의 설립 및 운영에 관한 법률” → “…의 설립 및 운영에 관한 조례”(길라잡이 342쪽 제명 꼴). 조치법ㆍ특례법도 같게(2026. 12. 24.)
+  const law = baseLawName(on[0]?.law ?? '○○'), about = law.match(/^(.+?에)\s*관한\s*(?:법률|(?:특별|특별조치|임시조치|특례)법)$/);
+  const core = about ? `${about[1]} 관한` : law.replace(/\s*특별법$|\s*법률$|법$/, '').trim();
   return `${prefix} ${core} 조례`;
 }

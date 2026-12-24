@@ -89,3 +89,27 @@ test('위임조례 초안: 가져온 조문이 정하지 않고 쓴 “시장”
   assert.match(t, /대전광역시장\(이하 “시장”이라 한다\)이 운영한다\. 시장은 매년/);
   assert.match(t, /전통 시장의 시설/);
 });
+
+test('위임조례 초안: 법 문장의 토막은 조 제목으로 쓰지 않는다', async () => {
+  const it = (at, title, head, parts) => ({ at, title, heads: [{ head, parts }] });
+  const d = await drafted([it('제11조제3항', '공개 공지', '제2항에 따른', ['요청']), it('제12조', '보수', '같다)', ['작성']), it('제13조제2항', '과세', '시설세를 부과할', ['지역']),
+    it('제14조', '편의', '취약계층에 대한', ['편의제공', '수수료 감면']), it('제15조', '위원회', '시ㆍ도위원회', ['구성'])]);
+  const t = d.articles.map((a) => a.title);
+  assert.deepEqual(t.slice(1, 5), ['공개 공지', '보수', '과세', '취약계층에 대한 편의제공 및 수수료 감면']);
+  assert.ok(t.includes('시ㆍ도위원회의 구성'));
+});
+
+test('조례 이름에서 기관 이름만 뗀다 — 건강도시ㆍ행정기구ㆍ1인가구는 주제다', async () => {
+  const { topicOf } = await import('../src/delegate/peers.js');
+  const { coreName } = await import('../src/enact/selfcheck.js');
+  for (const [n, t] of [['대전광역시 건강도시 기본 조례', '건강도시 기본 조례'], ['노후계획도시 정비 조례', '노후계획도시 정비 조례'], ['대전광역시 유성구 1인가구 지원 조례', '1인가구 지원 조례'],
+    ['부산광역시동래구 평생학습 조례', '평생학습 조례'], ['부산광역시 영도구 주차장 조례', '주차장 조례'], ['평택시 주차장 조례', '주차장 조례'], ['경기도 수원시 주차장 조례', '주차장 조례'], ['지하도 상가 조례', '지하도 상가 조례']]) {
+    assert.equal(topicOf(n), t);
+    assert.equal(coreName(n), t.replace(/\s/g, ''));
+  }
+});
+
+test('위임조례 초안: “…에 관한 법률”이면 제명도 “…에 관한 조례”', async () => {
+  const d = await drafted([{ law: '생활시설의 설치 및 운영에 관한 법률', at: '제6조', title: '점검', parts: [] }]);
+  assert.equal(d.title, '대전광역시 생활시설의 설치 및 운영에 관한 조례');
+});

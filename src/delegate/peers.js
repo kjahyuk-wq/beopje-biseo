@@ -19,6 +19,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { findCitations } from '../impact/citations.js';
 import { titleKey, sameTitle, ALL_REGIONS } from '../enact/reference.js';
+import { NOT_SIGUNGU } from '../enact/check.js';
 import { baseLawName } from './decree.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -33,7 +34,11 @@ const joOf = (at) => String(at ?? '').match(/^제\d+조(?:의\d+)?/)?.[0] ?? '';
 const TIER_RANK = { 가: 0, 나: 1, 다: 2 };
 
 /** 조례 이름에서 기관 이름을 뗀 주제 — “서울특별시 고향사랑 기부금 … 조례” → “고향사랑 기부금 … 조례” */
-export const topicOf = (name) => String(name ?? '').replace(/^\S+(?:특별시|광역시|특별자치시|특별자치도|통합특별시|도)\s+(?:\S+[시군구]\s+)?/, '').replace(/^\S+[시군구]\s+/, '').trim();
+// “노후계획도시 정비 …”의 ‘노후계획도시’, “지하도 상가 …”의 ‘지하도’는 기관 이름이 아니다 — 시ㆍ도는 이름으로, 시ㆍ군ㆍ구는 넉 자까지만 기관으로 본다(2026. 12. 24.)
+const SIDO_WORD = '(?:[가-힣]{2,}?(?:특별시|광역시|특별자치시|특별자치도)|(?:경기|강원|제주|충청[남북]|전라[남북]|경상[남북])도)';
+const SIGUNGU_WORD = `${NOT_SIGUNGU}[가-힣]{1,4}[시군구]`;
+const PLACE_WORD = new RegExp(`^(?:${SIDO_WORD}(?:\\s*${SIGUNGU_WORD})?\\s+|${SIGUNGU_WORD}\\s+)`); // 붙여 쓴 “부산광역시동래구”도
+export const topicOf = (name) => String(name ?? '').trim().replace(PLACE_WORD, '').trim();
 /** 기관 유형 — 같은 유형끼리 먼저(우리 판단) */
 const orgType = (org) => { const o = String(org ?? '').trim(); return /\s\S+구$/.test(o) ? '구' : /\s\S+군$/.test(o) ? '군' : /\s\S+시$/.test(o) ? '시' : /(?:특별시|광역시|특별자치시)$/.test(o) ? '광역시' : /도$/.test(o) ? '도' : ''; };
 

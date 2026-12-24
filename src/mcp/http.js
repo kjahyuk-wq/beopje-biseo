@@ -134,7 +134,8 @@ export class OnceFiles {
 export function scrub(text, secrets) {
   let s = String(text);
   // “id”, “law”처럼 짧은 키는 보통 낱말ㆍ주소와 겹쳐 “OC=” 자리만 가린다(2026. 12. 22.)
-  for (const k of secrets) if (k && k.length >= 5) s = s.split(k).join('***');
+  // 다른 낱말의 한 토막(키가 “ordin”일 때 “ordinInfoP”)은 두고, 따로 선 것만 가린다
+  for (const k of secrets) if (k && k.length >= 5) s = s.replace(new RegExp(`(?<![A-Za-z0-9]|%3D)${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])|(?<=%3D)${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g'), '***');
   return maskOc(s);
 }
 /** 응답 객체에서 사람이 읽는 글(content의 text, error의 message)만 가린다 — 키가 “content” 같은 말이어도 JSON-RPC 틀이 깨지지 않게 */
@@ -157,6 +158,7 @@ export function createRemoteServer(opts = {}) {
   const log = opts.log ?? ((o) => process.stdout.write(JSON.stringify(o) + '\n'));
   const limiter = new RateLimiter(cfg);
   const budget = new LawBudget(cfg.lawDailyMax);
+  const others = new LawBudget(cfg.lawDailyMax * 5);
   const files = new OnceFiles({ ttlMs: cfg.fileTtlMs, maxFile: cfg.fileMaxBytes, maxTotal: cfg.filesTotalBytes });
   const sessions = new Map();
   let running = 0;
@@ -232,7 +234,9 @@ export function createRemoteServer(opts = {}) {
     running++;
     const remote = {
       oc: ctx.oc,
-      takeFetch: () => budget.take(ctx.oc),
+      owner: ctx.owner,
+      // 사용자 키는 키마다 세고, 다 합친 것도 센다 — 키 자리에 아무 글자나 바꿔 넣어 상한을 피하지 못하게
+      takeFetch: () => budget.take(ctx.oc) && (ctx.oc === serverOc() || others.take('사용자 키')),
       putFile: (name, buf) => { const { token, until } = files.put(name, buf); return { url: `${ctx.base}/files/${token}`, until: kstClock(until) }; },
       capped: false,
     };
@@ -262,6 +266,16 @@ export function createRemoteServer(opts = {}) {
     }
   }
 
+  /** 세션이 가득 차면 가장 많이 연 주소의 것 가운데 오래 쉰 것부터 — 한 곳이 마구 열어도 남의 세션이 끊기지 않게 */
+  function dropSession() {
+    const by = new Map();
+    for (const s of sessions.values()) by.set(s.ip, (by.get(s.ip) ?? 0) + 1);
+    const top = [...by].sort((a, b) => b[1] - a[1])[0]?.[0];
+    let old = null;
+    for (const [id, s] of sessions) if (s.ip === top && (!old || s.last < old.last)) old = { id, last: s.last };
+    if (old) sessions.delete(old.id);
+  }
+
   async function onMcpPost(req, res, url) {
     const ct = String(req.headers['content-type'] ?? '');
     if (!/application\/json/i.test(ct)) return send(res, 415, jsonErr(null, -32600, 'Content-Type은 application/json이어야 합니다.'));
@@ -288,16 +302,16 @@ export function createRemoteServer(opts = {}) {
     let sid = req.headers['mcp-session-id'];
     if (isInit) {
       if (msgs.length > 1) return send(res, 400, jsonErr(null, -32600, 'initialize는 따로 보내야 합니다.'));
-      if (sessions.size >= cfg.maxSessions) { const oldest = [...sessions].sort((a, b) => a[1].last - b[1].last)[0]; if (oldest) sessions.delete(oldest[0]); }
+      if (sessions.size >= cfg.maxSessions) dropSession();
       sid = crypto.randomUUID();
-      sessions.set(sid, { last: Date.now() });
+      sessions.set(sid, { last: Date.now(), ip: limitKey(clientIp(req)) });
     } else {
       if (!sid) return send(res, 400, jsonErr(null, -32600, 'Mcp-Session-Id 헤더가 없습니다. initialize부터 해 주세요.'));
       const s = sessions.get(String(sid));
       if (!s) return send(res, 404, jsonErr(null, -32001, '세션이 없거나 끝났습니다. initialize부터 다시 해 주세요.'));
       s.last = Date.now();
     }
-    const ctx = { oc: given || serverOc() || null, base: baseUrl(req) };
+    const ctx = { oc: given || serverOc() || null, base: baseUrl(req), owner: String(sid) };
     const replies = [];
     for (const m of msgs) {
       const r = await one(m, ctx);

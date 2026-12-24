@@ -32,7 +32,7 @@ import { CERTAINTY } from '../checkup/bucket.js';
 import { delegationSourcesOf } from '../checkup/rights.js';
 import { storedFeeFindings } from '../checkup/byeolpyo-fees.js';
 import { maskOc, lawKey, searchOwnOrdinances, getOrdinance, findLaw } from '../law/api.js';
-import { CAUTION, NO_KEY, ToolError, str, clampInt, dot, homeOf, withLaw, noteOf } from './common.js';
+import { CAUTION, NO_KEY, ToolError, squeeze, str, clampInt, dot, homeOf, withLaw, noteOf } from './common.js';
 import { collectReferences } from '../enact/reference.js';
 import { runWithContext } from '../context.js';
 import { DRAFT_TOOLS } from './draft-check.js';
@@ -409,7 +409,7 @@ export const TOOLS = [
 export async function callTool(name, args = {}) {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new ToolError(`모르는 도구입니다: ${name}`);
-  const a = args && typeof args === 'object' ? args : {};
+  const a = args && typeof args === 'object' ? squeeze(args) : {};
   let home;
   try { home = resolveHome(str(a.jurisdiction) || '대전광역시'); } catch { home = resolveHome('대전광역시'); }
   return runWithContext({ home, author: null }, () => tool.run(a));

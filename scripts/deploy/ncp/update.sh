@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 법제비서 원격 MCP — 새 버전 받기 → 시험 → 재시작. 시험이 실패하면 이전 버전으로 되돌린다.
+# 법제비서 원격 MCP — 새 버전 받기 → 도구가 읽히는지 확인 → 서비스 파일 맞추기 → 재시작. 실패하면 이전 버전으로 되돌린다.
 #   sudo bash /opt/regulation-agent/app/scripts/deploy/ncp/update.sh
 set -euo pipefail
 
@@ -18,16 +18,38 @@ as_svc "git fetch --depth 1 origin '$BRANCH' && git reset --hard FETCH_HEAD"
 new="$(as_svc "git rev-parse HEAD")"
 echo "== 새 버전: ${new:0:7}"
 
+# 서비스 파일ㆍ건강 확인ㆍCaddy 설정을 지금 버전 것으로 맞춘다
+sync_files() {
+  local f host tmp
+  for f in "$SERVICE.service" "$SERVICE-health.service" "$SERVICE-health.timer"; do
+    install -m 0644 "$APP/scripts/deploy/ncp/$f" "/etc/systemd/system/$f"
+  done
+  systemctl daemon-reload
+  systemctl enable --now "$SERVICE-health.timer"
+  host="$(sed -n 's#^MCP_PUBLIC_URL=https://\([A-Za-z0-9.-]*\).*#\1#p' "$APP/.env" | head -n 1)"
+  [ -n "$host" ] || return 0
+  tmp="$(mktemp)"
+  sed "s#__HOST__#$host#g" "$APP/scripts/deploy/ncp/Caddyfile" > "$tmp"
+  if ! cmp -s "$tmp" /etc/caddy/Caddyfile && caddy validate --config "$tmp" --adapter caddyfile >/dev/null 2>&1; then
+    install -m 0644 "$tmp" /etc/caddy/Caddyfile
+    systemctl reload caddy
+  fi
+  rm -f "$tmp"
+}
+
 rollback() {
   echo "[되돌림] ${old:0:7}(으)로 돌아갑니다." >&2
   as_svc "(git fetch --depth 1 origin '$old' || true) && git reset --hard '$old' && npm ci --omit=dev --no-audit --no-fund" || true
+  sync_files || true
   systemctl restart "$SERVICE"
   exit 1
 }
 
 as_svc "npm ci --omit=dev --no-audit --no-fund" || rollback
-# MCP 시험만(인터넷·AI 호출 없음). 시험이 쓰는 임시 파일은 /tmp에만
-as_svc "node --test test/mcp.test.js test/mcp-http.test.js test/mcp-http-key.test.js" || rollback
+# 시험은 올리기 전에 개발 쪽에서 돌린다(메모리 2.4GB를 써서 도는 서비스를 흔든다). 여기서는 도구 목록이 읽히는지만 본다
+as_svc "node --input-type=module -e \"const { handle } = await import('./src/mcp/server.js'); const r = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }); if (!(r.result.tools.length > 0)) process.exit(1); process.exit(0)\"" || rollback
+as_svc "SNAPSHOT_DISK=1 node --input-type=module -e \"(await import('./src/law/api.js')).openOnDisk()\"" || echo "저장본을 미리 풀지 못했습니다(서비스가 처음 쓸 때 풉니다)."
+sync_files || rollback
 
 systemctl restart "$SERVICE"
 for _ in $(seq 1 20); do

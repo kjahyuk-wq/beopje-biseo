@@ -68,7 +68,7 @@ export async function handle(msg) {
         return ok(id, textResult(await callTool(name, params.arguments)));
       } catch (e) {
         // 사용자에게 알릴 말은 그대로, 그 밖의 오류는 인증키를 가리고 짧게
-        const text = e instanceof ToolError ? e.message : `도구를 돌리다 오류가 났습니다: ${maskOc(e?.message ?? e)}`;
+        const text = e instanceof ToolError ? e.message : `도구를 돌리다 오류가 났습니다: ${maskOc(e?.message ?? e).slice(0, 300)}`;
         return ok(id, textResult(text, true));
       }
     }

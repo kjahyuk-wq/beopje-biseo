@@ -34,6 +34,8 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024;  // 한글 파일 하나의 상�
 export const MAX_DIR_BYTES = 500 * 1024 * 1024;  // out/mcp 폴더 전체 상한 — 넘으면 새로 만들지 않고 정리를 부탁한다
 export const MAX_EDITS = 100;
 const MAX_ORD_TEXT = 300_000;
+// 수정 하나의 글 상한 — 별표를 통째로 다시 쓰는 글도 넉넉히 들어간다
+const MAX_FIELD = { target: 200, row: 500, find: 5_000, title: 500, why: 5_000, where: 1_000 }, MAX_FIELD_ANY = 60_000, MAX_EDITS_TEXT = 200_000;
 const DEFAULT_ADDENDA = '이 조례는 공포한 날부터 시행한다.';
 
 const EDIT_TYPES = ['replace', 'rewrite', 'insert', 'delete', 'title', 'annex_replace', 'annex_rewrite', 'annex_insert', 'form_replace', 'form_insert'];
@@ -45,10 +47,17 @@ const LEVEL = { error: '고쳐야 함', warn: '확인 필요', info: '참고' };
 export function editsOf(list) {
   if (!Array.isArray(list) || !list.length) throw new ToolError('수정 목록(edits)을 배열로 넣어 주세요. 예) [{"type":"replace","target":"제8조제3호","find":"50퍼센트","replace":"70퍼센트"}]');
   if (list.length > MAX_EDITS) throw new ToolError(`수정 목록이 너무 많습니다(${list.length}건, 상한 ${MAX_EDITS}건). 나눠서 만들어 주세요.`);
+  let total = 0;
   return list.map((e, i) => {
     if (!e || typeof e !== 'object' || Array.isArray(e)) throw new ToolError(`edits[${i}]가 객체가 아닙니다.`);
     const o = {};
     for (const k of EDIT_KEYS) if (typeof e[k] === 'string' && e[k].trim()) o[k] = k === 'type' || k === 'target' || k === 'row' ? e[k].trim() : e[k];
+    for (const [k, v] of Object.entries(o)) {
+      const max = MAX_FIELD[k] ?? MAX_FIELD_ANY;
+      if (v.length > max) throw new ToolError(`edits[${i}]의 ${k} 글이 너무 깁니다(${v.length.toLocaleString()}자, 상한 ${max.toLocaleString()}자).${k === 'find' ? ' 바꿀 부분만 짧게 적어 주세요.' : ''}`);
+      total += v.length;
+    }
+    if (total > MAX_EDITS_TEXT) throw new ToolError(`수정 목록의 글이 모두 합쳐 너무 깁니다(상한 ${MAX_EDITS_TEXT.toLocaleString()}자). 나눠서 만들어 주세요.`);
     if (!o.type || !o.target) throw new ToolError(`edits[${i}]에 type과 target이 있어야 합니다. type은 ${EDIT_TYPES.join('·')} 가운데 하나, target은 “제8조제3호”·“별표 1”·“제명”처럼.`);
     return o;
   });

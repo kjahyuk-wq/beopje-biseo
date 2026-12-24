@@ -20,6 +20,8 @@ Environment=MCP_PORT=8787
 Environment=MCP_TRUST_PROXY=1
 # 서버 AI는 쓰지 않는다(원격 요청은 코드에서도 막는다)
 Environment=AI_MODE=off
+# 법제처 저장본(푼 크기 약 420MB)을 메모리에 두지 않고 out/.snapshot에 풀어 필요한 자리만 읽는다
+Environment=SNAPSHOT_DISK=1
 # 커넥터 요청은 Claude·ChatGPT 회사 서버 주소에서 오므로 여러 사람이 한 주소를 나눠 쓴다 — 주소별 상한을 넉넉히
 Environment=MCP_RATE_MINUTE=600
 Environment=MCP_RATE_DAY=30000

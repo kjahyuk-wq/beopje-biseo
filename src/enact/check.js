@@ -22,7 +22,9 @@ import { draftDelegateNotes } from '../ordinance/delegate-head.js';
 const SIDO = Object.values(REGIONS).map((R) => R.name).concat(['광주광역시', '전라남도', '전라북도', '강원도']);
 // 도 소속 시·군 조례는 시·도 없이 “수원시장” “수원시 청년”처럼 쓴다 — 단체장 앞이나 띄어 쓴 시·군 이름도 지역 이름으로 본다
 const OLD_SIDO = { 강원도: '강원특별자치도', 전라북도: '전북특별자치도' };
-export const REGION_NAMES = new RegExp(`(?:${SIDO.join('|')})(?:\\s*[가-힣]{1,4}[시군구](?![가-힣]))?|[가-힣]{1,3}(?:시(?=장)|군(?=수)|구(?=청장))|[가-힣]{2,3}[시군](?=\\s)`, 'g');
+// “건강도시”, “행정기구”, “1인가구”는 시ㆍ군ㆍ구 이름이 아니다(2026. 12. 24.)
+export const NOT_SIGUNGU = '(?!(?!평택시|영도구)[가-힣]*(?:도시|택시|지구|기구|가구|도구|특구|항구|예비군)(?![가-힣]))';
+export const REGION_NAMES = new RegExp(`(?:${SIDO.join('|')})(?:\\s*${NOT_SIGUNGU}[가-힣]{1,4}[시군구](?![가-힣]))?|[가-힣]{1,3}(?:시(?=장)|군(?=수)|구(?=청장))|${NOT_SIGUNGU}[가-힣]{2,3}[시군](?=\\s)`, 'g');
 export const HEADS = /@?(?:도지사|시장|군수|구청장|장)(?![가-힣])|@(?:수|청장)/g;
 
 /**
@@ -342,15 +344,22 @@ export function citedArticles(text, lawName, abbrs) {
 /** 「법령」 또는 그 약칭 바로 뒤에 이어 적은 조문 줄(“제28조제2항 및 제34조, 같은 법 제99조”) — 그 법령 몫만. 다른 법령 뒤의 조문은 들지 않는다 */
 export const citedChains = (text, lawName, abbrs) => citedChainSpans(text, lawName, abbrs).map((s) => s.chain);
 /** 글의 at 자리에 적은 “같은 법”이 이 법인가 — 그 앞에서 마지막으로 인용한 법(「○○법」, 또는 조문을 붙인 약칭 “법 제5조”). 앞에 인용한 법이 없으면 이 법으로 본다 */
-function sameLaw(text, at, lawName, abbrs) {
-  const parent = (n) => n.trim().replace(/\s*시행(?:령|규칙)$/, '');
-  let prev = null;
-  for (const m of text.slice(0, at).matchAll(/「([^「」]+)」|(?<![가-힣])([가-힣]*(?:법|영))\s*제\d+조/g)) {
-    if (m[2] && /(?:같은|(?<![가-힣])동)\s*$/.test(text.slice(0, m.index))) continue; // 앞의 “같은 법”은 새로 인용한 법이 아니다
-    const name = parent(m[1] ?? abbrs.get(m[2]) ?? m[2]);
-    if (/(?:법|법률)$/.test(name) && name !== '법') prev = name;
+// 앞의 인용은 글마다 한 번만 훑는다 — “같은 법”마다 앞글 전체를 다시 훑으면 2만 자에 1분이 넘게 걸렸다(2026. 12. 24.)
+function lawMentions(text, abbrs) {
+  const out = [];
+  for (const m of text.matchAll(/「([^「」]+)」|(?<![가-힣])([가-힣]*(?:법|영))\s*제\d+조/g)) {
+    if (m[2] && afterSame(text, m.index)) continue; // 앞의 “같은 법”은 새로 인용한 법이 아니다
+    const name = (m[1] ?? abbrs.get(m[2]) ?? m[2]).trim().replace(/\s*시행(?:령|규칙)$/, '');
+    if (/(?:법|법률)$/.test(name) && name !== '법') out.push({ end: m.index + m[0].length, name: compact(name) });
   }
-  return prev === null || compact(prev) === compact(lawName);
+  return out;
+}
+// at 바로 앞이 “같은”ㆍ“동”인가
+const afterSame = (text, at) => /(?:같은|(?<![가-힣])동)\s*$/.test(text.slice(Math.max(0, at - 60), at));
+function sameLaw(mentions, at, lawName) {
+  let lo = 0, hi = mentions.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (mentions[mid].end <= at) lo = mid + 1; else hi = mid; }
+  return !lo || mentions[lo - 1].name === compact(lawName);
 }
 /**
  * citedChains와 같되 글에서 그 줄이 끝난 자리(end)도 — 뒤에 이어진 “및 제3항”을 보려는 쪽(관계법령 발췌)이 쓴다.
@@ -378,9 +387,10 @@ export function citedChainSpans(text, lawName, abbrs) {
     return sub ? (sub[2] === '시행령') === (word === '영') : isAct ? false : mine; // 같은 영·같은 규칙
   };
   const spans = [];
+  let mentions = null;
   for (const m of text.matchAll(re)) {
     // “같은 법 (시행령) 제○조”는 바로 앞에서 인용한 법의 것 — 그 법이 이 법령(의 모법)일 때만. 약칭 “법”도 앞에 “같은”이 붙으면 마찬가지
-    if ((/^(?:같은|동)\s*법/.test(m[0]) || (/^법/.test(m[0]) && /(?:같은|(?<![가-힣])동)\s*$/.test(text.slice(0, m.index)))) && !sameLaw(text, m.index, sub ? sub[1] : lawName, abbrs)) continue;
+    if ((/^(?:같은|동)\s*법/.test(m[0]) || (/^법/.test(m[0]) && afterSame(text, m.index))) && !sameLaw(mentions ??= lawMentions(text, abbrs), m.index, sub ? sub[1] : lawName)) continue;
     const base = m.index + m[0].length - m[1].length;
     let mine = true, run = null;
     const close = (cut) => { if (run) spans.push({ chain: m[1].slice(run.from, cut ? run.to : m[1].length), end: base + (cut ? run.to : m[1].length), cut }); run = null; };

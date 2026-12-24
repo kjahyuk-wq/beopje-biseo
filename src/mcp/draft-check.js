@@ -113,7 +113,7 @@ function startDraftCheck(args) {
     update({ stage: '용어 점검', pct: 95 });
     return { ...draftCheckOut(result, home), ...noteOf(notes) };
   });
-  if (!job) throw new ToolError(`점검이 이미 ${MAX_RUNNING}건 돌고 있거나 기억한 작업이 많습니다. 앞 작업의 결과를 받은 뒤 다시 시작해 주세요.`);
+  if (!job) throw new ToolError(`지금 도는 점검이 많습니다(한 사람 ${MAX_RUNNING}건까지). 앞 작업의 결과를 받은 뒤 다시 시작해 주세요.`);
   return {
     작업_번호: job.id,
     상태: '시작함',

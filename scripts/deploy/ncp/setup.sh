@@ -62,7 +62,15 @@ install -d -o "$SVC_USER" -g "$SVC_USER" -m 0750 "$APP/out"
 say "5/8 꾸러미 설치(npm ci --omit=dev)"
 sudo -u "$SVC_USER" -H bash -c "cd '$APP' && npm ci --omit=dev --no-audit --no-fund"
 
+# 법제처 저장본을 out/.snapshot에 한 번 풀어 둔다(약 420MB) — 서비스가 메모리에 올리지 않고 필요한 자리만 읽는다
+sudo -u "$SVC_USER" -H bash -c "cd '$APP' && SNAPSHOT_DISK=1 node --input-type=module -e \"(await import('./src/law/api.js')).openOnDisk()\"" || echo "저장본을 미리 풀지 못했습니다(서비스가 처음 쓸 때 풉니다)."
+
 say "6/8 주소 정하기"
+# 전에 도메인을 연결했으면 그대로 쓴다(DOMAIN 없이 다시 실행해도 IP 이름으로 돌아가지 않게)
+if [ -z "${DOMAIN:-}" ] && [ -z "${PUBLIC_IP:-}" ] && [ -f "$APP/.env" ]; then
+  before="$(sed -n 's#^MCP_PUBLIC_URL=https://\([A-Za-z0-9.-]*\).*#\1#p' "$APP/.env" | head -n 1)"
+  case "$before" in ''|*.sslip.io) ;; *) DOMAIN="$before"; echo "지난번에 정한 도메인을 그대로 씁니다: $DOMAIN" ;; esac
+fi
 if [ -z "${DOMAIN:-}" ]; then
   IP="${PUBLIC_IP:-}"
   [ -n "$IP" ] || IP="$(curl -fsS --max-time 10 https://api.ipify.org || true)"

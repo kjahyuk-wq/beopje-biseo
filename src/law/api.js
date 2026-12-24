@@ -127,6 +127,14 @@ function indexSection(buf, from, to, map) {
   return true;
 }
 export function indexSnapshot(buf) {
+  const ix = snapshotPlaces(buf);
+  return ix && readerOf(ix, (from, to) => buf.toString('utf8', from, to));
+}
+const readerOf = ({ date, data, annex }, read) => {
+  const value = (m, k) => { const at = m.get(k); return at ? JSON.parse(read(at[0], at[1])) : undefined; };
+  return { date, count: data.size, data: (k) => value(data, k), annex: (k) => value(annex, k) };
+};
+function snapshotPlaces(buf) {
   const head = buf.toString('utf8', 0, 80).match(DATA_HEAD);
   if (!head) return null;
   const data = new Map(), annex = new Map();
@@ -139,9 +147,38 @@ export function indexSnapshot(buf) {
     if (buf.toString('latin1', buf.length - 2) !== '}}') return null;
     if (buf[tail] === 0x22 && !indexSection(buf, tail + 1, buf.length - 3, annex)) return null;
   }
-  const value = (m, k) => { const at = m.get(k); return at ? JSON.parse(buf.toString('utf8', at[0], at[1])) : undefined; };
-  return { date: head[1], count: data.size, data: (k) => value(data, k), annex: (k) => value(annex, k) };
+  return { date: head[1], data, annex };
 }
+/**
+ * 푼 저장본을 파일로 두고 쓸 자리만 읽는다(SNAPSHOT_DISK=1, 원격 MCP 서버) — 푼 400MB를 메모리에 두지 않게(2026. 12. 24.).
+ * out/.snapshot/에 한 번 풀어 두고(푼 글 .json, 자리 .idx), 저장본 파일이 바뀌면 다시 푼다. 쓰지 못하면 예전처럼 메모리에 둔다.
+ */
+export const SNAPSHOT_DISK_DIR = path.join(ROOT, 'out', '.snapshot');
+export function openOnDisk(file = SNAPSHOT_FILE, dir = SNAPSHOT_DISK_DIR) {
+  const st = fs.statSync(file), name = `${st.size}-${Math.round(st.mtimeMs)}`;
+  const body = path.join(dir, `${name}.json`), idx = path.join(dir, `${name}.idx`);
+  if (!fs.existsSync(idx) || !fs.existsSync(body)) {
+    const raw = zlib.gunzipSync(fs.readFileSync(file));
+    const ix = snapshotPlaces(raw);
+    if (!ix) return null;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(dir)) if (/^\d+-\d+\.(?:json|idx)(?:\.\d+)?$/.test(f)) fs.rmSync(path.join(dir, f), { force: true }); // 지난 저장본
+    const tmp = (f) => `${f}.${process.pid}`;
+    fs.writeFileSync(tmp(body), raw);
+    fs.renameSync(tmp(body), body);
+    fs.writeFileSync(tmp(idx), JSON.stringify({ size: raw.length, date: ix.date, data: [...ix.data], annex: [...ix.annex] }));
+    fs.renameSync(tmp(idx), idx);
+  }
+  const j = JSON.parse(fs.readFileSync(idx, 'utf8'));
+  const fd = fs.openSync(body, 'r');
+  if (fs.fstatSync(fd).size !== j.size) { fs.closeSync(fd); fs.rmSync(idx, { force: true }); return null; }
+  return readerOf({ date: j.date, data: new Map(j.data), annex: new Map(j.annex) }, (from, to) => {
+    const b = Buffer.allocUnsafe(to - from);
+    for (let n = 0; n < b.length;) { const got = fs.readSync(fd, b, n, b.length - n, from + n); if (!got) throw new Error('저장본 파일이 짧습니다'); n += got; }
+    return b.toString('utf8');
+  });
+}
+const onDisk = () => { if (process.env.SNAPSHOT_DISK !== '1') return null; try { return openOnDisk(); } catch { return null; } };
 function fromParsed(j) {
   return { date: j.date, count: Object.keys(j.data ?? {}).length, data: (k) => j.data?.[k], annex: (k) => j.annex?.[k] };
 }
@@ -150,7 +187,7 @@ let snap;
 function loadSnapshot() {
   if (snap !== undefined) return snap;
   snap = null;
-  try { if (fs.existsSync(SNAPSHOT_FILE)) snap = openSnapshot(zlib.gunzipSync(fs.readFileSync(SNAPSHOT_FILE))); } catch { snap = null; }
+  try { if (fs.existsSync(SNAPSHOT_FILE)) snap = onDisk() ?? openSnapshot(zlib.gunzipSync(fs.readFileSync(SNAPSHOT_FILE))); } catch { snap = null; }
   return snap;
 }
 /**
@@ -159,6 +196,7 @@ function loadSnapshot() {
  */
 export function warmSnapshot() {
   if (snap !== undefined || !fs.existsSync(SNAPSHOT_FILE)) return;
+  if (process.env.SNAPSHOT_DISK === '1') { loadSnapshot(); return; }
   fs.readFile(SNAPSHOT_FILE, (e1, buf) => {
     if (e1 || snap !== undefined) return;
     zlib.gunzip(buf, (e2, out) => {
