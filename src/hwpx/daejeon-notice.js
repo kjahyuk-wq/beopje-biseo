@@ -17,7 +17,7 @@ const BOX_WIDTH = 47600; // 공고문 상자 너비(쪽 여백 20mm일 때 글 �
 const SIDE_MARGIN = 5669; // 공고문 구역의 좌우 여백 20mm (본청 예고문과 같게 — 안·대비표 구역은 틀 그대로 25mm)
 
 /** 틀의 본문 문단(14pt·양쪽 맞춤·230%)을 바탕으로 글자·문단 모양을 필요한 만큼 복제해 쓴다 */
-function styler(pkg) {
+export function styler(pkg) {
   const ps = topParagraphs(pkg.get('Contents/section1.xml'));
   const inst = styleOf(ps[ps.findIndex((p) => /일부를 다음과 같이 개정한다/.test(textOf(p.xml))) + 1].xml);
   const basePara = inst.open.match(/paraPrIDRef="(\d+)"/)[1];
@@ -81,11 +81,13 @@ function sheetParas(pkg, S, sheet, title, titleCharId) {
   const out = [`${titleOpen}<hp:run charPrIDRef="${titleCharId}"><hp:t>${esc(title)}</hp:t></hp:run></hp:p>`];
   const meta = sheet.blocks.filter((b) => b.style === 'meta');
   if (meta.length) {
-    // 개정안 앞장과 같은 표(오른쪽 위 2열)
+    // 본청 공고본 꼴(2026. 12. 25. 조례 3건 실측): 한 줄 네 칸, 너비 158mm — 의안번호ㆍ번호 칸만 테두리, 오른쪽에 제출연월일ㆍ제출자
     const dataChar = sec2.slice(sec2.indexOf('<hp:tbl')).match(/<hp:tr>[\s\S]*?<\/hp:tr>[\s\S]*?<hp:tr>[\s\S]*?<\/hp:tr>[\s\S]*?charPrIDRef="(\d+)"/)?.[1] ?? '14';
     const st = addTableStyles(pkg.get(H), dataChar);
     pkg.set(H, st.header);
-    out.push(tableParagraph(sec2, meta.map((b) => [b.label, b.value]), { widths: [1, 1.45], width: 21000, align: 'RIGHT', rowHeight: 1000, noHeader: true, style: (r, c) => ({ para: c === 0 ? st.center : st.left, fill: c === 0 ? st.headFill : undefined }) }));
+    const v = (k) => meta.find((b) => b.label.replace(/\s+/g, '') === k)?.value ?? '';
+    const bare = S.clone('noLine', 'borderFill', 'borderFills', st.headFill, (x) => x.replace(/<hc:fillBrush>[\s\S]*?<\/hc:fillBrush>/, '').replace(/(<hh:(?:left|right|top|bottom)Border type=")\w+"/g, '$1NONE"'));
+    out.push(tableParagraph(sec2, [['의안번호', v('의안번호'), '', `제출연월일 : ${v('제출연월일')}\n제  출  자 : ${v('제출자')}`]], { widths: [27, 27, 26, 78], width: 44787, rowHeight: 2800, noHeader: true, style: (r, c) => ({ para: c < 2 ? st.center : st.left, fill: c < 2 ? undefined : bare }) }));
   }
   const n14 = S.char(), b15 = S.char({ height: 1500, bold: true }), w14 = S.char({ warn: true });
   const paraOf = { head: S.para({ keep: true }), text: S.para(), blank: S.para(), sub: S.para(), point: S.para({ intent: -2800 }), ref: S.para({ intent: -19656 }) };

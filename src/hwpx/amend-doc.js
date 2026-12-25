@@ -506,6 +506,7 @@ export function upperLawNames(texts) {
  * 공통 준비 — 제목 글자 모양 맞추기 + 본문 문단을 어절 단위 줄 나눔으로(24차 D8). 대비표 칸(section2)의 문단 모양은 그대로
  * @returns { pkg, fit, header }
  */
+export { prepare as prepareNotice };
 function prepare(title) {
   const pkg = readHwpx(TEMPLATE);
   const sec1 = pkg.get('Contents/section1.xml');
@@ -599,6 +600,11 @@ export function joRows(rows) {
   }
   return out;
 }
+/** 대비표 구역에서 제목 문단들과 머리행만 고친다(첫 머리행 끝까지) */
+function tightHead(sec2, tighten) {
+  const end = sec2.indexOf('</hp:tr>');
+  return tighten(sec2.slice(0, end)) + sec2.slice(end);
+}
 /** 개정안의 안·대비표 구역 — 대전광역시 본청 입법예고문(daejeon-notice.js)이 같은 내용을 그대로 싣는다 */
 export function amendParts(doc) {
   const { pkg, fit, formPara } = prepare(doc.title);
@@ -620,7 +626,12 @@ export function amendParts(doc) {
   const diagStyle = { back: st.diagBack, slash: st.diagSlash, left: st.diagLeft, right: st.diagRight };
   const annexPages = (doc.annexPages ?? []).map((a) => (a.table?.layout ? { ...a, table: { ...a.table, diagStyle } } : a.tables ? { ...a, tables: a.tables.map((t) => (t.table?.layout ? { ...t, table: { ...t.table, diagStyle } } : t)) } : a));
   const bill = continuousPages(buildSection1(pkg.get('Contents/section1.xml'), { ...doc, year: doc.cover?.year ?? doc.year, annexPages, titleCharId: fit.charId, sec2, formPara }));
-  const table = continuousPages(buildSection2(sec2, doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
+  // 제목 “신ㆍ구조문대비표”와 머리행은 줄 간격 160% — 실제 공고본 8건 가운데 5건(대전 본청ㆍ서구ㆍ서울ㆍ세종ㆍ청주, 2026. 12. 25. 실측). 데이터 칸(180%)은 그대로
+  const headIds = new Set(topParagraphs(sec2).filter((p) => !/<hp:tbl/.test(p.xml)).map((p) => p.xml.match(/paraPrIDRef="(\d+)"/)[1]).concat(sec2.match(/<hp:tr>[\s\S]*?<\/hp:tr>/)[0].match(/paraPrIDRef="(\d+)"/)[1]));
+  const tight = {};
+  for (const id of headIds) { const c = cloneStyle(pkg.get('Contents/header.xml'), 'paraPr', 'paraProperties', id, (x) => x.replace(/(<hh:lineSpacing type="PERCENT" value=")\d+"/g, '$1160"')); pkg.set('Contents/header.xml', c.header); tight[id] = c.id; }
+  const tighten = (x) => x.replace(/paraPrIDRef="(\d+)"/g, (m, id) => (tight[id] ? `paraPrIDRef="${tight[id]}"` : m));
+  const table = continuousPages(buildSection2(tightHead(sec2, tighten), doc.perJo ? joRows(doc.compareRows) : doc.compareRows, ul.id, gridStyle, dashPara));
   const annexPreview = (doc.annexPages ?? []).flatMap((a) => (a.form ? ['', `■ ${a.lawName ?? ''} [${a.label}]`.replace('  ', ' '), a.title, ...(a.blocks ?? []).flatMap((b) => (b.rows ? b.rows.map((r) => r.join(' | ')) : [b.text]))] : ['', `[${a.label}]`, a.title, ...a.rows.map((r) => r.join(' | '))]));
   return { pkg, fit, sections: [bill, table], preview: [doc.numberLine, doc.title, '', ...doc.amendLines, '', '부      칙', ...doc.addenda, ...annexPreview] };
 }

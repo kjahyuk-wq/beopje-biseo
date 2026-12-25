@@ -13,7 +13,7 @@ import { kstYear } from '../config.js';
 import { unnumber } from '../bill/text.js';
 
 // 공고 번호 머리 — 확인된 곳만 (대전: “대전광역시 입법예고 제2026-52호”), 나머지는 “○○ 공고”
-const NUMBER_HEAD = { 대전광역시: '대전광역시 입법예고' };
+const NUMBER_HEAD = { 대전광역시: '대전광역시 입법예고', 경기도: '경기도 입법예고', '대전광역시 서구': '대전광역시 서구 공고' }; // 뒤의 둘은 2026. 12. 25. 공고본(제2026-34호, 제2026-2265호)
 // 의견 제출처 기본 주소 — 설정(author.json)에 주소가 없을 때
 // 예시를 함께 싣는 기관만(33차 3-1: 충북 예고문이 “(충청북도 주소)” 자리 글로 나가던 것). 나머지는 자리 글 — 설정에서 채운다
 const OFFICE = { 대전광역시: '대전광역시 서구 둔산로 100 (대전광역시청)', 충청북도: '충청북도 청주시 상당구 상당로 82 (충청북도청)' };
@@ -30,6 +30,8 @@ const GA = '가나다라마바사아자차카타파하';
 export const isDaejeonHq = (home) => !!home && home.level === 'sido' && home.org === '대전광역시';
 const DJ_BASIS = '「대전광역시 자치법규안 입법예고에 관한 조례」 제3조';
 const DJ_ADDRESS = '우 ③⑤②④② / 대전광역시 서구 둔산로 100(둔산동)';
+/** 공고문에 의견서 서식을 함께 싣는 기관 — 시ㆍ군과 세종(2026. 12. 25. 실측: 수원ㆍ청주ㆍ옥천ㆍ홍성ㆍ세종 모두 있고, 시ㆍ도 본청ㆍ자치구는 없음) */
+export const hasOpinionForm = (home) => !!home && (home.org === '세종특별자치시' || (home.level === 'sigungu' && /[시군]$/.test(home.org)));
 const dot =(d) => `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
 const long = (d) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
 /**
@@ -251,7 +253,7 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   blank();
   // 붙임: 개정안이면 신·구조문대비표, 규제 신설·강화 가능성이 있으면 규제영향분석서(해당 시)도 — 실제 예고문들의 붙임 구성
   // 공고문은 그대로 공보에 실리므로 조건 괄호를 달지 않는다 — “해당할 때만”은 보고서 안내(noticeSection)에 (38차 2-1)
-  const attach = [`${billTitle} 1부`, attachCompare && '신ㆍ구조문대비표 1부', regulation && '규제영향분석서 1부'].filter(Boolean);
+  const attach = [`${billTitle} 1부`, attachCompare && '신ㆍ구조문대비표 1부', regulation && '규제영향분석서 1부', !council && hasOpinionForm(home) && '의견서 서식 1부'].filter(Boolean);
   if (attach.length === 1) t(`붙임  ${attach[0]}.  끝.`);
   else attach.forEach((a, k) => t(`${k ? '      ' : '붙임  '}${k + 1}. ${a}.${k === attach.length - 1 ? '  끝.' : ''}`));
 

@@ -17,10 +17,11 @@ import { structureOrdinance } from '../ordinance/structure.js';
 import { planCheckupFixes, editsFor, cautionOf, writtenForms, KIND_LABEL } from './fix.js';
 import { resolveHome } from '../home.js';
 import { numberPrefix } from '../amend-cli.js';
-import { writeBulkHwpx, writeNoticeHwpx, billCover, upperLawNames } from '../hwpx/amend-doc.js';
+import { writeBulkHwpx, billCover, upperLawNames } from '../hwpx/amend-doc.js';
 import { buildNotice, councilOwned, councilSubmitCheck, COUNCIL_NOTE, submitterOf, daejeonSheet } from '../notice/index.js';
 import { relatedNamesOnly } from '../notice/related.js';
 import { writeDaejeonNoticeHwpx } from '../hwpx/daejeon-notice.js';
+import { writeOrgNoticeHwpx } from '../hwpx/org-notice.js';
 import { findLocalRules } from '../procedure/local-rules.js';
 import { loadAuthor } from '../opinion/index.js';
 import { iGa } from '../ordinance/josa.js';
@@ -197,7 +198,7 @@ export async function runBulk(checkup, { outDir, noticeDate = null, author = loa
     if (notice.format === 'daejeon') {
       const sheet = daejeonSheet({ mode: 'amend', kind, reason: doc.reason, mainPoints: doc.mainPoints, laws, compare: false, submitter: submitterOf(home.org, notice), year: notice.year, month: notice.month });
       writeDaejeonNoticeHwpx(noticeFile, notice, { type: 'bulk', doc: billDoc(doc), sheet, related: relatedNamesOnly(laws) });
-    } else writeNoticeHwpx(noticeFile, notice);
+    } else writeOrgNoticeHwpx(noticeFile, notice, { org: home.org, type: 'bulk', doc: billDoc(doc) });
     fs.writeFileSync(base + '.html', renderBulkHtml(doc));
     out.push({ kind, title: doc.title, count: doc.count, rows: list.length, places: places(list), review: places(list.filter((r) => /확인 필요/.test(r.note))), reviewRows: list.filter((r) => /확인 필요/.test(r.note)).length, notes: doc.annex.notes, files: { hwpx, notice: noticeFile, html: base + '.html' } });
     log(`  ${doc.title} — ${out.at(-1).places}곳 (확인 필요 ${out.at(-1).review}곳)`);

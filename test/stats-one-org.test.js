@@ -29,7 +29,9 @@ test('저장소의 저장본: 자리표가 파일과 맞고, 모든 지자체 �
 
 test('한 곳을 물을 때 전국을 메모리에 올리지 않는다(힙 상한 150MB로도 된다)', { skip: fs.existsSync(path.join(ROOT, 'out', 'stats')) && '이 PC에서 돌린 전국 검진 파일이 있어 재지 않음' }, () => {
   const url = pathToFileURL(path.join(ROOT, 'src', 'checkup', 'stats.js')).href;
-  const code = `const s = await import(${JSON.stringify(url)}); const r = s.batchResult('대전광역시'); s.snapshotSigungu('경기도'); console.log(r.home.org, Math.round(process.resourceUsage().maxRSS / 1024));`;
+  // 리눅스의 maxRSS는 실행 직전 부모(전국을 푼 이 시험)의 메모리까지 셀 때가 있다 — 자식만의 최고값(VmHWM)으로 재고, 없는 운영체제는 maxRSS로
+  const peak = `(() => { try { return Number(fs.readFileSync('/proc/self/status', 'utf8').match(/VmHWM:\\s*(\\d+)/)[1]); } catch { return process.resourceUsage().maxRSS; } })()`;
+  const code = `import fs from 'node:fs'; const s = await import(${JSON.stringify(url)}); const r = s.batchResult('대전광역시'); s.snapshotSigungu('경기도'); console.log(r.home.org, Math.round(${peak} / 1024), Math.round(process.resourceUsage().maxRSS / 1024));`;
   const out = execFileSync(process.execPath, ['--max-old-space-size=150', '--input-type=module', '-e', code], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, JOBS_DIR: path.join(ROOT, 'out', '없는폴더') } });
   assert.match(out, /^대전광역시 /);
   assert.ok(Number(out.trim().split(' ')[1]) < 250, out);

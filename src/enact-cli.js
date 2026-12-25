@@ -19,12 +19,13 @@ import { loadOrgProcedure } from './procedure/org-rules.js';
 import { draftEnactment } from './enact/draft.js';
 import { checkEnactment } from './enact/check.js';
 import { enactAnnexPages } from './enact/annex-pages.js';
-import { writeEnactHwpx, writeNoticeHwpx, billCover, upperLawNames } from './hwpx/amend-doc.js';
+import { writeEnactHwpx, billCover, upperLawNames } from './hwpx/amend-doc.js';
 import { loadAuthor } from './opinion/index.js';
 import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
 import { buildNotice, submitterOf, validNoticeDate, councilLabel, daejeonSheet } from './notice/index.js';
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx } from './hwpx/daejeon-notice.js';
+import { writeOrgNoticeHwpx } from './hwpx/org-notice.js';
 import { renderEnactReport } from './report/enact-html.js';
 import { curlyQuotes, safeFileName } from './bill/text.js';
 import { addendaForKind, numberAddenda } from './ordinance/render.js';
@@ -102,7 +103,7 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
     // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
     related = await relatedOrNames(names, lines, { given, lookup: lookup ?? (async (n) => have.get(n.replace(/\s+/g, '')) ?? null) });
   }
-  return { title, kind, review, procedure, notice, cover, billDoc, sheet, related, annexNotes: annex.notes, annexEmpty: annex.empty, aiDraft: isAiDraft(draft) };
+  return { title, org: home.org, kind, review, procedure, notice, cover, billDoc, sheet, related, annexNotes: annex.notes, annexEmpty: annex.empty, aiDraft: isAiDraft(draft) };
 }
 
 /** composeEnactPackage 결과 → 한글 파일 둘(안, 입법예고문) */
@@ -114,7 +115,7 @@ export function writeEnactPackageHwpx(pkg, billFile, noticeFile) {
   const cover = aiNote && pkg.cover ? { ...pkg.cover, blocks: [{ style: 'warn', text: aiNote }, ...pkg.cover.blocks], lines: [aiNote, ...pkg.cover.lines] } : pkg.cover;
   writeEnactHwpx(billFile, { ...pkg.billDoc, cover });
   if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'enact', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related, aiNote });
-  else writeNoticeHwpx(noticeFile, aiNote ? { ...pkg.notice, blocks: [{ style: 'warn', text: aiNote }, ...(pkg.notice.blocks ?? [])], lines: [aiNote, ...(pkg.notice.lines ?? [])] } : pkg.notice);
+  else writeOrgNoticeHwpx(noticeFile, pkg.notice, { org: pkg.org, type: 'enact', doc: pkg.billDoc, aiNote });
 }
 
 /**

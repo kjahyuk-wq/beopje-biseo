@@ -19,6 +19,7 @@ import { curlyQuotes, nospace, escRe, safeFileName, CIRCLED } from './bill/text.
 import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet } from './notice/index.js';
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
+import { writeOrgNoticeHwpx } from './hwpx/org-notice.js';
 import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit, toEdit } from './ordinance/draft.js';
 import { placeDeviations, foldPinned, withoutPins, dropRepeatedInserts, movedAwayPlaces, lostRequests, lostLine, billTextPlaces, billTextPlaceLine } from './ordinance/place-check.js';
 import { hangRewriteNote, composeArticleEdits, structureWith } from './ordinance/edits.js';
@@ -28,7 +29,7 @@ import { checkAddenda } from './ordinance/addenda-check.js';
 import { checkDroppedHangs, checkCiteHangs, fixCiteHangs } from './ordinance/cite-narrow.js';
 import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels, loadFormTexts, checkForms, hasFormSource } from './ordinance/forms.js';
 import { isAnnexEdit, loadAnnexTables, applyAnnexEdits, buildAnnexAmendment, buildAnnexCompareRows, annexCheck, annexesCut } from './ordinance/annex.js';
-import { writeAmendHwpx, billCover, upperLawNames, writeNoticeHwpx } from './hwpx/amend-doc.js';
+import { writeAmendHwpx, billCover, upperLawNames } from './hwpx/amend-doc.js';
 import { renderAmendReport, selfCheckText as checkLine } from './report/amend-html.js';
 import { llmFromEnv } from './llm/index.js';
 import { isReplay, aiStartLine, aiSourceTag, isAiDraft, AI_NOTE_HWPX } from './llm/replay.js';
@@ -317,7 +318,7 @@ export function writeAmendPackageHwpx(pkg, billFile, noticeFile) {
   writeAmendHwpx(billFile, { ...pkg.billDoc, cover, ...(pkg.noNotice && pkg.related?.length ? { tail: relatedTail(pkg.related) } : {}) });
   if (pkg.noNotice) return;
   if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'amend', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related, aiNote });
-  else writeNoticeHwpx(noticeFile, aiNote ? { ...pkg.notice, blocks: [{ style: 'warn', text: aiNote }, ...(pkg.notice.blocks ?? [])], lines: [aiNote, ...(pkg.notice.lines ?? [])] } : pkg.notice);
+  else writeOrgNoticeHwpx(noticeFile, pkg.notice, { org: pkg.org, type: 'amend', doc: pkg.billDoc, aiNote });
 }
 
 /**
@@ -558,7 +559,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
   //   (본청 서식이 아니면 관계법령 발췌를 쓰지 않으므로 조회하지 않는다 — 빈 목록. 훈령·예규는 개정안 끝에 싣는다)
   const related = await relatedOrNames(daejeon || admin ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw, changed: cited.changed ?? null });
-  return { st, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, deptNotes, delegateNotes, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexNotes, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
+  return { st, org: st.org, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, deptNotes, delegateNotes, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexNotes, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
 }
 
 /**
