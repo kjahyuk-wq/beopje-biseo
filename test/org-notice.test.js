@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const { buildNotice } = await import('../src/notice/index.js');
+const { buildNotice, hasRelatedLaws } = await import('../src/notice/index.js');
 const { writeOrgNoticeHwpx, noticeLook } = await import('../src/hwpx/org-notice.js');
 const { writeAmendHwpx } = await import('../src/hwpx/amend-doc.js');
 const { readHwpx } = await import('../src/hwpx/package.js');
@@ -84,6 +84,14 @@ test('의견서 서식은 시ㆍ군과 세종에만, 붙임 목록에도 적는�
   assert.equal(noticeLook('경기도 수원시', { council: true }).titleLast, undefined);
   // 중구 공고문은 줄 글에 의견서가 이미 있다 — 두 번 싣지 않는다
   assert.equal(make('대전광역시 중구').text.split(/의견서\n/).length, 2);
+});
+
+test('관계법령 발췌는 싣는 기관만, 안ㆍ대비표 뒤 의견서 앞', () => {
+  assert.deepEqual(['경기도 수원시', '충청북도 옥천군', '충청북도', '대전광역시 서구'].map((o) => hasRelatedLaws(o, {})), [true, true, false, false]);
+  assert.equal(hasRelatedLaws('경기도 수원시', { council: {} }), false);
+  const related = [{ name: '지방자치법', articles: [{ label: '제28조', lines: ['제28조(조례) ① 조례를 제정할 수 있다.'] }] }];
+  order(make('충청북도 옥천군', { related }).text, ['신ㆍ구조문대비표', '관계법령', '□ 지방자치법', '입법예고 사항에 대한 의견서']);
+  assert.ok(make('경기도 수원시').notice.lines.some((l) => l.includes('이 조례 개정안은 수원시 누리집')));
 });
 
 test('AI 초안 표시와 표에 없는 기관ㆍ모르는 기관', () => {

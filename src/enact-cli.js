@@ -22,7 +22,7 @@ import { enactAnnexPages } from './enact/annex-pages.js';
 import { writeEnactHwpx, billCover, upperLawNames } from './hwpx/amend-doc.js';
 import { loadAuthor } from './opinion/index.js';
 import { procedureFor, NEED_LABEL, shownSteps } from './procedure/index.js';
-import { buildNotice, submitterOf, validNoticeDate, councilLabel, daejeonSheet } from './notice/index.js';
+import { buildNotice, submitterOf, validNoticeDate, councilLabel, daejeonSheet, hasRelatedLaws } from './notice/index.js';
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx } from './hwpx/daejeon-notice.js';
 import { writeOrgNoticeHwpx } from './hwpx/org-notice.js';
@@ -94,9 +94,9 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
   };
   let sheet = null, related = [];
   // 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안 + 관계법령)으로 한 파일에 — 나머지 기관은 공통 틀 그대로
-  if (notice.format === 'daejeon') {
+  if (notice.format === 'daejeon' || hasRelatedLaws(home.org, notice)) {
     const names = [...new Set(coverLaws)];
-    sheet = daejeonSheet({ mode, kind, reason: draft.reason, mainPoints: draft.mainPoints, laws: names, cost: procedure.flags.cost, regulation: procedure.flags.regulation, compare: false, submitter: submitterOf(home.org, notice), year: notice.year, month: notice.month });
+    if (notice.format === 'daejeon') sheet = daejeonSheet({ mode, kind, reason: draft.reason, mainPoints: draft.mainPoints, laws: names, cost: procedure.flags.cost, regulation: procedure.flags.regulation, compare: false, submitter: submitterOf(home.org, notice), year: notice.year, month: notice.month });
     // 관계법령 발췌: 근거로 받아 둔 상위법 조문 가운데 지정했거나 조례에 맡긴 조, 그리고 초안이 인용한 조
     const given = refsLaws.flatMap((l) => l.provisions.filter((p) => p.asked || p.role === 'delegation').map((p) => ({ law: l.name, label: p.label, title: p.title, text: p.text })));
     const have = new Map(refsLaws.map((l) => [l.name.replace(/\s+/g, ''), { name: l.name, articles: l.provisions }]));
@@ -115,7 +115,7 @@ export function writeEnactPackageHwpx(pkg, billFile, noticeFile) {
   const cover = aiNote && pkg.cover ? { ...pkg.cover, blocks: [{ style: 'warn', text: aiNote }, ...pkg.cover.blocks], lines: [aiNote, ...pkg.cover.lines] } : pkg.cover;
   writeEnactHwpx(billFile, { ...pkg.billDoc, cover });
   if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'enact', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related, aiNote });
-  else writeOrgNoticeHwpx(noticeFile, pkg.notice, { org: pkg.org, type: 'enact', doc: pkg.billDoc, aiNote });
+  else writeOrgNoticeHwpx(noticeFile, pkg.notice, { org: pkg.org, type: 'enact', doc: pkg.billDoc, related: pkg.related, aiNote });
 }
 
 /**

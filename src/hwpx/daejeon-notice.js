@@ -99,7 +99,7 @@ function sheetParas(pkg, S, sheet, title, titleCharId) {
 }
 
 /** 관계법령 — 새 쪽: 작은 상자 “관계법령” · □ 법령명 · 조문(조 제목은 굵게) · 확인 표시 줄 */
-function relatedParas(pkg, S, related) {
+export function relatedParas(pkg, S, related) {
   const sec2 = pkg.get('Contents/section2.xml');
   const n14 = S.char(), b14 = S.char({ bold: true }), b15 = S.char({ height: 1500, bold: true }), b16 = S.char({ height: 1600, bold: true }), w14 = S.char({ warn: true });
   const plain = S.para(), art = S.para({ intent: -2944 });

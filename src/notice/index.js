@@ -32,6 +32,9 @@ const DJ_BASIS = '「대전광역시 자치법규안 입법예고에 관한 조�
 const DJ_ADDRESS = '우 ③⑤②④② / 대전광역시 서구 둔산로 100(둔산동)';
 /** 공고문에 의견서 서식을 함께 싣는 기관 — 시ㆍ군과 세종(2026. 12. 25. 실측: 수원ㆍ청주ㆍ옥천ㆍ홍성ㆍ세종 모두 있고, 시ㆍ도 본청ㆍ자치구는 없음) */
 export const hasOpinionForm = (home) => !!home && (home.org === '세종특별자치시' || (home.level === 'sigungu' && /[시군]$/.test(home.org)));
+/** 공고본에 관계법령 발췌를 함께 싣는 기관(대전 본청 외) — 같은 날 실측: 유성구ㆍ세종ㆍ수원ㆍ옥천. 의회 소관은 제외 */
+const RELATED_ORGS = new Set(['대전광역시 유성구', '세종특별자치시', '경기도 수원시', '충청북도 옥천군']);
+export const hasRelatedLaws = (org, notice) => !notice?.council && RELATED_ORGS.has(resolveHome(org).org);
 const dot =(d) => `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
 const long = (d) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
 /**
@@ -247,7 +250,8 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   // 부서에는 “에게”가 아니라 “로” — “○○과(전화 …)로 문의”(새 눈 검토 7). 조사는 괄호 앞 부서 이름의 받침으로
   i(`${kind} ${verb}안 전문은 붙임과 같으며, 자세한 사항은 ${askTo}${euroRo(council ? council.office : dept)} 문의하여 주시기 바랍니다.`);
   // 누리집 주소는 확인된 기관만 — 나머지는 설정(homepage)이 없으면 이름만 (38차 2-2)
-  const site = council ? council.name : home.org;
+  // 도 소속 시ㆍ군은 도 이름 없이(“수원시 누리집”)
+  const site = council ? council.name : home.level === 'sigungu' && /^\S+도\s/.test(home.org) ? home.sigungu : home.org;
   const url = fixed.homepage ?? (council ? COUNCIL_SITE : SITE)[home.org];
   i(`이 ${kind} ${verb}안은 ${site} 누리집(${url ?? '홈페이지'})에도 게재하였으니 참고하시기 바랍니다.`);
   blank();

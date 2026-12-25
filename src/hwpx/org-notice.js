@@ -9,7 +9,7 @@
  */
 import { amendParts, enactParts, bulkParts, topParagraphs, textOf, tableParagraph, buildSection1, finalize, continuousPages } from './amend-doc.js';
 import { xmlEsc as esc } from './package.js';
-import { styler } from './daejeon-notice.js';
+import { styler, relatedParas, relatedTail } from './daejeon-notice.js';
 import { prepareNotice } from './amend-doc.js';
 import { resolveHome } from '../home.js';
 import { hasOpinionForm } from '../notice/index.js';
@@ -90,9 +90,9 @@ function noticeParas(S, L, notice, aiNote) {
 
 /**
  * @param notice buildNotice() 결과(공통 틀ㆍ중구 틀)
- * @param o { org, type: 'amend'|'enact'|'bulk', doc: 개정안ㆍ제정안 한글 파일에 넘기는 것과 같은 doc(없으면 공고문만), aiNote }
+ * @param o { org, type: 'amend'|'enact'|'bulk', doc: 개정안ㆍ제정안 한글 파일에 넘기는 것과 같은 doc(없으면 공고문만), related: 관계법령 발췌(싣는 기관만), aiNote }
  */
-export function writeOrgNoticeHwpx(outFile, notice, { org, type = 'amend', doc = null, aiNote = null } = {}) {
+export function writeOrgNoticeHwpx(outFile, notice, { org, type = 'amend', doc = null, related = [], aiNote = null } = {}) {
   const L = noticeLook(org, { council: !!notice.council });
   const withBill = !!doc && !L.alone;
   const parts = withBill ? (type === 'enact' ? enactParts : type === 'bulk' ? bulkParts : amendParts)({ ...doc, year: doc.cover?.year ?? notice.year, cover: null }) : { ...prepareNotice(notice.title), sections: [], preview: [] };
@@ -128,8 +128,11 @@ export function writeOrgNoticeHwpx(outFile, notice, { org, type = 'amend', doc =
   const [l, r, t, b, h, f] = L.margin.map(u);
   front = continuousPages(front).replace(/<hp:margin header="\d+" footer="\d+" gutter="(\d+)" left="\d+" right="\d+" top="\d+" bottom="\d+"\/>/, `<hp:margin header="${h}" footer="${f}" gutter="$1" left="${l}" right="${r}" top="${t}" bottom="${b}"/>`);
   const sections = [front, ...parts.sections];
+  // 관계법령은 안ㆍ대비표 뒤, 의견서 서식 앞(옥천군 차례)
+  const laws = withBill && related.length ? related : [];
+  if (laws.length) sections[sections.length - 1] = sections.at(-1).replace(/<\/hs:sec>\s*$/, () => `${relatedParas(pkg, S, laws).join('')}</hs:sec>`);
   const formLast = form && L.form !== 'next' && withBill;
   if (formLast) sections[sections.length - 1] = sections.at(-1).replace(/<\/hs:sec>\s*$/, () => `${form.xml}</hs:sec>`);
-  const lines = [...(aiNote ? [aiNote] : []), ...notice.lines, ...(form && !formLast ? form.lines : []), ...(withBill ? ['', ...parts.preview] : []), ...(formLast ? form.lines : [])];
+  const lines = [...(aiNote ? [aiNote] : []), ...notice.lines, ...(form && !formLast ? form.lines : []), ...(withBill ? ['', ...parts.preview, ...(laws.length ? relatedTail(laws).lines : [])] : []), ...(formLast ? form.lines : [])];
   finalize(pkg, sections, notice.title, lines, outFile);
 }

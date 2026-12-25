@@ -16,7 +16,7 @@ import { structureOrdinance } from './ordinance/structure.js';
 import { applyEdits, isUnder, findAll, insideNumber } from './ordinance/edits.js';
 import { buildAmendment, buildCompareRows, selfCheck, addendaForKind, selfWordOf, numberAddenda, nameLine, nameRow } from './ordinance/render.js';
 import { curlyQuotes, nospace, escRe, safeFileName, CIRCLED } from './bill/text.js';
-import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet } from './notice/index.js';
+import { validNoticeDate, buildNotice, submitterOf, councilLabel, daejeonSheet, hasRelatedLaws } from './notice/index.js';
 import { relatedOrNames } from './notice/related.js';
 import { writeDaejeonNoticeHwpx, relatedTail } from './hwpx/daejeon-notice.js';
 import { writeOrgNoticeHwpx } from './hwpx/org-notice.js';
@@ -318,7 +318,7 @@ export function writeAmendPackageHwpx(pkg, billFile, noticeFile) {
   writeAmendHwpx(billFile, { ...pkg.billDoc, cover, ...(pkg.noNotice && pkg.related?.length ? { tail: relatedTail(pkg.related) } : {}) });
   if (pkg.noNotice) return;
   if (pkg.notice.format === 'daejeon') writeDaejeonNoticeHwpx(noticeFile, pkg.notice, { type: 'amend', doc: pkg.billDoc, sheet: pkg.sheet, related: pkg.related, aiNote });
-  else writeOrgNoticeHwpx(noticeFile, pkg.notice, { org: pkg.org, type: 'amend', doc: pkg.billDoc, aiNote });
+  else writeOrgNoticeHwpx(noticeFile, pkg.notice, { org: pkg.org, type: 'amend', doc: pkg.billDoc, related: pkg.related, aiNote });
 }
 
 /**
@@ -555,10 +555,11 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const daejeon = !admin && notice.format === 'daejeon';
   const sheet = daejeon ? daejeonSheet({ mode: 'amend', kind, reason: draft.reason, mainPoints, laws, cost: procedure.flags.cost, regulation: procedure.flags.regulation, submitter: submitterOf(st.org, notice), year: notice.year, month: notice.month }) : null;
   // 약칭(이하 “법”이라 한다)은 조례 어디서든 정할 수 있어 전체 글에서 찾는다
-  const abbrText = daejeon || admin ? [...(st.articles ?? []).flatMap((a) => (a.units ?? []).map((u) => u.text)), ...(cited.texts ?? [])].join('\n') : '';
+  const withRelated = !admin && !daejeon && hasRelatedLaws(st.org, notice);
+  const abbrText = daejeon || admin || withRelated ? [...(st.articles ?? []).flatMap((a) => (a.units ?? []).map((u) => u.text)), ...(cited.texts ?? [])].join('\n') : '';
   // 발췌를 만들지 못하면 관계법령을 말없이 빼지 않고 법령 이름만 싣고 확인 표시
   //   (본청 서식이 아니면 관계법령 발췌를 쓰지 않으므로 조회하지 않는다 — 빈 목록. 훈령·예규는 개정안 끝에 싣는다)
-  const related = await relatedOrNames(daejeon || admin ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw, changed: cited.changed ?? null });
+  const related = await relatedOrNames(daejeon || admin || withRelated ? laws : [], cited.texts ?? [], { abbrText, lookup: citeLookups.getLaw, changed: cited.changed ?? null });
   return { st, org: st.org, draft, kind, noNotice: admin, warnings, formInfo: formCheck ? formCheckLines(formCheck).info : [], citeCheck, deptNotes, delegateNotes, relatedFixes, citedBy, xrefCount: xrefCount(relatedFixes, citedBy), overwritten: [], applied, annexApplied, annexNotes, annexCheck: annexChk, annexPages, amendLines, compareRows, check, title, procedure, notice, cover, billDoc, sheet, related };
 }
 
