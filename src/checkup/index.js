@@ -33,6 +33,7 @@ import { fineDecreeItems } from './fines-decree.js';
 import { loadAnnexTables } from '../ordinance/annex.js';
 import { kstToday } from '../config.js';
 import { pickSplitLaw } from './split-pick.js';
+import { sameDuty } from './same-duty.js';
 import { applyCommonGaps, applyProvisoGaps } from './common-gaps.js';
 import { mandatoryMissing, mandatoryRef, mandatoryAsk, parseJo, joOf } from './mandatory-gaps.js';
 
@@ -3000,7 +3001,10 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
     }
     // 의회 자치법규와 집행기관 자치법규는 서로 후보로 두지 않는다 — 「공주시 각종 위원회 실비 변상 조례」를 「공주시의회 …」로 고치던 것 (24차 C3)
     const c = ownList.filter((n) => kindOf(n) === kindOf(x.law) && isCouncilName(n) === isCouncilName(x.law)).map((n) => ({ name: n, score: nameSimilarity(core(x.law), core(n)) })).filter((y) => y.score >= 0.6).sort((a, b) => b.score - a.score).slice(0, 2);
-    if (c.length) x.similar = c;
+    if (c.length) { x.similar = c; continue; }
+    // 이름은 닮지 않았어도 같은 일을 정한 것 — 「수원시 재무회계 규칙」 → 「수원시 회계관리에 관한 규칙」. 자동으로 고치지 않고 확인할 후보로만
+    const duty = sameDuty(x.law, [...ownNames.values()].filter((o) => kindOf(o.name) === kindOf(x.law) && isCouncilName(o.name) === isCouncilName(x.law)), ownPrefixes, (o) => (artHeads.get(o.mst) ?? []).map(([, t]) => t));
+    if (duty.length) x.similar = duty;
   }
 
   // 훈령·예규에서 나온 것은 따로 떼어 둔다 — 큰 숫자·정비안에 넣지 않는다

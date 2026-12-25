@@ -232,6 +232,7 @@ const ISSUE_LINE = {
     : f.guess ? ['이 이름의 법령을 찾지 못했습니다. 이름을 잘못 적은 것일 수 있습니다.', '닮은 이름의 현행 법령이 맞는지 확인하고 이름을 바로 적으세요.']
     : ['이 이름의 법령을 찾지 못했습니다.', '폐지됐는지, 이름을 잘못 적었는지 확인하고 대신하는 법령으로 고치세요.']),
   localMissing: (x, f) => (x.renamedLocal ? ['우리 자치법규의 이름이 바뀌었는데 옛 이름으로 적혀 있습니다.', '인용한 이름을 지금 이름으로 바꾸세요.']
+    : f.duty ? [`이 이름의 우리 조례나 규칙을 찾지 못했습니다. ${f.duty}에 관한 내용을 지금은 다른 이름의 자치법규가 정한 것으로 보입니다.`, '아래 후보에 인용하려던 내용이 있는지 확인하고, 맞으면 그 이름으로 고치세요.']
     : f.guess ? ['이 이름의 우리 조례나 규칙을 찾지 못했습니다. 이름을 잘못 적은 것일 수 있습니다.', '닮은 이름의 자치법규가 맞는지 확인하고 이름을 바로 적으세요.']
     : ['이 이름의 우리 조례나 규칙을 찾지 못했습니다.', '폐지됐는지, 이름이 바뀌었는지 확인해 인용을 고치세요.']),
   missingPart: () => ['인용한 항이나 호가 지금 법령에 없습니다.', '번호가 바뀌었는지 법령 연혁에서 확인하고 인용 위치를 고치세요.'],
@@ -296,8 +297,9 @@ function issueItem(x, fresh, places = null) {
   const whole = !!(x.wholeRevision && x.locs?.length);
   // 분법으로 후보를 정한 것은 이름이 닮은 법령(「지방공무원 교육훈련법 시행령」)을 후보로 내지 않는다
   const guess = !!(x.similar && !x.renamedLocal && !x.successor && !x.split);
+  const duty = guess ? x.similar.find((n) => n.via === 'duty')?.duty ?? null : null; // 이름이 아니라 정한 일이 같은 후보 (same-duty.js)
   const sg = splitGuide(x);
-  let [prob, todo] = (ISSUE_LINE[x.type] ?? (() => [ISSUE[x.type]?.title ?? x.type, ISSUE[x.type]?.fix ?? '']))(x, { whole, guess });
+  let [prob, todo] = (ISSUE_LINE[x.type] ?? (() => [ISSUE[x.type]?.title ?? x.type, ISSUE[x.type]?.fix ?? '']))(x, { whole, guess, duty });
   // 부칙이 조별 시행일을 새 법 시행일에 맞춰 둔 것(참고), “같은 영”처럼 앞 법령을 가리킨 말이라 대상을 확실히 못 정한 것(확인 필요) — 까닭을 앞에
   if (x.aligned) [prob, todo] = [x.aligned === 'purpose' ? '목적 조가 시행을 기다리는 새 법을 근거로 적었고, 부칙이 그 법 시행일에 맞춰 시행일을 정해 두었습니다.' : '부칙에서 이 조의 시행일을 새 법 시행일에 맞춰 두었습니다.', '지금 고칠 것은 없습니다. 새 법이 시행된 뒤 조 번호와 내용이 맞는지만 보세요.'];
   else if (x.sameRef) [prob, todo] = [`“${x.sameRef.word}”은(는) 앞에 나온 법령을 가리키는 말로 보입니다. ${prob}`, `앞에 나온 법령이 맞는지 원문에서 먼저 확인하세요. ${todo}`];
@@ -310,14 +312,14 @@ function issueItem(x, fresh, places = null) {
     basis.push(['인용한 곳', `「${x.law}」${x.where ? ` ${x.where}` : ''}`]);
     if (st) basis.push(['지금 상태', st]);
   }
-  if (guess) basis.push(['닮은 이름', x.similar.map((n) => `「${n.name}」`).join(', ')]);
+  if (guess) basis.push([duty ? '확인할 후보' : '닮은 이름', x.similar.map((n) => `「${n.name}」`).join(', ')]);
   if (sg && (x.type === 'renamed' || x.type === 'notFound')) basis.push(['바꿀 이름', sg.to]);
   basis.push([dir ? '훈령·예규 문장' : '조례 문장', x.context ?? '']);
   const more = [
     ...(x.why ? [x.why] : []),
     ...(x.successor ? [`${x.successor.year ? `${x.successor.year}년에 ` : ''}폐지된 법령입니다. 지금은 「${x.successor.to}」${x.successor.note ? ` (${x.successor.note})` : ''}입니다. 조 번호가 달라 이름만 바꾸는 자동 정비에서는 뺐습니다.`] : []),
     ...(whole ? ['이 법은 이름이 바뀐 뒤 전부개정되어 같은 번호에 다른 내용이 들어섰을 수 있습니다. 그래서 이름만 바꾸는 자동 정비에서는 뺐습니다.'] : []),
-    ...(guess ? [`닮은 이름은 프로그램이 찾은 후보입니다. 지금 있는 ${x.type === 'localMissing' ? '자치법규' : x.type === 'adminNotFound' ? '행정규칙' : '법령'} 가운데 이름이 비슷한 것이라, 맞는지 확인이 필요합니다.`] : []),
+    ...(duty ? ['후보는 프로그램이 이름과 조 제목으로 찾은 것이라 자동 정비에는 넣지 않습니다. 옛 자치법규가 폐지되면서 내용이 나뉘어 옮겨 갔을 수 있으니, 폐지 부칙과 후보의 해당 조를 함께 보세요.'] : guess ? [`닮은 이름은 프로그램이 찾은 후보입니다. 지금 있는 ${x.type === 'localMissing' ? '자치법규' : x.type === 'adminNotFound' ? '행정규칙' : '법령'} 가운데 이름이 비슷한 것이라, 맞는지 확인이 필요합니다.`] : []),
     ...(sg ? [sg.more] : []),
     ...(aliasText(x) ? [aliasText(x)] : []),
     ...(FIX_PLAIN[x.type] && !x.begun ? [FIX_PLAIN[x.type]] : []),

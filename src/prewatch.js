@@ -34,7 +34,9 @@ export const preFile = (org, dir = WATCH_DIR) => path.join(dir, `${safe(org)}.pr
 export const addDays = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 // 국회 자료의 날짜 — “2026-12-11”, “20261211”, “2026.12.11”, “2026. 12. 11.”
-export const day = (s) => { const m = String(s ?? '').trim().match(/^(\d{4})(?:-(\d{2})-(\d{2})|(\d{2})(\d{2})(?!\d)|\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2}))/); if (!m) return null; const s2 = `${m[1]}-${(m[2] ?? m[4] ?? m[6]).padStart(2, '0')}-${(m[3] ?? m[5] ?? m[7]).padStart(2, '0')}`; return DAY.test(s2) ? s2 : null; };
+// 달력에 없는 날(2026. 2. 30., 2026. 13. 1.)은 날짜로 보지 않는다 — 공포 기한 셈이 다음 달로 넘어가지 않게
+const realDay = (d) => { const t = new Date(d + 'T00:00:00Z'); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; };
+export const day = (s) => { const m = String(s ?? '').trim().match(/^(\d{4})(?:-(\d{2})-(\d{2})|(\d{2})(\d{2})(?!\d)|\s*[./]\s*(\d{1,2})\s*[./]\s*(\d{1,2}))/); if (!m) return null; const s2 = `${m[1]}-${(m[2] ?? m[4] ?? m[6]).padStart(2, '0')}-${(m[3] ?? m[5] ?? m[7]).padStart(2, '0')}`; return DAY.test(s2) && realDay(s2) ? s2 : null; };
 const once = (rows) => [...new Map((rows ?? []).map((r) => [r.BILL_NO ?? r.BILL_ID ?? r, r])).values()]; // 쪽을 넘기는 사이 목록이 바뀌면 같은 안이 두 번 온다
 /** 「대한민국헌법」 제53조제1항 — 정부에 이송된 법률안은 15일 이내에 공포한다 */
 export const PROMULGATE_DAYS = 15;
