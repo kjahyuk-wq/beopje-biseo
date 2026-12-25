@@ -43,6 +43,8 @@ ul.list li{display:flex;gap:12px;align-items:flex-start;padding:10px 4px;border-
 .foot{margin:28px 0 0;font-size:14px;color:var(--sub);text-align:center}
 .fl{display:flex;flex-direction:column;gap:2px;font-size:14px;color:var(--fg-head)}.fl select,.fl input{width:100%}
 @media (max-width:640px){.filters{grid-template-columns:1fr 1fr}.filters .fl:last-child{grid-column:span 2}}
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 키워 버린다(2026. 12. 25.) */
+@media (hover:none) and (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:16px!important}}
 </style>
 </head>
 <body>

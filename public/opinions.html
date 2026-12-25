@@ -113,6 +113,9 @@ a.btn{text-decoration:none}
 #aOpen td,#aDone td{padding:0;border:0}
 #aOpen td:nth-child(2),#aDone td:nth-child(2){flex:1 1 calc(100% - 40px)}
 table:has(#aOpen) thead,table:has(#aDone) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 키워 버린다(2026. 12. 25.) */
+@media (hover:none) and (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:16px!important}}
+.tile b{white-space:nowrap}
 </style>
 </head>
 <body>

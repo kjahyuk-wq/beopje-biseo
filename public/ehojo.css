@@ -453,12 +453,12 @@ details.more.group>summary,details.admin-sec>summary{font-weight:bold;color:var(
   .hb-sum>div{flex:1 1 40%;border-bottom:1px solid var(--line-weak)}
   .hb-sum>div:nth-child(even){border-right:0}
   .hb-line{flex-wrap:wrap;gap:2px 10px}
-  .hb-grid .w-kind{width:76px}.hb-grid .w-st{width:70px}
+  .hb-grid .w-kind{width:88px}.hb-grid .w-st{width:70px}
   .hb-grid .w-when,.hb-grid td.r-when{display:none}
   .hb-grid td{padding:0 8px}
   .hb-foot span{flex:1 1 100%;border-right:0;border-bottom:1px solid var(--line-weak)}
   .hb-foot span:last-child{border-bottom:0}
-  .stat{padding:8px 10px}.stat b{font-size:20px}
+  .stat,.stat.orange{padding:8px 10px}.stat b{font-size:20px}
   .result-summary.hero{padding:12px 10px}
   .chart-card{padding:12px 10px}
 }
@@ -711,3 +711,25 @@ mark.dk-mk{background:#fff1a8;padding:0 1px}
 .rv-pick li{padding:6px 0;border-top:1px solid var(--line-weak)}
 .rv-pick label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
 .rv-pick small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+/* 손가락으로 쓰는 기기 — 끌어다 놓기가 없으니 그 말을 빼고 고르기만 보인다(2026. 12. 25.) */
+.tap{display:none}
+@media (hover:none) and (pointer:coarse){
+  .dnd{display:none}
+  .tap{display:inline}
+}
+/* 글 속 링크 — 브라우저 기본 파랑이던 것을 다른 링크와 같은 모양으로 */
+.lead a,.mand-foot a,.result-summary a:not([class]){color:var(--accent);text-decoration-color:#b5c6e6;text-underline-offset:3px}
+@media (max-width:640px){
+  /* 단추가 두 줄로 접히면 서로 붙던 것 */
+  .dg-go{margin:3px 0;padding-top:4px;padding-bottom:4px}
+  /* 세 칸짜리 숫자 — 남는 자리를 비우지 않는다 */
+  .tiles-row>.stat:last-child:nth-child(odd){grid-column:1/-1}
+  /* 진행 단계 — 줄이 바뀌면 긴 선이 줄머리에 남던 것 */
+  .steps li+li::before{width:8px;margin:0 6px 0 2px}
+  /* 아직 기록이 없을 때 제목 줄이 반만 차던 것 */
+  .hb-grid:has(td.empty) thead{display:none}
+  /* 바뀐 법 이름은 잘라 보이지 않고 줄을 바꾼다 — 폰에는 마우스를 올려 볼 수 없다 */
+  .wl-grid:not(.pre-grid) .wl-row>td:nth-child(3){white-space:normal;word-break:keep-all;overflow-wrap:anywhere;padding:5px 4px}
+}
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 키워 버린다(2026. 12. 25.) */
+@media (hover:none) and (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:16px!important}}

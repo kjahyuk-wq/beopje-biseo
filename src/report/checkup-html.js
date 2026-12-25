@@ -200,6 +200,8 @@ h1::before{content:none}
 details.fold{margin:12px 0 0;font-size:13px}
 footer{margin:22px 0 0;font-size:12.5px;color:var(--k-sub)}
 @media (max-width:640px){main{padding:12px 12px 64px}h1{font-size:21px}.tools3 .sp{display:none}}
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 키워 버린다(2026. 12. 25.) */
+@media (hover:none) and (pointer:coarse){input[type=search],select{font-size:16px!important}}
 html.embed h1,html.embed .first3{display:none}
 @media print{body{background:#fff}.tools3{display:none}}
 `;

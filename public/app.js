@@ -5,6 +5,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 /** 검진 결과 종류별 건수 { 조례: 397, 규칙: 68, 의회규칙: 15 } → “조례 397, 규칙 68, 의회규칙 15” (예전 결과처럼 없으면 빈 글) */
 const kindsText = (k) => (k && typeof k === 'object' ? Object.entries(k).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${Number(n).toLocaleString()}`).join(', ') : '');
 // 결과 첫머리 숫자 칸, “확인 필요” 이유 상자 — 보고서(src/report/style.js)와 같은 모양
+/** 기관 이름 + ‘로/으로’ — “충청북도로”, “금산군으로” (ㄹ 받침은 ‘로’) */
+const orgRo = (name) => { const c = (String(name).at(-1)?.charCodeAt(0) ?? 0) - 0xac00, f = c >= 0 && c < 11172 ? c % 28 : 0; return `${name}${f && f !== 8 ? '으로' : '로'}`; };
 const heroTiles = (list) => `<div class="tiles-row">${list.map((t) => `<div class="stat ${t.tone ?? ''}"><span>${esc(t.label)}</span><b>${esc(t.value ?? 0)}<small>${esc(t.unit ?? '')}</small></b>${t.note ? `<em class="note">${esc(t.note)}</em>` : ''}</div>`).join('')}</div>`;
 /** 첫 문장만 (개정 결과 화면 요약 — 전문은 보고서 ‘요약’에) */
 const firstSentence = (s) => { const t = String(s ?? '').trim(); const m = t.match(/^[\s\S]*?(?:다|음|함|임)\.(?=\s|$)/); return m ? m[0] : t; };
@@ -427,14 +429,14 @@ $('#homeForm').addEventListener('submit', async (e) => {
   const btn = e.submitter ?? $('#homeForm button[type=submit]');
   const btnText = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = '바꾸는 중…'; }
-  $('#homeSaved').textContent = `${jurisdiction}(으)로 바꾸는 중입니다. 자료를 불러오느라 잠시 걸립니다.`;
+  $('#homeSaved').textContent = `${orgRo(jurisdiction)} 바꾸는 중입니다. 자료를 불러오느라 잠시 걸립니다.`;
   try {
     try { await loadStatus(); } catch {
       saveMe(before); authorDirty = typed; // 화면은 전 기관인데 저장만 새 기관으로 남지 않게
       $('#homeSaved').textContent = '서버에 연결하지 못해 바꾸지 못했습니다. 잠시 뒤 다시 해 보세요.';
       return;
     }
-    $('#homeSaved').textContent = `${jurisdiction}(으)로 바꿨습니다 — 이 브라우저에 저장됩니다`;
+    $('#homeSaved').textContent = `${orgRo(jurisdiction)} 바꿨습니다 — 이 브라우저에 저장됩니다`;
     if (status.home.org !== prevOrg) mandPlace = ''; // 전 기관에서 고른 시·군·구를 새 기관에 묻지 않게
     if (status.home.org !== prevOrg) await loadStats(); // ‘전국 현황’ 칸의 우리 기관 값·순위도 새 기관 것으로
     await loadHistory(); // 처음 화면의 지난 검진 숫자를 새 기관 것으로 — 옛 기관 검진 결과가 잠깐이라도 남지 않게 기다린다
@@ -443,7 +445,7 @@ $('#homeForm').addEventListener('submit', async (e) => {
   if (status.home.org !== prevOrg) for (const name of ['amend', 'enact', 'review', 'delegation']) resetPanel(name);
   rememberWork({ org: status.home.org });
   // 저장하면 처음 화면으로 — 바꾼 기관을 거기서 바로 확인한다
-  orgNoteSaved =`${jurisdiction}(으)로 바꿨습니다 — 이 브라우저에만 저장됩니다.`;
+  orgNoteSaved =`${orgRo(jurisdiction)} 바꿨습니다 — 이 브라우저에만 저장됩니다.`;
   renderOrgNote();
   goHome();
 });
@@ -605,8 +607,8 @@ async function readThenStart(btn, read, start) {
 /* ── 파일 하나 고르기(.file): 고른 이름 보여 주기, 끌어다 놓기 ── */
 for (const box of $$('label.file')) {
   const input = box.querySelector('input[type=file]'), name = box.querySelector('.file-name');
-  const empty = name.textContent;
-  const show = () => { const f = input.files[0]; box.classList.toggle('has', !!f); name.textContent = f ? f.name : empty; };
+  const empty = name.innerHTML;
+  const show = () => { const f = input.files[0]; box.classList.toggle('has', !!f); if (f) name.textContent = f.name; else name.innerHTML = empty; };
   input.addEventListener('change', show);
   ['dragenter', 'dragover'].forEach((ev) => box.addEventListener(ev, (e) => { e.preventDefault(); box.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => box.addEventListener(ev, () => box.classList.remove('over')));
@@ -1311,7 +1313,7 @@ async function watchAmend(L, item) {
   showOrdinance(hit.mst);
   setBusy(pollers.size > 0); // 채운 글로 시작할 수 있는지 다시 본다 — AI 키가 없는데 단추가 켜져 있다가 누른 뒤에야 실패하던 것
   if (status?.replayOnly && !demoReady('runAmend')) fieldError($('#runAmend'), '이 PC는 저장된 AI 답(예시)만 쓸 수 있어 이 요청은 만들지 못합니다. 설정에서 AI 키를 연결하면 이어서 할 수 있습니다');
-  $('#intent').focus();
+  $('#intent').focus(); $('#intent').setSelectionRange(0, 0); $('#intent').scrollTop = 0; // 긴 글이면 끝줄만 보이던 것(2026. 12. 25.)
   if (L) { markWatched(L, item.ord); renderWatch(); }
 }
 /** ‘바뀐 것’의 줄 → 검진 결과를 연다. 화면에서 돌린 검진이면 이 화면 안에서, 새벽 예약 검진이면 저장된 결과 보고서를 새 창으로 (전국 현황의 ‘보고서 열기’와 같게) */
@@ -2287,7 +2289,7 @@ function renderMandatory(r) {
     + (v.note ? `<small class="wl-note">${esc(v.note.text)} ${v.note.old.map((o) => `<a href="${esc(o.page)}" target="_blank" rel="noopener">${esc(o.name)} ↗</a>`).join(' ')}</small>` : '');
   if (v.missing.length) {
     $('#hbMandList').hidden = false;
-    $('#hbMandList').innerHTML = `<details class="chg-fold"><summary>미마련 목록<b>${v.missing.length}건</b><small>자세히</small></summary>`
+    $('#hbMandList').innerHTML = `<details class="chg-fold"><summary>미마련 목록<b>${v.missing.length}건</b><small>${v.merged ? `같은 조문 ${v.merged}건은 묶음 · ` : ''}자세히</small></summary>`
       + `<div class="hb-scroll"><table class="hb-grid mand-grid"><thead><tr><th scope="col">법령</th><th scope="col" class="w-at">조문</th><th scope="col" class="w-day">법령 시행일</th><th scope="col" class="w-act">동작</th></tr></thead><tbody>`
       + v.missing.map((x) => `<tr><td title="「${esc(x.law)}」">「${esc(x.law)}」</td><td title="${esc(x.at)}${x.title ? `(${esc(x.title)})` : ''}">${esc(x.at)}${x.title ? ` <small>${esc(x.title)}</small>` : ''}</td><td class="c">${esc(upDot(x.lawEffective))}</td><td class="c">${kitBtn(x.law, x.at)}</td></tr>`).join('')
       + `</tbody></table></div>${v.merged ? `<p class="wl-note">같은 법령 조문이 두 번 적힌 ${v.merged}건은 한 줄로 보였습니다.</p>` : ''}</details>`;
@@ -2487,7 +2489,7 @@ async function adOpen(a) {
   const op = d.role === 'operator';
   $('#adWhoNow').textContent = op ? `${d.who} — 서비스 운영자. 지금 고치는 기관: ${d.home} (다른 기관은 위 ‘우리 기관’을 바꿔서)`
     : d.canEdit ? `${d.who} — ${d.org} 법제 담당자. 고친 내용은 수정 기록에 남습니다.`
-    : `${d.who} — 이 암호는 ${d.org} 기관 것이라, 지금 고른 ${d.home} 설정은 볼 수만 있습니다. 위 ‘우리 기관’을 ${d.org}(으)로 두세요.`;
+    : `${d.who} — 이 암호는 ${d.org} 기관 것이라, 지금 고른 ${d.home} 설정은 볼 수만 있습니다. 위 ‘우리 기관’을 ${orgRo(d.org)} 두세요.`;
   showDepts(d.depts);
   // 운영자만 보이는 칸, 고칠 수 없는 기관이면 기관 칸을 잠근다
   $$('#adminBox .op-only').forEach((el) => { el.hidden = !op; });
@@ -2791,7 +2793,7 @@ window.addEventListener('storage', (e) => {
   if (e.key !== ME_KEY) return;
   const next = loadMe();
   if ((next.home ?? status?.home?.org) === (me.home ?? status?.home?.org)) { me = next; return; } // 담당자만 저장해도 기관이 함께 적힌다
-  alert(`다른 탭에서 우리 기관을 ${next.home ?? '기본값'}(으)로 바꿨습니다. 이 탭도 새 기관으로 다시 엽니다.`);
+  alert(`다른 탭에서 우리 기관을 ${orgRo(next.home ?? '기본값')} 바꿨습니다. 이 탭도 새 기관으로 다시 엽니다.`);
   location.reload();
 });
 

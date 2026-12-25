@@ -22,7 +22,7 @@ function stage(over = {}) {
   const els = new Map(), reply = {};
   const make = () => ({ innerHTML: '', textContent: '', value: '', hidden: false, disabled: false, dataset: {}, on: {}, focus() {}, querySelector: () => null, querySelectorAll: () => [], getAttribute: () => null, setAttribute() {}, addEventListener(t, f) { this.on[t] = f; } });
   const $ = (s) => { if (!els.has(s)) els.set(s, make()); return els.get(s); };
-  const env = { $, $$: () => [], esc: String, make, reply, me: {}, status: { home: { org: '대전광역시' }, sidos: [] }, current: null,
+  const env = { $, $$: () => [], esc: String, orgRo: new Function(`${app.match(/^const orgRo = .*;$/m)[0]} return orgRo;`)(), make, reply, me: {}, status: { home: { org: '대전광역시' }, sidos: [] }, current: null,
     fetch: (url) => new Promise((ok, no) => { (reply[url] ??= []).push({ ok: (v, status = 200) => ok({ ok: status < 400, status, json: async () => v }), no: () => no(new TypeError('Failed to fetch')) }); }), ...over };
   env.run = (src) => new Function('env', `with (env) { return (${src}); }`)(env);
   env.exec = (src) => new Function('env', `with (env) { ${src} }`)(env);

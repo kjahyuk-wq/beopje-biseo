@@ -148,11 +148,11 @@
   <section class="panel" data-panel="review" hidden>
     <a class="help" href="/manual/review.html" target="_blank" rel="noopener" data-help="review" aria-label="의견조회 회신 도움말(새 창)" title="의견조회 회신 도움말(새 창)">?</a>
     <h2>의견조회 회신</h2>
-    <p class="lead">부처에서 온 의견조회 공문 폴더를 그대로 끌어다 놓으세요. <button type="button" class="link" id="rvExample">예시로 해 보기</button></p>
+    <p class="lead">부처에서 온 의견조회 공문 <span class="dnd">폴더를 그대로 끌어다 놓으세요.</span><span class="tap">파일을 고르세요.</span> <button type="button" class="link" id="rvExample">예시로 해 보기</button></p>
     <p class="notice-line" role="note"><b>주의</b> 비공개로 분류된 의안 원문(부처가 대외비나 비공개로 보낸 자료)은 올리지 마세요. 올린 파일은 AI 검토의견 작성에 쓰입니다.</p>
     <label class="drop" id="drop">
       <input type="file" id="files" multiple accept=".hwpx,.hwp" hidden>
-      <span class="drop-main">여기에 끌어다 놓기</span>
+      <span class="drop-main"><span class="dnd">여기에 끌어다 놓기</span><span class="tap">한글 파일(.hwpx·.hwp)</span></span>
       <span class="drop-sub"><button type="button" class="link" id="pickDir">폴더 선택</button> · <button type="button" class="link" id="pickFiles">파일 선택</button></span>
       <input type="file" id="dir" webkitdirectory multiple hidden>
     </label>
@@ -211,7 +211,7 @@
       <summary>자세히</summary>
       <div class="field">
         <label for="billFile">공포 전 상위법 개정안 <small>(의안원문) — 조례도 고쳐야 하는지 봅니다</small></label>
-        <label class="file"><input id="billFile" type="file" accept=".hwpx,.hwp" class="vh"><span class="file-btn">한글 파일 고르기</span><span class="file-name">또는 여기에 끌어다 놓기</span></label>
+        <label class="file"><input id="billFile" type="file" accept=".hwpx,.hwp" class="vh"><span class="file-btn">한글 파일 고르기</span><span class="file-name"><span class="dnd">또는 여기에 끌어다 놓기</span></span></label>
         <details class="more sub"><summary>이미 공포된 개정이면</summary><p class="muted">올릴 필요 없습니다. 위에서 조례를 고르면 뜨는 ‘상위법 확인’에서 <b>이 개정에 맞춰 고치기</b>를 누르세요.</p></details>
       </div>
       <div class="field">
@@ -263,7 +263,7 @@
     <div id="enCheck" hidden>
       <p class="lead">이미 쓴 조례안을 올리면 <b>검사만</b> 합니다. <small>부서 초안이나 의원 발의안 · 제정안 점검과 같은 규칙</small> <button type="button" class="link" id="ckExample">예시로 해 보기</button> · <button type="button" class="link" id="enToMake">새로 만들기로 돌아가기</button></p>
       <p class="muted en-note">이미 있는 조례 전체를 자가진단 기준으로 훑어보려면 <button type="button" class="link" id="ckAll">우리 기관 조례 전체 자가진단 ›</button> <small>후보 목록 · 처음은 몇 분</small></p>
-      <label class="file big"><input id="ckFile" type="file" accept=".hwpx,.hwp" class="vh" aria-label="검사할 조례안(한글 파일)"><span class="file-btn">한글 파일 고르기</span><span class="file-name">또는 여기에 끌어다 놓기 · 제정안이나 전부개정안 (.hwpx·.hwp)</span></label>
+      <label class="file big"><input id="ckFile" type="file" accept=".hwpx,.hwp" class="vh" aria-label="검사할 조례안(한글 파일)"><span class="file-btn">한글 파일 고르기</span><span class="file-name"><span class="dnd">또는 여기에 끌어다 놓기 · </span>제정안이나 전부개정안 (.hwpx·.hwp)</span></label>
       <ul class="chips" aria-label="검사하는 것"><li><i>1</i>인용 법령</li><li><i>2</i>벌칙 근거</li><li><i>3</i>조문 번호</li><li><i>4</i>같거나 베낀 조례</li><li><i>5</i>위임조례 자가진단</li></ul>
       <details class="more sub"><summary>무엇을 보나</summary>
       <ul class="en-checks muted">
@@ -284,7 +284,7 @@
     <a class="help" href="/manual/delegation.html" target="_blank" rel="noopener" data-help="delegation" aria-label="위임사항 확인 도움말(새 창)" title="위임사항 확인 도움말(새 창)">?</a>
     <h2>위임사항 확인</h2>
     <p class="lead">위임사항 알림 엑셀을 올리면 우리 기관 할 일만 골라 드립니다. <button type="button" class="link" id="dgExample">예시로 해 보기</button></p>
-    <label class="file big"><input id="dgFile" type="file" accept=".xlsx" class="vh" aria-label="위임사항 통보 목록(엑셀)"><span class="file-btn">엑셀 파일 고르기</span><span class="file-name">또는 여기에 끌어다 놓기</span></label>
+    <label class="file big"><input id="dgFile" type="file" accept=".xlsx" class="vh" aria-label="위임사항 통보 목록(엑셀)"><span class="file-btn">엑셀 파일 고르기</span><span class="file-name"><span class="dnd">또는 여기에 끌어다 놓기</span></span></label>
     <div class="actions"><button class="primary" id="runDelegation" disabled>확인 시작</button></div>
   </section>
 
