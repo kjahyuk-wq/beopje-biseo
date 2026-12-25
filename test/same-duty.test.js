@@ -39,3 +39,25 @@ test('입법예고 공고번호: 서울은 “서울특별시공고”로 붙여
   const { buildNotice } = await import('../src/notice/index.js');
   assert.match(buildNotice({ lawName: '서울특별시 시험 조례', billTitle: '서울특별시 시험 조례안', org: '서울특별시' }).numberLine, /^서울특별시공고 제\d{4}-/);
 });
+
+test('사회단체보조금 조례 → 지방보조금 관리 조례', () => {
+  const own = names('경상북도 지방보조금 관리위원회 운영 조례', '경상북도 지방보조금 관리 조례');
+  assert.ok(sameDuty('경상북도 사회단체 보조금 지원 조례', own, ['경상북도']).some((x) => x.name === '경상북도 지방보조금 관리 조례'));
+});
+
+test('시행규칙만 남은 것: 근거 조례 후보는 자기 시행규칙이 없는 조례에서만 찾고, 자동 정비에는 넣지 않는다', async () => {
+  const { parentCandidates } = await import('../src/checkup/same-duty.js');
+  const core = (n) => n.replace(/^\S+시/, '').replace(/에 관한|시행규칙|조례|\s/g, '');
+  const got = parentCandidates('여수시 지역정보화 조례', ['여수시 지능정보화 조례', '여수시 지역정보 조례', '여수시 지역정보 조례 시행규칙', '여수시 주차장 조례'], core);
+  assert.deepEqual(got.map((x) => x.name), ['여수시 지능정보화 조례']);
+  assert.equal(fixFor({ type: 'localMissing', law: '여수시 지역정보화 조례', similar: got, articles: [] }), null);
+});
+
+test('시행규칙만 남은 것은 이름만 고치라고 하지 않고 시행규칙 폐지ㆍ제명 정비를 안내한다', async () => {
+  const { checkupItems } = await import('../src/report/checkup-items.js');
+  const base = { type: 'localMissing', level: 'high', law: '여수시 지역정보화 조례', parentGone: true, ordinance: { name: '여수시 지역정보화 조례 시행규칙', mst: '1', kind: '규칙', link: '' }, article: { label: '제1조', title: '목적' }, context: '제1조(목적)' };
+  const one = (x) => checkupItems({ issues: [x], gaps: [] }).find((i) => i.type === 'localMissing');
+  assert.match(one(base).todo, /시행규칙도 폐지하고/);
+  assert.match(one({ ...base, similar: [{ name: '여수시 지능정보화 조례', score: 0.5, via: 'parent' }] }).todo, /제명을 함께 고치세요/);
+  assert.doesNotMatch(one({ ...base, parentGone: undefined }).todo, /시행규칙/);
+});

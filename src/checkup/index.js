@@ -33,7 +33,7 @@ import { fineDecreeItems } from './fines-decree.js';
 import { loadAnnexTables } from '../ordinance/annex.js';
 import { kstToday } from '../config.js';
 import { pickSplitLaw } from './split-pick.js';
-import { sameDuty } from './same-duty.js';
+import { parentCandidates, sameDuty } from './same-duty.js';
 import { applyCommonGaps, applyProvisoGaps } from './common-gaps.js';
 import { mandatoryMissing, mandatoryRef, mandatoryAsk, parseJo, joOf } from './mandatory-gaps.js';
 
@@ -2991,6 +2991,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   for (const x of issues.filter((i) => i.type === 'localMissing')) {
     // 종류가 같은 것끼리만 (조례 ↔ 그 조례의 시행규칙을 닮은 이름으로 잇지 않게)
     const kindOf = (n) => (/시행규칙$/.test(compact(n)) ? '시행규칙' : /규칙$/.test(compact(n)) ? '규칙' : '조례');
+    // 시행규칙이 자기 근거 조례를 인용했는데 그 조례가 현행 목록에 없음 — 조례만 폐지됐거나 제명이 바뀐 것이라 규칙 자체를 정비할 일이다
+    if (/시행규칙$/.test(compact(x.ordinance.name)) && nameKey(`${x.law} 시행규칙`) === nameKey(x.ordinance.name)) x.parentGone = true;
     // 부칙으로 확인되는 제명 변경이 먼저: 옛 이름이 그 자치법규 부칙에 두 번 이상 나오고, 다른 후보보다 뚜렷이 많을 때만
     // (한 번만 나오면 그 자치법규가 다른 자치법규를 고친 부칙일 수 있다)
     const by = (oldNames.get(nameKey(x.law)) ?? []).sort((a, b) => b.count - a.count);
@@ -3004,7 +3006,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
     if (c.length) { x.similar = c; continue; }
     // 이름은 닮지 않았어도 같은 일을 정한 것 — 「수원시 재무회계 규칙」 → 「수원시 회계관리에 관한 규칙」. 자동으로 고치지 않고 확인할 후보로만
     const duty = sameDuty(x.law, [...ownNames.values()].filter((o) => kindOf(o.name) === kindOf(x.law) && isCouncilName(o.name) === isCouncilName(x.law)), ownPrefixes, (o) => (artHeads.get(o.mst) ?? []).map(([, t]) => t));
-    if (duty.length) x.similar = duty;
+    if (duty.length) { x.similar = duty; continue; }
+    if (x.parentGone) { const p = parentCandidates(x.law, ownList.filter((n) => isCouncilName(n) === isCouncilName(x.law)), core); if (p.length) x.similar = p; }
   }
 
   // 훈령·예규에서 나온 것은 따로 떼어 둔다 — 큰 숫자·정비안에 넣지 않는다
