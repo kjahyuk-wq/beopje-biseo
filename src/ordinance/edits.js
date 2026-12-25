@@ -49,6 +49,23 @@ function replaceLoose(text, a, b) {
   return out + text.slice(pos);
 }
 
+/**
+ * 단위의 글에서 바꾸거나 지운 결과 — 지운 자리에 빈칸이 두 칸 남거나 맨 앞ㆍ여는 괄호 뒤ㆍ문장부호 앞에 빈칸이 남지 않게 한다(2026. 12. 25.)
+ *   “고의 또는 과실로”에서 “고의 또는”을 지우면 “사용자가 과실로”, “「국민기초생활 보장법」”에서 “국민기초생활”을 지우면 “「보장법」”
+ */
+function replaceIn(text, a, b) {
+  if (b) return replaceLoose(text, a, b);
+  const hits = findAll(text, a);
+  if (!hits.length) return null;
+  let out = '', pos = 0;
+  for (const h of hits) {
+    out += text.slice(pos, h.index); pos = h.index + h.len;
+    if (!out || /[\s「『“‘(（[]$/.test(out)) pos += text.slice(pos).match(/^[ \t]*/)[0].length;
+    if (pos >= text.length || /^[\s,.)）\]」』”’]/.test(text.slice(pos))) out = out.replace(/[ \t]+$/, '');
+  }
+  return out + text.slice(pos);
+}
+
 /** 그 번호의 조 — 같은 번호가 둘이면 byKey가 가리키는 조(살아 있는 본칙 조) */
 const articleAt = (st, loc) => { const u = st.byKey.get(joKey(loc)); return st.articles.find((a) => u && a.units.includes(u)) ?? st.articles.find((a) => a.jo === loc.jo && (a.joSub || 0) === (loc.joSub || 0)); };
 /** 찾은 한 곳을 뒤(없으면 앞) 낱말까지 넓혀 그 단위에서 하나뿐인 글로 → { find, replace, at, end } | null */
@@ -244,7 +261,7 @@ function nameEditOf(st, e, cur) {
     if (!e.find) return { error: '제명: 바꿀 문구(find)가 비어 있습니다' };
     const hits = findAll(cur, e.find);
     if (!hits.length) return { error: `제명 “${cur}”에 “${e.find}”${iGa(e.find)} 없습니다` };
-    next = replaceLoose(cur, cur.slice(hits[0].index, hits[0].index + hits[0].len), e.replace ?? '');
+    next = replaceIn(cur, cur.slice(hits[0].index, hits[0].index + hits[0].len), e.replace ?? '');
   } else if (e.type === 'title' || e.type === 'rewrite') {
     next = String(e.replace || e.text || '');
   } else return { error: '제명은 바꿀 수만 있습니다(삭제·신설 없음) — replace로 바꿀 글자를, 또는 title로 새 제명 전체를 주세요' };
@@ -506,7 +523,7 @@ export function validateEdits(st, edits) {
         const prev = ok.filter((x) => x.type === 'replace' && x.key === key && findAll(x.replace ?? '', e.find).length);
         if (!before && prev.length === 1) {
           let merged = replaceLoose(prev[0].replace, actual, e.replace ?? '');
-          let next = replaceLoose(cur, actual, e.replace ?? '');
+          let next = replaceIn(cur, actual, e.replace ?? '');
           // 넣었던 단서를 다시 빼면 “수 있다. ”처럼 빈칸만 남는다 — 다듬고, 현행과 같아지면 앞 지시를 없던 것으로(2026. 12. 22.)
           if (merged != null && next != null) {
             if (!/\s$/.test(prev[0].find)) merged = merged.replace(/\s+$/, '');
@@ -519,17 +536,18 @@ export function validateEdits(st, edits) {
         if (!before) {
           const span = ok.filter((x) => x.type === 'replace' && x.key === key && x.replace && findAll(actual, x.replace).length === 1 && findAll(unit.text, x.find).length === 1);
           const wide = span.length === 1 && now === 1 ? replaceLoose(actual, span[0].replace, span[0].find) : null;
-          const next = wide && findAll(unit.text, wide).length === 1 ? replaceLoose(cur, actual, e.replace ?? '') : null;
+          const next = wide && findAll(unit.text, wide).length === 1 ? replaceIn(cur, actual, e.replace ?? '') : null;
           if (next?.trim() && next !== unit.text && !josaMismatch(cur, findAll(cur, e.find), e.replace ?? '')) { span[0].find = wide; span[0].replace = e.replace ?? ''; pendingText.set(key, next); continue; }
           fail(`${key}: “${e.find}”${iGa(e.find)} 현행 글에 없고 앞 지시가 고친 뒤에야 생기는 글입니다 — 두 지시를 하나로 합쳐 현행 글에서 바로 바꾸세요`); continue;
         }
         if (before) { fail(`${key}: “${e.find}”${iGa(e.find)} 앞 지시가 새로 넣은 글에도 있어 두 번 고쳐집니다 — 두 지시를 하나로 합쳐 현행 글에서 바로 바꾸세요`); continue; }
       }
-      const left = replaceLoose(cur, actual, e.replace ?? '');
+      const left = replaceIn(cur, actual, e.replace ?? '');
       // 글을 모두 지우는 바꾸기 — 번호만 남은 호ㆍ항이 되고 대비표에도 삭제로 보이지 않는다(2026. 12. 23.)
       if (!String(left ?? '').trim()) { fail(`${key}의 글을 모두 지우면 번호만 남습니다 — ${key}${eulReul(key)} 없애려면 삭제(delete)로 주세요`); continue; }
       // 문장 끝 서술어를 지우면(“둘 수 있다” → “”) “둘 .”처럼 끝나지 않은 문장이 남는다
-      if (/\s[.]/.test(left) && !/\s[.]/.test(cur)) { fail(`${key}: “${actual}”${eulReul(actual)} 지우면 문장이 끝나지 않습니다 — 문장 끝까지 바꿀 말(replace)을 주거나 그 문장을 통째로 지우세요`); continue; }
+      // (빈칸을 다듬기 전 글로 본다)
+      if (/\s[.]/.test(replaceLoose(cur, actual, e.replace ?? '')) && !/\s[.]/.test(cur)) { fail(`${key}: “${actual}”${eulReul(actual)} 지우면 문장이 끝나지 않습니다 — 문장 끝까지 바꿀 말(replace)을 주거나 그 문장을 통째로 지우세요`); continue; }
       const strand = !e.replace && !fitted && cur.slice(h.index + h.len).match(TAIL_JOSA)?.[1];
       if (strand && /\s$/.test(cur.slice(0, h.index)) && NOT_NOUN.test(cur.slice(0, h.index).trim())) { fail(`${key}: “${actual}”${eulReul(actual)} 지우면 조사 “${strand}”${iGa(strand)} 홀로 남습니다 — 앞뒤 낱말까지 넣어 바꾸세요`); continue; }
       // 단서ㆍ후단이 얽힌 두 지시 — 개정문은 새 단서ㆍ후단을 글 끝에 두므로, 앞 지시가 같은 자리에 넣은 글과 차례가 어긋난다
@@ -549,7 +567,7 @@ export function validateEdits(st, edits) {
       if (bad && !numJosa) { fail(`${key}: “${e.replace}” 뒤에 붙는 조사 “${bad.josa}”${iGa(bad.josa)} 맞지 않습니다(“${e.replace}${bad.josa}”) — find와 replace에 조사까지 넣으세요(예: “${actual}${bad.josa}” → “${e.replace}${bad.want}”)`); continue; }
       // 바꿔도 글이 그대로인 지시(“시장”을 “시장”으로)는 개정할 것이 없다
       if (replaceLoose(cur, actual, e.replace ?? '') === cur) { fail(`${key}: “${actual}”${eulReul(actual)} 같은 글로 바꾸는 지시라 고칠 것이 없습니다`); continue; }
-      pendingText.set(key, replaceLoose(cur, actual, e.replace ?? ''));
+      pendingText.set(key, replaceIn(cur, actual, e.replace ?? ''));
       ok.push({ ...e, find: actual, findGiven: e.findGiven ?? (actual !== e.find ? e.find : undefined), loc, level, key, unit, times: found.times, ...(numJosa ? { numJosa } : {}) });
     } else if (e.type === 'title') {
       if (level !== 'jo') { fail(`제목은 조 단위만 바꿀 수 있습니다: ${key}`); continue; }
@@ -678,7 +696,7 @@ export function applyEdits(st, validEdits) {
         continue;
       }
       const u = units.find((x) => x.key === e.key);
-      if (e.type === 'replace') { u.text = replaceLoose(u.text, e.find, e.replace ?? ''); if (u.status === 'same') u.status = 'changed'; }
+      if (e.type === 'replace') { u.text = replaceIn(u.text, e.find, e.replace ?? ''); if (u.status === 'same') u.status = 'changed'; }
       else if (e.type === 'rewrite') {
         // “제N조제M항을 다음과 같이 한다” — 그 항에 딸린 호·목까지 새 글로 바뀐다(법령 입안 기준).
         // 새 글의 호·목은 같은 번호의 옛 호·목과 짝짓고, 짝이 없는 옛 호·목은 삭제, 새로 생긴 번호는 신설

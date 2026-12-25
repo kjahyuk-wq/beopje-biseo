@@ -10,7 +10,7 @@
  */
 import { finalConsonant } from '../ordinance/josa.js';
 import { listOrgOrdinances, getOrdinance, ordinanceVersions, findLaw, findExactLaw, upcomingVersions, pastVersions, loadVersion, findAdminRule, collectiveLaws, lawStatus, typoLaws, similarLaws, similarAdminRules, searchOrdinanceByTitle, nameSimilarity, isMerging } from '../law/api.js';
-import { citedLaws, bareNameCandidates, unquotedCites, hasBareCite, withPlainQuotes } from '../impact/citations.js';
+import { citedLaws, bareNameCandidates, unquotedCites, hasBareCite, withPlainQuotes, looseAliases, inheritedCites, readLocs } from '../impact/citations.js';
 import { elisEnabled, listOrgDirectives, getDirective } from '../law/elis.js';
 import { delegationSentences } from '../delegation/index.js';
 import { getHome } from '../home.js';
@@ -381,6 +381,38 @@ export function soonIssue(now, next, loc) {
   if (to.length !== 1) return null;
   const [jo, sub] = to[0].split('-');
   return { what: 'moved', to: `제${jo}조${+sub ? `의${sub}` : ''}` };
+}
+
+const START_AFTER = /공포\s*후\s*(?:(\d+)\s*년)?\s*(?:(\d+)\s*(?:개월|월))?\s*(?:(\d+)\s*일)?\s*(?:이|을)?\s*경과한\s*날부터\s*시행/;
+const pendingMemo = new WeakMap();
+/**
+ * 아직 시행 전인 삭제인지 — 저장본(공포 기준 본문)에는 먼저 공포된 개정의 “삭제”가 벌써 적혀 온다. 부칙이 그 조ㆍ항ㆍ호를 삭제하라 했고
+ * 그 부칙의 시행일이 오늘 뒤면 지금은 살아 있는 조문이다(2026. 12. 25.)
+ *   「평생교육법」 제20조의2: 장애인평생교육법 부칙(2025. 11. 11. 공포, 공포 후 1년 6개월) → 2027. 5. 12. 삭제
+ * @returns 삭제되는 날 'YYYY-MM-DD' | null. 시행일에 단서가 있으면 어느 쪽인지 몰라 null
+ */
+export function pendingDeletion(law, loc, today = kstToday()) {
+  if (!pendingMemo.has(law)) {
+    const list = [];
+    for (const b of law.addenda ?? []) {
+      const at = b.lines.findIndex((l) => /시행한다/.test(l)), head = b.lines[at] ?? '';
+      const m = head.match(START_AFTER);
+      if (!m || /다만/.test(`${head} ${b.lines[at + 1] ?? ''}`) || !b.promulgated) continue;
+      const [y, mo, d] = b.promulgated.split('-').map(Number);
+      const start = new Date(Date.UTC(y + +(m[1] ?? 0), mo - 1 + +(m[2] ?? 0), d + +(m[3] ?? 0) + 1)).toISOString().slice(0, 10);
+      let mine = false;
+      for (const line of b.lines) {
+        const t = line.match(/([가-힣ㆍ·「」\s]+?(?:법|법률|령|규칙|규정))」?\s*일부를\s*다음과\s*같이\s*개정/);
+        if (t) mine = nameKey(t[1].replace(/[「」]/g, '')) === nameKey(law.name);
+        else if (mine && /^제\s*\d+조.*삭제한다\.?$/.test(line.trim())) for (const l of readLocs(line.trim())) list.push({ l, start });
+      }
+    }
+    pendingMemo.set(law, list);
+  }
+  const same = ['jo', 'joSub', 'hang', 'ho', 'hoSub', 'mok'];
+  // 지운 자리가 인용한 자리와 같거나 그 위(조를 지우면 항도)
+  const hit = pendingMemo.get(law).filter(({ l }) => l.jo && same.every((k, i) => (l[k] || 0) === (loc[k] || 0) || (i > 1 && !same.slice(i).some((q) => l[q])))).map((x) => x.start);
+  return hit.length && hit.every((d) => d > today) ? hit.sort()[0] : null;
 }
 
 /** 인용 위치가 현행 법령에 있는지 — 없으면 이슈 종류 */
@@ -2214,6 +2246,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
   const fineTexts = new Map(); // 자치법규 mst → { arts: Map(조 label → 조문 글), ord: 별표 목록 } — 과태료를 적은 조만 (개별 법 상한과 맞대기, fines.js)
   // 별표 글(저장해 둔 곳만 — 대전 시범, ./byeolpyo-scan.js): 인용(A)·옛 이름(B)·과태료 한도(C)를 별표에도. 저장본이 없으면 모두 건너뛴다
   const stored = storedIndex(home.org);
+  const looseRules = []; // 정하지 않은 약칭을 쓴 시행규칙 — 다 읽은 뒤 본 조례의 약칭으로 읽는다
   const bareOrds = []; // 낫표 없이 법령을 적은 조가 있는 자치법규 — 다 읽은 뒤 우리 자치법규가 낫표로 적은 이름과 맞댄다
   const annexCites = [], annexTerms = new Map(), annexFineOrds = [];
   let ministryList = null;
@@ -2250,6 +2283,7 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       }
       for (const [k, count] of seenOld) oldNames.set(k, [...(oldNames.get(k) ?? []), { name: ord.name, count }]);
       for (const c of citedLaws(ord)) cites.push({ ord: meta, c });
+      if (/시행\s*규칙$/.test(ord.name)) { const words = looseAliases(ord); if (words.length) looseRules.push({ meta, words, ord: { name: ord.name, articles: ord.articles } }); }
       const bareArts = ord.articles.filter((a) => hasBareCite(a.text));
       if (bareArts.length) bareOrds.push({ meta, arts: bareArts });
       selfRefs.add(ord, meta);
@@ -2317,6 +2351,14 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       log(`⚠ 훈령·예규(ELIS)를 읽지 못해 건너뜁니다: ${e.message}`);
     }
   }
+  for (const { meta, words, ord } of looseRules) {
+    // 규칙 이름은 “… 지원 조례 시행규칙”, 조례는 “… 지원에 관한 조례”처럼 다를 수 있다
+    const bareName = (n) => nameKey(n).replace(/에관한(?=조례$)/, '');
+    const base = ord.name.replace(/\s*시행\s*규칙$/, '');
+    const parent = ownNames.get(nameKey(base)) ?? [...ownNames.values()].find((o) => bareName(o.name) === bareName(base));
+    if (!parent) continue;
+    try { for (const c of inheritedCites(ord, await getOrdinance(parent.mst), words)) cites.push({ ord: meta, c }); } catch { /* 본 조례를 못 읽었으면 그대로(위에서 따로 알린다) */ }
+  }
   // 별표에서 읽은 인용은 훈령·예규처럼 판정에만 넣는다 — 위임 공백·법령 수(mainNames)에는 넣지 않는다
   // 낫표 없이 적은 인용(“지방공기업법 제35조”)도 같다. 이름은 다른 곳에 낫표로 적힌 것과 글자까지 같을 때만 읽는다
   const quoted = new Map(cites.filter((x) => lawNameKind(x.c.name) === 'yes' && x.c.via === '직접 인용').map((x) => [x.c.name, x.c.display]));
@@ -2347,7 +2389,10 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         // 강조로 쓴 낱말일 수 있는 이름: 현행·옛 법령으로 찾아질 때만 법령으로 (못 찾으면 판단하지 않는다 — 「사용방법」)
         if (soft(name)) {
           // 조회를 못 해도(키 없는 PC의 저장본에 없는 낱말) 오류로 올리지 않는다 — 강조로 쓴 낱말이 대부분이다
-          const hit = own ? null : await findLaw(display).catch(() => null);
+          // 다만 “…법 제N조”로 조까지 적은 것은 법령이다 — 조회를 못 했으면 검사하지 못했다고 알린다(「도시 및 주거환경정비법」 등, 2026. 12. 25.)
+          let miss = null;
+          const hit = own ? null : await findLaw(display).catch((e) => { miss = e; return null; });
+          if (miss && di + 1 === shown.length && /법$/.test(name) && cites.some((x) => x.c.name === name && x.c.locs.some((l) => l.jo))) { mainNames.add(name); throw miss; }
           // 현행에는 없어도 연혁(지난 판·시행 예정 판)이 있으면 법령 이름이다 — 폐지된 「소방법」「토지수용법」을 지금도 인용한 것
           const was = hit || own ? null : await lawStatus(display).catch(() => null);
           if (hit) laws.set(name, hit);
@@ -2501,6 +2546,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
       // (충북 도시정비 조례 제35조의2: 「공동주택 분양가격의 산정 등에 관한 규칙」 제9조제1항 각 호 — 그 조는 항 없이 호만 아홉)
       const t = t0 === 'soleHang' && !soleHangItems(r.law, loc, x.c.context) && !titleFits(r.law.structure?.[`${loc.jo}-${loc.joSub || 0}`]?.title, x.c.context) ? 'missingPart' : t0;
       const movedTo = r.law.structure?.[`${loc.jo}-${loc.joSub || 0}`]?.movedTo;
+      const until = /^deleted/.test(t ?? '') ? pendingDeletion(r.law, loc) : null;
+      if (until) { push('soonGone', x, { where: locText(loc), current: r.law.name, link: r.law.link, lawTitle: null, soon: { what: t, effective: until } }); continue; }
       if (t) push(t, x, { where: locText(loc), current: r.law.name, link: r.law.link, lawTitle: r.law.structure?.[`${loc.jo}-${loc.joSub || 0}`]?.title ?? null, ...(movedTo ? { movedTo } : {}), ...(split && t !== 'soleHang' ? { split } : {}), ...(loc.typo ? { typo: loc.typo } : {}) }, { law: r.law, loc });
       // 번호는 있는데 내용이 바뀐 항·호 (학칙 「지방공무원 복무규정」 제7조의7제8항 — 자녀돌봄휴가가 지금은 육아시간)
       // 같은 조의 다른 항·호에 그 이름이 있으면 번호가 밀렸을 수 있어 확인할 곳, 없으면 조례가 붙인 부름말일 수 있어 참고

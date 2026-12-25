@@ -1000,15 +1000,20 @@ export function buildAnnexAmendment(applied) {
       const g = groups.find((y) => y.find === e.find && (y.replace ?? '') === (e.replace ?? '') && y.rows.length && e.row);
       if (g) { g.rows.push(e.shown || e.row); g.times += e.times; } else groups.push({ ...e, rows: e.row ? [e.shown || e.row] : [] });
     }
-    const clauses = groups.map((e, i) => {
+    let prevWhere = null; // 바로 앞과 같은 란이면 란 이름을 되풀이하지 않고 “…로, …로”로 잇는다(2026. 12. 25.)
+    const clauses = groups.reduce((out, e, i) => {
       const names = e.rows.map((r) => `${r}란`);
       const rowText = names.length > 1 ? `${names.slice(0, -1).join(', ')} 및 ${names.at(-1)}` : names[0] ?? '';
       // “별표 1의 대구청의 위치란 중 …”(길라잡이 381쪽 다)) — 란을 가리키면 ‘의’로 잇는다
       const where = e.noteAt ? `${i === 0 ? L : '같은 표'} ${e.noteAt} 중` : `${i === 0 ? L : '같은 표'}${rowText ? `의 ${rowText}` : ''} 중`;
       const a = `“${innerQuotes(e.find)}”`, b = `“${innerQuotes(e.replace ?? '')}”`;
       const each = e.times > 1 ? '각각 ' : '';
-      return e.replace ? `${where} ${a}${eulReul(e.find)} ${each}${b}${euroRo(e.replace)}` : `${where} ${a}${eulReul(e.find)} ${each}삭제`;
-    });
+      const what = e.replace ? `${a}${eulReul(e.find)} ${each}${b}${euroRo(e.replace)}` : `${a}${eulReul(e.find)} ${each}삭제`;
+      const spot = `${e.noteAt ?? ''}|${rowText}`;
+      if (e.replace && rowText && spot === prevWhere) out[out.length - 1] += `, ${what}`; else out.push(`${where} ${what}`);
+      prevWhere = e.replace ? spot : null;
+      return out;
+    }, []);
     // 셋 이상 이으면 “하고”·“하며”를 번갈아(관보 관행 — 조문 개정문과 같게)
     lines.push(clauses.map((c, i) => (i === clauses.length - 1 ? `${c}${/삭제$/.test(c) ? '한다' : ' 한다'}.` : `${c}${/삭제$/.test(c) ? '' : ' '}${clauses.length >= 3 && i % 2 === 1 ? '하며' : '하고'},`)).join(' '));
   }

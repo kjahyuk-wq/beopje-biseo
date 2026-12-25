@@ -435,18 +435,18 @@
       <div class="pi-note">모두 선택입니다. 검토의견서와 입법예고문에만 쓰고, 이 브라우저에만 저장합니다. <details class="more inline"><summary>자세히</summary><span class="muted">작업을 시작할 때 서버로 보내 결과 파일에 넣습니다. 서버는 담당자 정보를 따로 저장하지 않고, 결과 파일은 작업 기록에서 지울 때까지 이 서버에 남습니다. 칸을 비우고 저장하면 이 브라우저에서도 지워집니다.</span></details></div>
       <!-- 자리표시는 “예)”를 붙여 채워진 값으로 보이지 않게(24차 D28) -->
       <div class="grid2">
-        <div class="field"><label for="aOrg">기관 <small>(선택)</small></label><input id="aOrg" name="org" autocomplete="organization" placeholder="예) ○○광역시"></div>
-        <div class="field"><label for="aDept">부서 <small>(선택)</small></label><input id="aDept" name="dept" placeholder="예) ○○과"></div>
-        <div class="field"><label for="aRank">직급 <small>(선택)</small></label><input id="aRank" name="rank" placeholder="예) 주무관"></div>
-        <div class="field"><label for="aName">이름 <small>(선택)</small></label><input id="aName" name="name" autocomplete="name" placeholder="예) 홍길동"></div>
-        <div class="field"><label for="aPhone">전화 <small>(선택)</small></label><input id="aPhone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="예) 042-000-0000"></div>
+        <div class="field"><label for="aOrg">기관 <small>(선택)</small></label><input id="aOrg" maxlength="100" name="org" autocomplete="organization" placeholder="예) ○○광역시"></div>
+        <div class="field"><label for="aDept">부서 <small>(선택)</small></label><input id="aDept" maxlength="100" name="dept" placeholder="예) ○○과"></div>
+        <div class="field"><label for="aRank">직급 <small>(선택)</small></label><input id="aRank" maxlength="100" name="rank" placeholder="예) 주무관"></div>
+        <div class="field"><label for="aName">이름 <small>(선택)</small></label><input id="aName" maxlength="100" name="name" autocomplete="name" placeholder="예) 홍길동"></div>
+        <div class="field"><label for="aPhone">전화 <small>(선택)</small></label><input id="aPhone" maxlength="100" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="예) 042-000-0000"></div>
       </div>
       <details class="more">
         <summary>입법예고문에 쓸 정보</summary>
         <div class="grid2">
-          <div class="field"><label for="aFax">팩스 <small>(선택)</small></label><input id="aFax" name="fax" type="tel" inputmode="tel" autocomplete="off"></div>
-          <div class="field"><label for="aEmail">전자우편 <small>(선택)</small></label><input id="aEmail" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="예) name@korea.kr"></div>
-          <div class="field wide"><label for="aAddress">의견 제출할 곳 주소 <small>(선택)</small></label><input id="aAddress" name="address" autocomplete="street-address"></div>
+          <div class="field"><label for="aFax">팩스 <small>(선택)</small></label><input id="aFax" maxlength="100" name="fax" type="tel" inputmode="tel" autocomplete="off"></div>
+          <div class="field"><label for="aEmail">전자우편 <small>(선택)</small></label><input id="aEmail" maxlength="100" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="예) name@korea.kr"></div>
+          <div class="field wide"><label for="aAddress">의견 제출할 곳 주소 <small>(선택)</small></label><input id="aAddress" maxlength="200" name="address" autocomplete="street-address"></div>
         </div>
       </details>
       <div class="actions"><button class="primary" type="submit">담당자 저장</button><span id="authorSaved" class="muted"></span></div>

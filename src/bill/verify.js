@@ -335,7 +335,9 @@ export function verifyBill(amend, table) {
       // 줄표는 사이 글자가 차례로 있는지만 본다 — 새 글이 대비표에 전혀 보이지 않는 지시는 대비표에 빠진 것이다(2026. 12. 22.)
       const lits = dashLiterals(newU.text).map(cq).filter((x) => !/^[.,]*$/.test(x));
       const seen = (b) => { const w = cq(b), n = Math.min(2, w.length); return !n || lits.some((x) => (x.length < n ? w.includes(x) : [...Array(w.length - n + 1).keys()].some((i) => x.includes(w.slice(i, i + n))))); };
-      const hidden = ok ? idxs.flatMap((i) => (ops[i].type === 'replace' ? ops[i].pairs.filter(([a, b]) => b && !cq(a).includes(cq(b)) && !seen(b)).map(([, b]) => ({ i, b })) : [])) : [];
+      // 번호 한 글자만 바뀌면(“별표 1” → “별표 3”) 대비표에는 그 숫자만 드러난다(2026. 12. 25.)
+      const seenNo = (a, b) => { const x = cq(a), y = cq(b); return x.length === y.length && [...y].filter((c, i) => c !== x[i]).length === 1 && [...y].some((c, i) => c !== x[i] && /\d/.test(c) && lits.some((l) => l.startsWith(c))); };
+      const hidden = ok ? idxs.flatMap((i) => (ops[i].type === 'replace' ? ops[i].pairs.filter(([a, b]) => b && !cq(a).includes(cq(b)) && !seen(b) && !seenNo(a, b)).map(([, b]) => ({ i, b })) : [])) : [];
       if (hidden.length) {
         ok = false;
         add('error', `${k}: 개정문이 바꾼 글이 대비표 개정안에 보이지 않습니다`, { ops: [...new Set(hidden.map((x) => x.i))], change: ci, detail: `보이지 않는 글: ${hidden.map((x) => `“${x.b}”`).join(', ')}`, context: newU.text });

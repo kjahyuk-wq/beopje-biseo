@@ -51,7 +51,8 @@ window.fetch = (url, opts = {}) => {
     const h = new Headers(opts.headers || {});
     h.set('x-owner', owner);
     if (me.home) h.set('x-home', encodeURIComponent(me.home));
-    if (me.author) h.set('x-author', encodeURIComponent(JSON.stringify(me.author)));
+    // 요청 머리는 16KB까지라 칸마다 줄인다 — 주소에 긴 글을 넣고 저장하면 그 뒤 모든 요청이 막히던 것(2026. 12. 25.)
+    if (me.author) h.set('x-author', encodeURIComponent(JSON.stringify(Object.fromEntries(Object.entries(me.author).map(([k, v]) => [k, typeof v === 'string' ? [...v].slice(0, k === 'address' ? 200 : 100).join('') : v])))));
     if (aiMine() && wantsAiKey(url, opts)) for (const [k, v] of Object.entries(aiHeaders(myAi))) h.set(k, v);
     opts = { ...opts, headers: h };
   }
@@ -437,6 +438,7 @@ $('#homeForm').addEventListener('submit', async (e) => {
       return;
     }
     $('#homeSaved').textContent = `${orgRo(jurisdiction)} 바꿨습니다 — 이 브라우저에 저장됩니다`;
+    if (status.home.org !== prevOrg && resultId) dropResult(); // 전 기관의 결과 탭 — 누르면 “지웠거나 없는 작업”이라고 하던 것(2026. 12. 25.)
     if (status.home.org !== prevOrg) mandPlace = ''; // 전 기관에서 고른 시·군·구를 새 기관에 묻지 않게
     if (status.home.org !== prevOrg) await loadStats(); // ‘전국 현황’ 칸의 우리 기관 값·순위도 새 기관 것으로
     await loadHistory(); // 처음 화면의 지난 검진 숫자를 새 기관 것으로 — 옛 기관 검진 결과가 잠깐이라도 남지 않게 기다린다
@@ -725,7 +727,7 @@ ordQ.addEventListener('keydown', (e) => {
     if (n && ordActive >= 0) { e.preventDefault(); chooseOrd(ordActive, true); }
   } else if (e.key === 'Escape') {
     if (!ordList.hidden) { e.preventDefault(); ordOpen(false); }
-  }
+  } else if (e.key === 'Tab') ordOpen(false); // 열린 목록이 다음 칸을 덮던 것(2026. 12. 25.)
 });
 // 검색 요청 번호 — 늦게 끝난 옛 검색이 최신 목록을 덮거나, 지운 뒤ㆍ고른 뒤에 목록을 다시 여는 것을 막는다(코덱스ㆍ안티그래비티 검토 2026. 12. 15.)
 let ordSeq = 0;
@@ -948,6 +950,7 @@ async function findInOrdinance(raw) {
   if ($('#ovFind').value !== raw) return; // 그사이 더 쳤으면 버림
   $$('#ovBody details').forEach((d) => {
     d.querySelectorAll('mark').forEach((m) => m.replaceWith(m.textContent));
+    d.normalize(); // 표시를 걷으면 글자가 토막으로 남아 이어 친 말을 못 찾는다(2026. 12. 25.)
     if (!q) { d.hidden = false; d.open = false; return; }
     // 버튼 글자(“요청에 넣기”)는 빼고 조 제목과 본문에서만 찾는다
     const text = (d.querySelector('summary b').textContent + (d.querySelector('summary').textContent.match(/\(.*\)/)?.[0] ?? '') + d.querySelector('.art-body').textContent).replace(/\s+/g, '');
@@ -964,10 +967,11 @@ function highlight(root, word) {
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const n of nodes) {
-    const i = n.data.indexOf(word);
-    if (i < 0) continue;
-    const mid = n.splitText(i); mid.splitText(word.length);
-    const m = document.createElement('mark'); m.textContent = mid.data; mid.replaceWith(m);
+    for (let at = n, i; (i = at.data.indexOf(word)) >= 0;) {
+      const mid = at.splitText(i);
+      at = mid.splitText(word.length);
+      const m = document.createElement('mark'); m.textContent = mid.data; mid.replaceWith(m);
+    }
   }
 }
 document.addEventListener('click', (e) => { if (!e.target.closest('.search')) ordOpen(false); });
@@ -1898,7 +1902,8 @@ async function openJob(id, fromHistory = false) {
   viewing = id; resultId = id;
   openPanel('result', fromHistory); // 할 일 카드·기록 목록은 감추고 결과만 (‘처음으로’로 돌아감)
   showJob(j);
-  if (globalThis.document && document.activeElement === document.body) focusHeading($('#jobTitle'), '작업 결과'); // 감춰져 있던 제목이라 그린 뒤에 다시
+  // 누른 단추가 방금 감춰졌으면 브라우저가 곧 초점을 버린다 — 그때도 제목으로(2026. 12. 25.)
+  if (globalThis.document && (document.activeElement === document.body || document.activeElement?.getClientRects?.().length === 0)) focusHeading($('#jobTitle'), '작업 결과'); // 감춰져 있던 제목이라 그린 뒤에 다시
   return true;
 }
 /** 작업 하나를 아래 결과 칸에 그린다 (진행 중이면 폴링을 다시 붙임) */
@@ -1951,6 +1956,7 @@ function finish(j, title) {
   $('#jobAi').textContent = AI_USED[j.ai] ?? '';
   if (j.status === 'error') {
     job.className = 'job error';
+    $('#result').hidden = true; setReport('about:blank'); // 앞서 본 다른 작업의 요약ㆍ내려받기가 이 작업 것처럼 남지 않게(2026. 12. 25.)
     $('#jobNow').textContent = j.error ?? '';
     $('#jobTitle').textContent = `${title} — 실패`;
     // 이어서 고치기가 실패해도 앞선 성공 결과(내려받기·이어서 고치기)로 돌아갈 수 있게 — 새로고침·탭 전환 때도 앞선 결과가 열린다(전반검토3 안티그래비티 19)
@@ -2172,14 +2178,19 @@ const TYPE_LABEL = { review: '의견조회', amend: '개정', enact: '제정', d
 // 자가진단(조례 전체)·초안 검사는 서버에서 제정(enact) 작업으로 돌지만 기록에는 제 이름으로 (서버가 붙이는 제목 꼴로 가린다)
 const kindOf = (j) => (j.type !== 'enact' ? j.type : /위임조례 자가진단/.test(j.title ?? '') ? 'selfcheck' : /초안 검사/.test(j.title ?? '') ? 'inspect' : 'enact');
 const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}. ${d.getDate()}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-async function loadHistory() {
-  loadChanges(); // 검진이 끝났거나 기관을 바꿨으면 ‘바뀐 것’도 다시
-  loadWatch(); // 법령 개정 감시도(저장된 파일만 읽음)
-  loadPre(); // 예고 중인 상위법도(새벽에 계산해 둔 것)
-  loadMandatory(); // 필수 자치법규 마련현황(저장본, 하루 한 번만 법제처)
+async function loadHistory(ev) {
+  // 찾기ㆍ종류 거르기는 받아 둔 목록에서 — 한 글자마다 서버에 일곱 번씩 묻던 것(2026. 12. 25.)
+  const held = /^(?:input|change)$/.test(ev?.type ?? '') ? loadHistory.got : null;
+  if (!held) {
+    loadChanges(); // 검진이 끝났거나 기관을 바꿨으면 ‘바뀐 것’도 다시
+    loadWatch(); // 법령 개정 감시도(저장된 파일만 읽음)
+    loadPre(); // 예고 중인 상위법도(새벽에 계산해 둔 것)
+    loadMandatory(); // 필수 자치법규 마련현황(저장본, 하루 한 번만 법제처)
+  }
   const seq = loadHistory.seq = (loadHistory.seq ?? 0) + 1;
-  const got = await fetch('/api/jobs').then((r) => r.json()).catch(() => null);
+  const got = held ?? await fetch('/api/jobs').then((r) => r.json()).catch(() => null);
   if (seq !== loadHistory.seq) return;
+  loadHistory.got = got;
   const list = Array.isArray(got) ? got : [];
   const lost = '기록을 불러오지 못했습니다. 서버가 켜져 있는지 확인하고 다시 여세요.';
   const q = $('#histQ').value.trim();

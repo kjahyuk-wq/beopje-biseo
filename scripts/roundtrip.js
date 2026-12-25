@@ -83,9 +83,9 @@ function expected(st, applied) {
 
 /** 개정문 글만 읽어 현행에 적용 — 위에서 쓴 결과는 보지 않는다 */
 function replay(st, lines) {
-  const { ops } = parseAmendment(lines);
+  const { ops } = parseAmendment(lines.slice(1)); // 첫 줄은 “○○ 조례 일부를 다음과 같이 개정한다” — 지시가 아니다
   const m = new Map(), titles = new Map();
-  for (const a of st.articles) { titles.set(labelOf(a), norm(a.title)); for (const u of a.units ?? []) m.set(u.key, stripLead(u.text)); }
+  for (const a of st.articles) { titles.set(labelOf(a), norm(a.title)); for (const u of a.units ?? []) m.set(u.key, String(u.text ?? '')); }
   const under = (k, key) => k === key || k.startsWith(`${key}제`) || (k.startsWith(key) && /제\d+호$/.test(key) && /^[가-하]목$/.test(k.slice(key.length)));
   for (const op of ops) {
     const key = op.loc ? locKey(op.loc) : null;
@@ -94,7 +94,7 @@ function replay(st, lines) {
     if (op.type === 'replace') {
       if (op.part === '제목') { const t = titles.get(L) ?? ''; const bare = (v) => norm(v).replace(/^\(|\)$/g, ''); titles.set(L, op.pairs.reduce((x, [a, b]) => x.split(bare(a)).join(bare(b)), t)); continue; }
       const hit = [...m.keys()].filter((k) => (/외의 부분/.test(op.part ?? '') ? k === key : under(k, key)));
-      for (const k of hit) m.set(k, op.pairs.reduce((x, [a, b]) => x.split(norm(a)).join(norm(b ?? '')), m.get(k)));
+      for (const k of hit) m.set(k, op.pairs.reduce((x, [a, b]) => (x.includes(a) ? x.split(a).join(b ?? '') : norm(x).split(norm(a)).join(norm(b ?? ''))), m.get(k)));
     } else if (op.type === 'delete') {
       for (const k of [...m.keys()]) if (under(k, key)) m.delete(k);
       if (!op.loc.hang && !op.loc.ho) titles.delete(L);
@@ -108,6 +108,7 @@ function replay(st, lines) {
       m.set(key, stripLead(body[0]));
     } else return { unknown: op };
   }
+  for (const [k, v] of m) m.set(k, stripLead(v)); // 바꾸기는 띄어쓰기까지 원문대로 하고(“의회 의장”의 “의회의”를 바꾸지 않게) 견줄 때만 다듬는다
   return { m, titles };
 }
 const stripParen = (t) => norm(t).replace(/^.*\(|\)$/g, '');
@@ -150,3 +151,4 @@ for (const o of maxOrd ? list.slice(0, maxOrd) : list) {
 fs.mkdirSync(path.join(ROOT, 'out'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'out', 'roundtrip.json'), JSON.stringify({ seed, stats, fails }, null, 1));
 console.log(JSON.stringify(stats));
+if (stats.불일치) process.exitCode = 1; // 틀린 것이 있으면 조용히 지나가지 않게

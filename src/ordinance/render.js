@@ -17,8 +17,8 @@ import { attachMarks } from '../bill/compare-marks.js';
 import { parseAmendment } from '../bill/amend-text.js';
 import { parseCompareTables } from '../bill/compare-table.js';
 import { verifyBill } from '../bill/verify.js';
-import { eulReul, euroRo } from './josa.js';
-import { unitOrder, isUnder, bareTitle } from './edits.js';
+import { eulReul, eunNeun, euroRo } from './josa.js';
+import { unitOrder, isUnder, bareTitle, findAll } from './edits.js';
 
 const joLabel = (a) => `제${a.jo}조${a.joSub ? '의' + a.joSub : ''}`;
 const display = (u) => `${u.lead ? u.lead + ' ' : ''}${u.text}`.trim();
@@ -222,7 +222,7 @@ export function buildAmendment(ordName, applied) {
     }
 
     // 같은 자리면 조 제목 지시를 앞으로 (양쪽을 다 보는 비교 — 한쪽만 보면 정렬 결과가 순서에 따라 달라질 수 있다)
-    const edits = [...art.edits].sort((a, b) => unitOrder(a.loc, b.loc) || (b.type === 'title') - (a.type === 'title'));
+    const edits = [...art.edits].sort((a, b) => unitOrder(a.loc, b.loc) || (b.type === 'title') - (a.type === 'title')).flatMap((e) => writtenEdits(e, art));
     // 같은 단위의 replace는 한 절로 묶는다
     const groups = [];
     for (const e of edits) {
@@ -376,7 +376,9 @@ export function buildAmendment(ordName, applied) {
       prev = eff(g.type === 'rewrite' || g.type === 'delete' ? g.lastLoc ?? g.loc : g.loc);
     }
     // 이 조가 한 가지 글자만 같은 글자로 바꾸면(여러 항·호라도) 묶을 수 있다 — 자리: “제3조제1항”, 같은 조의 다음 자리는 조 번호를 뗀 “제2항”
-    const only = !becomes1 && groups.every((g) => g.type === 'replace' && !g.tails.length && g.pairs.length === 1 && g.pairs[0][0] === groups[0].pairs?.[0]?.[0] && g.pairs[0][1] === groups[0].pairs?.[0]?.[1]) && groups;
+    const alike = !becomes1 && groups.every((g) => g.type === 'replace' && !g.tails.length && g.pairs.length === 1 && g.pairs[0][0] === groups[0].pairs?.[0]?.[0] && g.pairs[0][1] === groups[0].pairs?.[0]?.[1]) && groups;
+    // 끝자리에만 전단ㆍ단서가 붙으면 앞자리에도 걸리는지 모호하다 — 묶지 않는다(2026. 12. 25.)
+    const only = alike && !strayPart(alike.map((g) => headPart(art, g))) && alike;
     const L0 = joLabel(art);
     const places = only ? only.map((g, k) => { const full = `${locKey(g.loc)}${headPart(art, g)}`; return k && full.startsWith(L0) && full.length > L0.length ? full.slice(L0.length) : full; }) : [];
     // 이어진 항ㆍ호 셋 이상은 범위로 — “제7조제1항부터 제3항까지 중 “A”를 각각 “B”로 한다.”(길라잡이 361쪽 3) 가), 364쪽 (4))
@@ -412,7 +414,7 @@ export function buildAmendment(ordName, applied) {
         continue;
       }
     }
-    while (s && blocks[j]?.same && blocks[j].same.find === s.find && blocks[j].same.to === s.to) j++;
+    while (s && blocks[j]?.same && blocks[j].same.find === s.find && blocks[j].same.to === s.to && !strayPart(blocks.slice(i, j + 1).flatMap((b) => b.same.places))) j++;
     const one = j - i === 1;
     if (one && !(s && (s.places.length > 1 || s.ranged))) { lines.push(...blocks[i].lines); continue; }
     const at = one ? s.places : blocks.slice(i, j).map((b) => b.same.places.join('ㆍ'));
@@ -422,6 +424,9 @@ export function buildAmendment(ordName, applied) {
   }
   return lines;
 }
+
+/** 여러 자리 가운데 마지막에만 전단ㆍ후단ㆍ본문ㆍ단서가 붙었는가 — “제6조제2항 및 제7조제3항 전단 중”은 제6조제2항도 전단만인지 알 수 없다 */
+const strayPart = (places) => { const part = (p) => /(?:전단|후단|본문|단서)$/.test(p); return part(places.at(-1)) && places.some((p) => !part(p)); };
 
 /** 두 조가 번호로 바로 이어지는가 — 현행 조는 차례(idx, applyEdits가 붙임)가 이웃, 새 조는 가지번호가 다음(제6조의2 → 제6조의3)이거나 맨 끝에서 다음 번호 */
 function nextArticle(a, b) {
@@ -594,10 +599,23 @@ export function deletionAsReplace(text, find, times = 1) {
   // 지울 글이 띄어쓰기로 끝나면(“매년 ”) 뒤 낱말을 붙인다 — “매년 계획을”을 “계획을”로(따옴표 안 끝 칸 없이)
   const tailSpace = /\s$/.test(find);
   if (tailSpace) { const after = t.slice(i + find.length).match(/^[^\s“”"「」()<>,.]+/)?.[0]; if (after && count(find + after) === times) return [find + after, after, times]; }
-  if (before && count(before + find) === times) return [before + find, (/^(\s|$)/.test(t.slice(i + find.length)) ? before.replace(/\s+$/, '') : before), times];
+  if (before && count(before + find) === times) return [before + find, (/^(?:[\s,.)）」”’]|$)/.test(t.slice(i + find.length)) ? before.replace(/\s+$/, '') : before), times];
   const after = t.slice(i + find.length).match(/^\s*[^\s“”"「」()<>,.]+/)?.[0];
   if (after && count(find + after) === times) return [find + after, after.replace(/^\s+/, ''), times];
   return keep;
+}
+
+/**
+ * 한 단위에 띄어쓰기가 다른 꼴이 섞였으면(“법률지원 위원(이하 “법률지원위원”이라 한다)”) 적힌 꼴마다 따로 인용한다 —
+ * 한 꼴만 적으면 개정문 글자대로는 다른 꼴이 남는다. 별표 개정과 같은 방식(2026. 12. 25.)
+ */
+function writtenEdits(e, art) {
+  if (e.type !== 'replace' || !e.find || e.tail) return [e];
+  const t = e.unit?.text ?? art.old.find((u) => u.key === e.key)?.text ?? '';
+  const by = new Map();
+  for (const h of findAll(t, e.find)) { const w = t.slice(h.index, h.index + h.len); by.set(w, (by.get(w) ?? 0) + 1); }
+  const fresh = (w) => String(e.replace ?? '').includes(w); // 새 글에 든 꼴을 먼저 — 나중에 두면 방금 넣은 글을 또 바꾸는 것으로 읽힌다
+  return by.size < 2 || tailOp(t, e.find, e.replace ?? '') ? [e] : [...by].sort(([x], [y]) => fresh(y) - fresh(x)).map(([find, times]) => ({ ...e, find, times }));
 }
 
 /**
@@ -610,7 +628,7 @@ function addPair(g, text, pair, edit) {
   const span = (p) => { const i = t.indexOf(p[0]); return p[0] && i >= 0 && t.indexOf(p[0], i + 1) < 0 ? [i, i + p[0].length] : null; };
   const b = span(pair);
   const k = b ? g.pairs.findIndex((p) => { const a = span(p); return a && a[0] < b[1] && b[0] < a[1]; }) : -1;
-  const plain = () => { g.pairs.push(pair); g.from.push([edit]); };
+  const plain = () => { g.pairs.push(pair); g.from.push([edit]); untangle(g, t); };
   if (k < 0) return plain();
   const a = span(g.pairs[k]), edits = [...g.from[k], edit];
   const from = Math.min(a[0], b[0]), to = Math.max(a[1], b[1]);
@@ -624,6 +642,28 @@ function addPair(g, text, pair, edit) {
   const next = done.slice(head.length, done.length - tail.length).replace(/ {2,}/g, ' ').trim();
   g.pairs[k] = [t.slice(from, to), next, 1];
   g.from[k] = edits;
+}
+
+/**
+ * 지우기에 붙인 이웃 낱말이 같은 단위의 다른 바꾸기와 얽혔으면 차례로 반영한 결과가 어긋난다 —
+ * “따른”을 “의한”으로 바꾸면서 “건설공사의”를 지울 때 “따른 건설공사의”를 “따른”으로 하면 앞 바꾸기를 되돌린다.
+ * 그런 지우기는 뒤 낱말을 붙이거나 삭제 문형으로 적는다(2026. 12. 25.)
+ */
+function untangle(g, t) {
+  const put = (pairs) => pairs.reduce((s, [a, b]) => (s == null || !s.includes(a) ? null : s.split(a).join(b)), t)?.replace(/\s+/g, '');
+  const want = put(g.from.flat().map((e) => [e.find, e.replace ?? '']));
+  if (want == null || put(g.pairs) === want) return;
+  for (const [k, from] of g.from.entries()) {
+    const e = from[0];
+    if (from.length > 1 || e.replace) continue;
+    const next = t.slice(t.indexOf(e.find) + e.find.length).match(/^\s*[^\s“”"「」()<>,.]+/)?.[0];
+    const bare = next?.replace(/[을를은는]$/, (j) => ([eulReul, eunNeun].some((f) => f(next.trim().slice(0, -1)) === j) ? '' : j)); // “현황표지를” → “현황표지”
+    const forms = [bare, next].filter((w) => w?.trim()).map((w) => [e.find + w, w.trimStart(), e.times]).concat([[e.find, '', e.times]]);
+    for (const p of forms) {
+      if (t.split(p[0]).length - 1 !== (e.times ?? 1)) continue;
+      if (put(g.pairs.map((x, n) => (n === k ? p : x))) === want) { g.pairs[k] = p; return; }
+    }
+  }
 }
 
 /** 조문 전체 줄: 머리 본문이 없으면 첫 항을 조 머리 줄에 붙인다 — “제7조(위원회) ① …” */
@@ -947,7 +987,13 @@ function numberAddendaOf(addenda) {
   };
   // 한 문자열에 시행일·경과조치 두 문장이 함께 오면 “다.” 뒤에서 문장으로 쪼갠 다음 묶는다(24차 L17)
   //   “1.”·“가.” 같은 호·목, 후단(“이 경우”) 앞에서는 쪼개지 않는다. 단서(“다만,”)는 위 묶기에서 앞 문장에 다시 붙는다
-  const split = headed ? work : list.flatMap((s) => s.split(/(?<=다\.)\s+(?![0-9]+\.|[가-하]\.|이\s*경우|이때)(?=\S)/));
+  //   새 규정을 여는 말로 시작하지 않는 문장은 앞 문장에 딸린 글이다 — “… 종전의 규정에 따른다. 사용료를 이미 낸 경우에도 또한 같다.”(2026. 12. 25.)
+  const opens = /^(?:이\s*(?:조례|규칙|훈령|예규|규정|학칙|지침|요령)|제\s*\d|별표|별지|부칙|종전|다른\s|다만|[「“①-⑳(（[［]|\d)/;
+  const sentences = (s) => s.split(/(?<=다\.)\s+(?![0-9]+\.|[가-하]\.|이\s*경우|이때)(?=\S)/).reduce((a, x) => {
+    if (a.length && !opens.test(x) && !/시행한다\.$/.test(a.at(-1)) && !a.some((y) => AMENDS_OTHER.test(y))) a[a.length - 1] += ` ${x}`; else a.push(x);
+    return a;
+  }, []);
+  const split = headed ? work : list.flatMap(sentences);
   let groups = group(split);
   if (groups.length < 2) groups = group(work); // 쪼개도 조가 하나면 원래 글 그대로
   if (groups.length < 2) return groups.flat().map((x) => x.replace(/^\u0003/, '')).map((x, k) => (k === 0 ? x.replace(/^[(（]\s*(?:시행일|경과조치|적용례|다른\s*\S+의\s*개정)\s*[)）]\s*/, '') : x)); // 부칙이 하나면 제목 없이

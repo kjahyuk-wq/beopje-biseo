@@ -13,7 +13,7 @@ import { compact, mokNum, escRe as esc } from '../bill/text.js';
 const MOKC = '[가나다라마바사아자차카타파하]';
 // “제10조의 2에 따라”처럼 가지번호를 띄어 쓴 것도 읽는다 — 제10조로 읽어 ‘삭제된 조문’이라 했다(전통시장법 제10조의2 등 전국 27건, 2026. 12. 24.). “제10조의 2배”, “제3조의 4호”는 아니다
 const SPACED_SUB = '(?:\\s+(?=\\d+(?!\\d|\\s*(?:분의|배|개|명|인|회|년|월|일|퍼센트|프로|%|할|종|가지|건|곳|차|호|항|만|천|백|[.,ㆍ·~]\\s*\\d|\\.))))?';
-const LOC = new RegExp(`^제(\\d+)조(?:의${SPACED_SUB}(\\d+))?(?:\\s*제(\\d+)항)?(?:\\s*제(\\d+)호(?:의(\\d+))?)?(?:\\s*(${MOKC})목)?`);
+const LOC = new RegExp(`^제\\s?(\\d+)조(?:의${SPACED_SUB}(\\d+))?(?:\\s*제(\\d+)항)?(?:\\s*제(\\d+)호(?:의(\\d+))?)?(?:\\s*(${MOKC})목)?`);
 const REL_HANG = /^제(\d+)항(?:\s*제(\d+)호(?:의(\d+))?)?/;
 const REL_HO = /^제(\d+)호(?:의(\d+))?/;
 const SAME_JO = /^같은\s*조\s*제(\d+)항(?:\s*제(\d+)호(?:의(\d+))?)?/;
@@ -39,7 +39,7 @@ const noAlt = ({ alt, ...l }) => l; // 같은 조·항을 이어 읽을 때 앞 
 export const locLabel =(l) => l.annex ?? `${l.jo}-${l.joSub}-${l.hang}-${l.ho}-${l.hoSub}-${l.mok}`;
 
 /** 인용 뒤에 이어지는 위치 목록을 읽는다. "제2조제1항, 제3조 및 같은 조 제2항" */
-function readLocs(s, { markRange = false, cuts = null, base = 0 } = {}) {
+export function readLocs(s, { markRange = false, cuts = null, base = 0 } = {}) {
   const locs = [];
   let rest = s.replace(/^\s*\((?:[^()]|\([^()]*\))*\)\s*/, ''); // (이하 “법”이라 한다) 같은 괄호 건너뛰기
   let prev = null, rangeFrom = null;
@@ -87,12 +87,13 @@ function readLocs(s, { markRange = false, cuts = null, base = 0 } = {}) {
     locs.push(loc);
     prev = loc;
     rest = rest.slice(m[0].length);
-    const r = rest.match(/^\s*부터\s*/);
+    const r = rest.match(/^\s*부터\s*|^\s*내지\s*(?=제\s?\d)/); // “제22조 내지 제23조”
     if (r) { rangeFrom = loc; rest = rest.slice(r[0].length); continue; }
     rangeFrom = null;
     rest = rest.replace(/^\s*까지/, ''); // “제10조부터 제12조까지 및 제15조” — 범위 끝 뒤에도 이어진다
-    const c = rest.match(/^\s*(?:,|ㆍ|·|및|또는|와|과)\s*/);
-    if (c && /^\s*(?:제\d|같은\s*조|별표)/.test(rest.slice(c[0].length))) { rest = rest.slice(c[0].length); continue; }
+    // “제78조의3제1항 각 호 외의 부분 단서 및 제3항”, “제22조제4항 본문 및 제22조의2” — 부분을 적은 말 뒤로도 이어진다(2026. 12. 25.)
+    const c = rest.match(/^(?:\s*각\s*[호목](?:\s*외의\s*부분)?)?(?:\s*(?:의\s*)?(?:본문|단서|전단|후단))?\s*(?:,|ㆍ|·|및|또는|와|과)\s*/);
+    if (c && /^\s*(?:제\s?\d|같은\s*조|별표)/.test(rest.slice(c[0].length))) { rest = rest.slice(c[0].length); continue; }
     break;
   }
   return locs;
@@ -133,7 +134,8 @@ export function sentenceAround(text, start, end, cuts = null) {
 /** 조례 전체에서 약칭 정의를 모은다: 「공연법」(이하 “법”이라 한다) */
 // 약칭 자리: “법”, 낫표를 넣어 정한 “「지방연구지도직규정」”도 같은 약칭
 // 끝말 오기 “(이하 ‘특별법’이하 한다.)”(주민자치회 표준 조례 여러 곳)도 약칭 정의로 읽는다
-const ALIAS_DEF = '\\(이하\\s*["“\'‘]\\s*(「)?([^"”\'’「」]{1,12}?)」?\\s*["”\'’]\\s*(?:이)?[라하]고?\\s*한다\\.?\\s*\\)';
+// 따옴표가 뒤집히거나(”법“) 다른 글자(″법″)여도 약칭이다 — 대전 빈집 정비 조례 등 7개 자치법규에서 약칭 인용 100곳을 통째로 놓쳤다(2026. 12. 25.)
+const ALIAS_DEF = '\\(이하\\s*["“”\'‘’″]\\s*(「)?([^"“”\'‘’″「」]{1,12}?)」?\\s*["“”\'‘’″]\\s*(?:이)?[라하]고?\\s*한다\\.?\\s*\\)';
 // 낫표 안에 약칭 괄호까지 넣은 것: 「기후위기 … 기본법(이하 “법”이라 한다)」 — 이름은 괄호 앞까지
 const INNER_ALIAS = new RegExp(`^(.+?)\\s*${ALIAS_DEF}\\s*$`);
 // 이름 가운데에 약칭 괄호가 든 것: 「오산시 종합사회복지관(이하 “사회복지관”이라 한다) 설치 및 운영에 관한 조례」 — 괄호를 뺀 것이 이름
@@ -387,7 +389,7 @@ export function citedLaws(ordinance) {
   // “같은 법”의 옛 표기 “동법”도 같다 (“행정동 법…”처럼 낱말 속 “동”은 아니다)
   // “같은 영 제N조”(동 영) — 직전 시행령. 약칭 “영”보다 먼저 본다 (24차 C1: “같은 영”의 “영”을 약칭으로 읽던 것)
   // “같은 규칙 제N조”(동 규칙) — 직전에 인용한 규칙(시행규칙·자치법규 규칙)
-  const re = new RegExp(`「([^「」]{2,100})」|(?:같은|(?<![가-힣])동)\\s*법(?:률(?![가-힣]{2})|(?![인령원정률]))(\\s*시행(?:령|규칙))?|(?:같은|(?<![가-힣])동)\\s*(?:영|규칙)(?=\\s*제\\d+조)${aliasAlt ? `|(?<![가-힣])(${aliasAlt})(\\s*시행(?:령|규칙))?(?=\\s*(?:제\\d+조|별표))` : ''}`, 'g');
+  const re = new RegExp(`「([^「」]{1,100})」|(?:같은|(?<![가-힣])동)\\s*법(?:률(?![가-힣]{2})|(?![인령원정률]))(\\s*시행(?:령|규칙))?|(?:같은|(?<![가-힣])동)\\s*(?:영|규칙|규정)(?=\\s*제\\s?\\d+조)${aliasAlt ? `|(?<![가-힣])(${aliasAlt})(\\s*시행(?:령|규칙))?(?=\\s*(?:제\\s?\\d+조|별표))` : ''}`, 'g');
   // 약칭(+시행령·시행규칙)을 낫표에 넣은 것: 「특별법」, 「법 시행령」
   const aliasIn = aliasAlt ? new RegExp(`^(${aliasAlt})\\s*(시행령|시행규칙)?$`) : null;
   const out = [];
@@ -448,6 +450,7 @@ export function citedLaws(ordinance) {
         const sameIn = raw.match(SAME_IN); // 「같은법 시행령」「동법 시행령」은 직전 법령의 하위법령
         const bare = raw.match(/^\s*(시행령|시행규칙)\s*$/); // 같은 법 「시행령」
         const ali = !sameIn && !bare && aliasIn ? raw.trim().match(aliasIn) : null;
+        if (raw.trim().length < 2 && !ali) continue; // 「영」 제14조 — 이 자치법규가 정한 약칭일 때만(2026. 12. 25.)
         if (sameIn || bare) {
           if (sameLawStale(m.index)) continue;
           const law = lawBefore();
@@ -479,18 +482,18 @@ export function citedLaws(ordinance) {
         if (m[4]) { if (!STATUTE.test(name)) continue; name += compact(m[4]); }
         via = `약칭 “${m[3]}${m[4] ? ' ' + compact(m[4]) : ''}”`; last = name.replace(/시행(령|규칙)$/, ''); lastEnd = end;
       }
-      else if (/^(?:같은|동)\s*(?:영|규칙)$/.test(m[0])) {
+      else if (/^(?:같은|동)\s*(?:영|규칙|규정)$/.test(m[0])) {
         // “같은 영 제113조” — 이 조에서 가장 가까이 앞에 인용한 대통령령(「…시행령」·「지방공무원 임용령」·「…에 관한 규정」) 그 자체.
         // “같은 규칙 제N조” — 가장 가까운 「…시행규칙」·「…규칙」. 이름을 새로 지어내지 않는다
         // (서울 공무원 복무 조례 제24조의2: 「지방공무원 임용령」 … 같은 영 → 없는 「지방공무원 임용령 시행령」으로 지어내 ‘고쳐야 함’으로 띄우던 것)
         // 앞에 그런 이름이 없고 법률만 있으면 그 법률의 시행령·시행규칙으로 짐작한다 — 짐작(guessed)은 ‘고쳐야 함’으로 띄우지 않는다
         if (sameLawStale(m.index)) continue;
-        const rule = /규칙$/.test(m[0]);
-        const word = rule ? '같은 규칙' : '같은 영';
-        const at = priors.findLastIndex((p) => (rule ? /규칙$/.test(p) : DECREE.test(p)));
+        const rule = /규칙$/.test(m[0]), reg = /규정$/.test(m[0]); // “같은 규정”은 앞에 적은 「…규정」만
+        const word = reg ? '같은 규정' : rule ? '같은 규칙' : '같은 영';
+        const at = priors.findLastIndex((p) => (reg ? /규정$/.test(p) : rule ? /규칙$/.test(p) : DECREE.test(p)));
         // 그 뒤에 다른 법률을 인용했으면(「A법 시행령」 …, 「B법」 … 같은 영) B법의 시행령을 뜻했을 수도 있어 확실하지 않다
         if (at >= 0) { name = priors[at]; extra = { sameRef: { word, guessed: priors.slice(at + 1).some((p) => STATUTE.test(p)) } }; }
-        else if (STATUTE.test(last)) { name = last + (rule ? '시행규칙' : '시행령'); extra = { sameRef: { word, guessed: true } }; }
+        else if (!reg && STATUTE.test(last)) { name = last + (rule ? '시행규칙' : '시행령'); extra = { sameRef: { word, guessed: true } }; }
         else continue;
         via = `“${word}”`;
       }
@@ -531,6 +534,29 @@ export function citedLaws(ordinance) {
   return out;
 }
 
+/**
+ * 시행규칙이 정하지 않고 쓴 약칭(“영 제2조제8항”) — 본 조례가 정한 뜻으로 읽는다(2026. 12. 25.)
+ *   충청북도 외국인투자유치 조례 시행규칙 제10조: 본 조례의 “영”은 「외국인투자 촉진법 시행령」인데 규칙에는 정의가 없어 틀린 항 번호를 놓쳤다.
+ * 짐작이라 guessed로 표시한다(‘고쳐야 함’으로 띄우지 않는다)
+ */
+const LOOSE_ALIAS = /(?<![가-힣「”“"])(?<!(?:같은|동|이|위|본|그|해당|관계)\s*)(법|영)\s*(?=제\s?\d+조)/g;
+export function looseAliases(ord) {
+  const used = new Set(ord.articles.flatMap((a) => [...String(a.text ?? '').matchAll(LOOSE_ALIAS)].map((m) => m[1])));
+  if (!used.size) return [];
+  const own = collectAliases(ord.articles, ord.name);
+  return [...used].filter((w) => !own.has(w));
+}
+export function inheritedCites(ord, parent, words = looseAliases(ord)) {
+  const from = collectAliases(withPlainQuotes(parent).articles, parent.name);
+  const defs = words.filter((w) => from.has(w)).map((w) => `「${from.get(w)}」(이하 “${w}”이라 한다)`);
+  if (!defs.length) return [];
+  const HEAD = '(본 조례의 약칭)';
+  const show = new Map(citedLaws(parent).map((c) => [c.name, c.display]));
+  return citedLaws({ ...ord, articles: [{ label: HEAD, title: '', text: defs.join(', ') }, ...ord.articles] })
+    .filter((c) => c.article.label !== HEAD && words.some((w) => c.via === `약칭 “${w}”`))
+    .map((c) => ({ ...c, display: show.get(c.name) ?? c.display, sameRef: { word: c.via.match(/“(.+)”/)[1], guessed: true } }));
+}
+
 // 낫표 없이 적은 인용 — “지방공기업법 제35조에 따른”(옛 조례에 많다)
 const BARE_END = /(?:법|법률|령|시행규칙|규정)(?=\s*제\s*\d+\s*조)/g;
 export const hasBareCite = (text) => String(text ?? '').replace(/「[^」]*」/g, (m) => ' '.repeat(m.length)).search(BARE_END) >= 0;
@@ -540,7 +566,8 @@ export const hasBareCite = (text) => String(text ?? '').replace(/「[^」]*」/g
  * @returns citedLaws와 같은 꼴 + bare: true (판정에서 ‘고쳐야 함’으로 올리지 않는다)
  */
 export function unquotedCites(articles, known) {
-  const names = [...known.keys()].filter((n) => n.length >= 5 && /(?:법|법률|령|시행규칙|규정)$/.test(n)).sort((a, b) => b.length - a.length);
+  known = new Map([...['민법', '형법', '상법'].map((n) => [n, n]), ...known]); // 짧아도 다른 이름과 헷갈리지 않는 기본법(앞에 한글이 붙으면 아래에서 뺀다)
+  const names = [...known.keys()].filter((n) => (n.length >= 5 || /^(?:민|형|상)법$/.test(n)) && /(?:법|법률|령|시행규칙|규정)$/.test(n)).sort((a, b) => b.length - a.length);
   const out = [];
   for (const art of articles) {
     const text = art.text.replace(/「[^」]*」/g, (m) => ' '.repeat(m.length)); // 낫표 안은 citedLaws가 읽는다(자리는 그대로)

@@ -32,6 +32,20 @@ const places = (rows) => rows.reduce((n, r) => n + (r.units?.length || 1), 0);
 
 const safe = safeFileName;
 
+/**
+ * 이름이 바뀌며 뒤 조사도 달라지는 곳(“「○○법」과” → “「○○ 특례」와”)은 조사까지 적은 행으로 나눈다 —
+ * 이름만 적으면 별표대로 고친 글이 “「○○ 특례」과”가 된다(2026. 12. 25.)
+ */
+export function josaRows(row, edits) {
+  const own = edits.filter((e) => row.units.includes(e.target) && e.find?.startsWith(`「${row.from}」`) && e.replace?.startsWith(`「${row.to}」`) && /^[가-힣]{1,3}$/.test(e.find.slice(row.from.length + 2)));
+  if (!own.length) return [row];
+  const by = new Map();
+  for (const e of own) (by.get(e.find) ?? by.set(e.find, { ...row, units: [], cells: [e.find, e.replace] }).get(e.find)).units.push(e.target);
+  // 같은 자리에 조사가 그대로인 곳도 있으면 이름만 적은 행도 남긴다
+  const rest = row.units.filter((u) => !own.some((e) => e.target === u) || edits.some((e) => e.target === u && e.find === `「${row.from}」`));
+  return [...(rest.length ? [{ ...row, units: rest }] : []), ...by.values()];
+}
+
 /** 검진 결과 → 정비 행 [{ ordinance, kind(조례|규칙), units, from, to, fixKind, note }] — 실제 조문에서 그 이름이 나오는 곳만 */
 async function bulkRows(checkup) {
   const { groups, manual } = planCheckupFixes(checkup); // 인용 이슈 + 옛 중앙부처 이름(하나로 이어진 개편)
@@ -40,7 +54,7 @@ async function bulkRows(checkup) {
   for (const { ordinance, fixes } of groups) {
     let st;
     try { st = structureOrdinance(await getOrdinance(ordinance.mst), { glued: true }); } catch (e) { failed.push({ ordinance, error: e.message }); continue; }
-    const { used } = editsFor(st, fixes);
+    const { used, edits } = editsFor(st, fixes);
     const other = manual.filter((m) => m.ordinance.mst === ordinance.mst);
     for (const u of used) {
       const c = cautionOf(u, other);
@@ -50,7 +64,10 @@ async function bulkRows(checkup) {
       const note = sure ? (c ? `${KIND_LABEL[u.kind]} · 확인 필요(${c.tag})` : KIND_LABEL[u.kind]) : `${KIND_LABEL[u.kind]} · 확인 필요`;
       const caution = c?.text ?? (sure ? null : `「${u.to}」${iGa(u.to)} 맞는지 확인하세요 — 이름이 아주 닮은 현행 명칭으로 고친 것입니다`);
       // “현행” 칸은 조례에 실제로 적힌 글자 — 곳마다 다르게 적혔으면 행을 나눈다
-      for (const w of writtenForms(u)) rows.push({ ordinance: { ...ordinance, name: st.name }, kind: /규칙$/.test(st.name) ? '규칙' : '조례', units: w.units, from: w.from, to: u.to, fixKind: u.kind, note, caution });
+      for (const w of writtenForms(u)) {
+        const row = { ordinance: { ...ordinance, name: st.name }, kind: /규칙$/.test(st.name) ? '규칙' : '조례', units: w.units, from: w.from, to: u.to, fixKind: u.kind, note, caution };
+        rows.push(...josaRows(row, edits));
+      }
     }
   }
   rows.sort((a, b) => a.ordinance.name.localeCompare(b.ordinance.name, 'ko'));
@@ -102,7 +119,7 @@ export function bulkDoc(rows, kind, home) {
   const table = [['연번', '자치법규명', '조ㆍ항ㆍ호', '현  행', '개  정', '비 고']];
   // 낫표 누락은 적힌 글자 그대로(「…법률 제38조 → 「…법률」 제38조)
   const cite = (r, n) => (r.fixKind === 'bracket' ? n : r.fixKind === 'ministry' || r.fixKind === 'joHo' ? `“${n}”` : `「${n}」`);
-  rows.forEach((r, i) => table.push([String(i + 1), r.ordinance.name, r.units.join(', '), cite(r, r.from), cite(r, r.to), r.note]));
+  rows.forEach((r, i) => table.push([String(i + 1), r.ordinance.name, r.units.join(', '), r.cells ? `“${r.cells[0]}”` : cite(r, r.from), r.cells ? `“${r.cells[1]}”` : cite(r, r.to), r.note]));
   const annex = {
     label: '별표', title: `${subject} 반영을 위한 ${org} ${kind} 정비대상(제2조 관련)`, rows: table,
     widths: [7, 18, 13, 22, 22, 18], // 연번 | 자치법규명 | 조ㆍ항ㆍ호 | 현행 | 개정 | 비고 — 한글 파일은 11pt 표(24차 D6): “연번”이 한 줄에, 법령 이름 칸은 넓게

@@ -466,6 +466,19 @@ export function parseAmendment(given) {
     // 장·절 신설은 본문의 장·절 머리 줄(“제3장의2 소규모공연”)을 조 본문에 넣지 않는다
     const body = takers.some((op) => op.chapter) ? ins.body.filter((l) => !CH_HEAD.test(l)) : ins.body;
     if (takers.length === 1) { takers[0].body = body; continue; }
+    // “제7조의2부터 제8조까지를 각각 다음과 같이 한다.” — 사이의 가지조문(제7조의3)은 지시문만으로 알 수 없고 새 글의 조 머리로 안다(2026. 12. 25.)
+    if (takers.every((op) => op.type === 'rewrite' && !op.part && levelOf(op.loc) === 'jo') && takers.some((op) => /부터.+까지/.test(op.text ?? ''))) {
+      const no = (l) => l.jo * 1000 + (l.joSub || 0), lo = no(takers[0].loc), hi = no(takers.at(-1).loc);
+      for (const line of body) {
+        const lead = leadOf(line);
+        if (lead?.level !== 'jo' || takers.some((op) => leadMatches(lead, op.loc))) continue;
+        const loc = { ...takers[0].loc, jo: lead.jo, joSub: lead.joSub };
+        if (!(no(loc) > lo && no(loc) < hi) || !leadMatches(lead, loc)) continue;
+        const op = { ...takers[0], loc, body: [] };
+        ops.push(op); ins.opIndexes.push(ops.length - 1); takers.push(op);
+      }
+      takers.sort((x, y) => no(x.loc) - no(y.loc));
+    }
     let target = takers[0];
     const DEPTH = { jo: 0, hang: 1, ho: 2, mok: 3 };
     for (const [n, line] of body.entries()) {
