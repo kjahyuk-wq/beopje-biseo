@@ -1581,7 +1581,8 @@ function wordsLevel(t) {
  *   그 밖(“조례로 정한다”, “해당 지방자치단체의 조례”)은 모든 단계
  */
 export function levelOf(s, title = '', context = '') {
-  const norm = (t) => t.replace(/[·,]/g, 'ㆍ').replace(/(?:특별시|광역시)\s*(?:의\s*)?(자치구|군)/g, '$1');
+  // “도시ㆍ군계획조례”의 “시ㆍ군”은 단계 말이 아니다 — 국토계획법 시행령 제72조②ㆍ제114조가 시ㆍ도에서 빠졌다(2026. 12. 26.)
+  const norm = (t) => t.replace(/[·,]/g, 'ㆍ').replace(/도시ㆍ군(?=계획|관리계획|기본계획)/g, '도시').replace(/(?:특별시|광역시)\s*(?:의\s*)?(자치구|군)/g, '$1');
   const n = norm(s);
   const at = n.search(/조례로\s*정/);
   const before = n.slice(Math.max(0, at - 40), at);
@@ -1600,6 +1601,8 @@ export function levelOf(s, title = '', context = '') {
   // (“해당 시장등에게 재교부받아야 한다”처럼 받는 기관은 그 일을 하는 기관일 수 있어 그대로 둔다)
   const via = (t) => t.replace(/[가-힣ㆍ]+(?:을|를)\s*거쳐/g, ' ');
   const found = wordsLevel(n) ?? wordsLevel(via(norm(context)));
+  // 도시ㆍ군계획조례는 시ㆍ군도 둔다(“…ㆍ시 또는 군의 도시ㆍ군계획조례”) — 기초 몫은 늘 살리고 광역 몫인지만 앞뒤 말로 가린다
+  if (/도시(?:ㆍ군)?계획\s*조례/.test(n)) return { up: found?.up ?? true, low: true };
   if (found) return found;
   if (/광역/.test(title)) return { up: true, low: false };
   return { up: true, low: true };

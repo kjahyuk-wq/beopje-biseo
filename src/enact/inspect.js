@@ -161,6 +161,7 @@ export async function inspectDraft(read, { home = getHome(), regions, log = () =
     addenda: read.addenda.map(curlyQuotes),
     annexes: (read.annexes ?? []).map((x) => ({ ...x, text: curlyQuotes(x.text) })),
     forms: (read.forms ?? []).map((x) => ({ ...x, text: curlyQuotes(x.text) })),
+    chapters: read.chapters ?? [],
     reason: '', mainPoints: [], notes: '', source: 'file',
   };
   log(`읽은 조례안: 「${draft.title}」 ${draft.articles.length}개 조`);

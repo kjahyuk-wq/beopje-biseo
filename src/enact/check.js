@@ -27,6 +27,11 @@ export const NOT_SIGUNGU = '(?!(?!평택시|영도구)[가-힣]*(?:도시|택시
 export const REGION_NAMES = new RegExp(`(?:${SIDO.join('|')})(?:\\s*${NOT_SIGUNGU}[가-힣]{1,4}[시군구](?![가-힣]))?|[가-힣]{1,3}(?:시(?=장)|군(?=수)|구(?=청장))|${NOT_SIGUNGU}[가-힣]{2,3}[시군](?=\\s)`, 'g');
 export const HEADS = /@?(?:도지사|시장|군수|구청장|장)(?![가-힣])|@(?:수|청장)/g;
 
+// 시장ㆍ군수로만 남은 다른 곳 이름(“청주시장은”) — “전통시장은”ㆍ“도매시장은”과 갈리게 실제 이름만 본다
+const CITIES = '수원|성남|의정부|안양|부천|광명|평택|동두천|안산|고양|과천|구리|남양주|오산|시흥|군포|의왕|하남|용인|파주|이천|안성|김포|화성|광주|양주|포천|여주|춘천|원주|강릉|동해|태백|속초|삼척|청주|충주|제천|천안|공주|보령|아산|서산|논산|계룡|당진|전주|군산|익산|정읍|남원|김제|목포|여수|순천|나주|광양|포항|경주|김천|안동|구미|영주|영천|상주|문경|경산|창원|진주|통영|사천|김해|밀양|거제|양산|제주|서귀포|서울|부산|대구|인천|대전|울산|세종';
+const COUNTIES = '연천|가평|양평|홍천|횡성|영월|평창|정선|철원|화천|양구|인제|고성|양양|보은|옥천|영동|증평|진천|괴산|음성|단양|금산|부여|서천|청양|홍성|예산|태안|완주|진안|무주|장수|임실|순창|고창|부안|담양|곡성|구례|고흥|보성|화순|장흥|강진|해남|영암|무안|함평|영광|장성|완도|진도|신안|의성|청송|영양|영덕|청도|고령|성주|칠곡|예천|봉화|울진|울릉|의령|함안|창녕|남해|하동|산청|함양|거창|합천|기장|달성|군위|강화|옹진|울주';
+const LOCAL_CHIEF = new RegExp(`(?<![가-힣ㆍ·])(?:(${CITIES})시장|(${COUNTIES})군수)(?=(?:은|는|이|가|에게|의|을|를)\\s)`, 'g');
+
 /**
  * 우리 기관 것이 아닌 시ㆍ도 이름과 단체장(“서울특별시장은”, “충청북도에 거주하는”, 광역시 안의 “도지사는”).
  * 「…」 안의 이름, 기관ㆍ단체 이름의 앞부분(“충청북도교육청”), 여러 시ㆍ도를 나란히 적은 것(“대전광역시ㆍ세종특별자치시”)은 뺀다 — 협약ㆍ권역 조례의 제 글이다
@@ -42,6 +47,10 @@ export function otherRegionNames(draft, home) {
       for (const m of text.matchAll(new RegExp(`(?<![가-힣ㆍ·])${name}(장|지사)?(?:은|는|이|가|에|의|을|를)(?=\\s)`, 'g'))) if (!/[ㆍ·,]\s*$|(?:과|와|및|또는)\s*$/.test(text.slice(0, m.index))) hits.add(m[0].replace(/(?:은|는|이|가|에|의|을|를)$/, ''));
     }
     if (!/도$/.test(own) && /(?<![가-힣ㆍ·])도지사(?:는|가|의|에게)/.test(text)) hits.add('도지사');
+    // “서울특별시 마을정원위원회를 둔다” — 이름 뒤에 조사 없이 기구가 이어진 것
+    for (const name of SIDO) if (!own.startsWith(name) && OLD_SIDO[name] !== own) for (const m of text.matchAll(new RegExp(`(?<![가-힣ㆍ·])${name}\\s*[가-힣]{2,20}(?:위원회|협의회|심의회)(?=(?:\\([^)]*\\))?\\s*(?:를|을)\\s*(?:둔다|둘\\s*수|설치))`, 'g'))) hits.add(m[0]);
+    // 시ㆍ군을 둔 도는 관할 시장ㆍ군수를 적을 수 있고, 광역시도 관할 군이 있다 — 도는 보지 않고, 광역시는 시장만
+    if (!(home.level === 'sido' && /도$/.test(own))) for (const m of text.matchAll(LOCAL_CHIEF)) if (!`${home.org ?? own}`.includes(m[1] ?? m[2]) && (m[1] || home.level !== 'sido') && !/[ㆍ·,]\s*$|(?:과|와|및|또는)\s*$/.test(text.slice(0, m.index))) hits.add(m[0]);
     if (hits.size) out.push({ title: `다른 지자체의 이름이 있습니다(${[...hits].join(', ')})`, detail: `우리 기관은 ${home.org}입니다 — 다른 곳 조례에서 옮긴 글이면 고치고, 뜻이 있어 적은 것이면 그대로 두세요`, article: a.label ?? joName(a) });
   }
   return out;
@@ -747,6 +756,31 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       if (Number.isNaN(+t) || t.toISOString().slice(0, 10) !== iso) add('error', '시행일이 달력에 없는 날짜입니다', d[0], '부칙');
       else if (iso < kstToday()) add('warn', '시행일이 이미 지났습니다', d[0], '부칙');
     }
+  }
+  // 시행일이 서로 다름 — “이 조례는 공포한 날부터 시행한다.”와 “이 조례는 2027년 7월 1일부터 시행한다.”가 함께 있는 것. 조별 시행일(“다만, 제5조는 …”)은 뺀다(2026. 12. 26.)
+  if (Array.isArray(draft.addenda)) {
+    const days = new Set();
+    for (const [i, l] of draft.addenda.flatMap((x) => String(x).split('\n')).entries()) {
+      if (i && /^\s*부\s*칙\s*[<〈＜(\[]/.test(l)) break; // 종전 부칙이 이어 붙은 안
+      for (const m of l.matchAll(/(?:^|[\s)①-⑳.])이\s*(?:조례|규칙)(?:안)?는\s*([^.]*(?:\d+\s*\.[^.]*)*?)(?:부터|에)\s*시행(?:한다|하되)/g)) days.add(m[1].replace(/\s/g, ''));
+    }
+    if (days.size > 1) add('warn', '시행일이 서로 다릅니다', `${[...days].join(' / ')} — 하나로 맞추고, 조마다 다르면 “다만, 제○조는 …부터 시행한다.”로 적으세요`, '부칙');
+  }
+  // 같은 조 제목이 둘 이상 — 장ㆍ절로 나눈 안은 장마다 같은 제목(“구성”ㆍ“설치”)을 쓰므로 참고로만(2026. 12. 26.)
+  {
+    const same = new Map();
+    for (const a of draft.articles) if (!a.deleted && compact(a.title ?? '')) { const k = compact(a.title); same.set(k, [...(same.get(k) ?? []), joName(a).replace(/\(.*$/, '')]); }
+    if (!draft.chapters?.length) for (const [k, l] of same) if (new Set(l).size > 1) add('info', `조 제목이 같은 조가 있습니다(${l.join(', ')})`, `“${draft.articles.find((a) => compact(a.title ?? '') === k).title}” — 내용을 알 수 있게 제목을 나누세요`, l[1]);
+  }
+  // 본문이 가리킨 별표가 올린 파일에 없음 — 「법령」ㆍ법ㆍ영의 별표는 이 안의 것이 아니다(2026. 12. 26.)
+  if (draft.source === 'file' && Array.isArray(draft.annexes)) {
+    const have = new Set(draft.annexes.map((x) => compact(x.label ?? '').match(/별표(\d*(?:의\d+)?)/)?.[1] ?? '')), miss = new Map();
+    for (const a of draft.articles) for (const m of String(a.text ?? '').matchAll(/별표\s*(\d+(?:의\s*\d+)?)?/g)) {
+      const no = compact(m[1] ?? '');
+      if (/(?:」|법|영|시행령|시행규칙|규칙|조례|기준|규정)(?:\([^)]*\))?\s*(?:(?:제\d+조(?:의\d+)?|제\d+항|제\d+호)\s*)*(?:및\s*)?(?:관련\s*)?\[?$/.test(a.text.slice(0, m.index))) continue;
+      if (!have.has(no) && !(no === '' && have.has('1')) && !(no === '1' && have.has(''))) miss.set(`별표${no ? ` ${no}` : ''}`, joName(a));
+    }
+    if (miss.size) add(have.size ? 'warn' : 'info', `올린 파일에 없는 별표를 가리킵니다(${[...miss.keys()].sort((x, y) => x.localeCompare(y, 'ko', { numeric: true })).join(', ')})`, '별표를 함께 붙였는지, 번호가 맞는지 확인하세요', [...miss.values()][0]);
   }
   // 부칙 조 번호 겹침ㆍ건너뜀(“제1조(시행일)” 둘). 다른 자치법규를 고치는 글(“제9조를 다음과 같이 한다.” 뒤)과 종전 부칙이 함께 붙은 안은 세지 않는다
   if (Array.isArray(draft.addenda)) {
