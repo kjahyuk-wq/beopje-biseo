@@ -2869,6 +2869,8 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
         if (purpose && [...(purposeOrds.get(family(r.law.name)) ?? [])].some((m) => (titlesOf.get(m) ?? []).some((c) => samePurpose(purpose, c.lead, r.law.name)))) { covered.add(ck); continue; }
         // “처우 개선을 위하여 「해남군 각종 위원회 구성 및 운영 조례」에 따라 위원회를 설치·운영할 수 있다” — 위원회를 다른 조례에 맡겨 두었다.
         // 그 조례에 이 위원회가 있는지는 프로그램이 이름으로 가릴 수 없어 담당자 확인으로 돌린다
+        // 다른 위원회 조례의 기능 조가 이 법의 심의사항을 맡았으면 대신하게 한 것 — 「대전광역시 사회보장위원회 운영 조례」 제2조 “「국민기초생활 보장법 시행령」 제29조제1항에 해당하는 사항”(2026. 12. 26.)
+        if (d.substitutable && [...(citingOrds.get(family(r.law.name)) ?? [])].some((m) => (artHeads.get(m) ?? []).some(([, t], i) => /기능|심의\s*사항|업무/.test(t ?? '') && ((x) => /위원회/.test(x) && /심의|자문|의결/.test(x) && x.includes(nameKey(r.law.name.replace(/\s*시행(?:령|규칙)$/, ''))))((artsOf.get(m) ?? [])[i] ?? '')))) { covered.add(ck); continue; }
         if (d.substitutable && bodies.length) {
           const core2 = compact(bodies[0]).replace(/(?:위원회|협의회)$/, '').replace(/^(?:지방|지역)/, '').slice(0, 2);
           const ref = [...(purposeOrds.get(family(r.law.name)) ?? [])].flatMap((m) => artsOf.get(m) ?? [])

@@ -284,7 +284,10 @@ export function selfCheck(draft, refs) {
       const push = (lv, law, detail, why = '') => res['1'].found.push({ article, detail, law, lv, ...(why ? { why } : {}) });
       const low = (law, main, how, why) => push(3, law, `${main} — ${how}`, why);
       const L0 = lawsNamed[0];
-      if (!existing) push(2, L0, `목적 조에 ${named.length ? '“위임”이라는 말이' : `「${L0}」 이름이`} 없습니다 — ${say(L0)}`);
+      // 위임 조항이 아닌 조로만 부른 법(“「지방재정법」 제17조제1항에 따라 지원”)은 이 조례의 위임 근거가 아니다 — 새 초안도 참고로(2026. 12. 26.)
+      const borrowed = (law) => { const used = citedIn(all, law, abbrs); return used.size > 0 && !deleg.some((d) => d.law === law && used.has(d.label)); };
+      if (!existing && !named.length && lawsNamed.every(borrowed)) low(L0, `목적 조에 「${L0}」 이름이 없지만, 이 안은 그 법의 위임 조항이 아닌 조만 인용했습니다`, '법의 위임 없이 만든 자치법규라면 그대로 두어도 됩니다. 위임받아 만든 것이면 위임한 조를 인용하세요.', '위임 조항이 아닌 조만 인용함');
+      else if (!existing) push(2, L0, `목적 조에 ${named.length ? '“위임”이라는 말이' : `「${L0}」 이름이`} 없습니다 — ${say(L0)}`);
       else if (named.length) {
         // 목적 조에 그 법 이름이 이미 있다 — “제○조에 따른”, “규정에 의하여”처럼 근거를 밝혔거나 이름을 적어 둔 것(전수 점검 원인 C)
         const withJo = new RegExp(`「\\s*${esc(named[0]).replace(/\s+/g, '\\s*')}[^」]*」\\s*제\\s*\\d+\\s*조`).test(pText);
@@ -332,7 +335,8 @@ export function selfCheck(draft, refs) {
     if (related.length && res['2'].found.some((x) => x.lv !== 3)) set('2', 'N');
     else if (related.length) set('2', null, '법령이 조례에 맡긴 문장이 있지만 이 규칙의 일이 아닐 수 있어 참고로 두었습니다 — 담당자가 확인하세요.');
     else set('2', null, '인용한 상위법 조에 조례 위임이 있지만 이 규칙의 제명과 다른 일로 보입니다 — 담당자가 확인하세요.');
-  } else set('2', 'Y', '상위법이 조례로 정하라고 한 사항을 조례(안)로 정합니다.');
+  } else if (!existing && res['1'].found.length && res['1'].found.every((x) => x.why === '위임 조항이 아닌 조만 인용함')) set('2', null, '이 안이 인용한 조는 조례로 정하라는 위임 조항이 아닙니다 — 위임조례가 아니면 해당 없음입니다.');
+  else set('2', 'Y', '상위법이 조례로 정하라고 한 사항을 조례(안)로 정합니다.');
 
   // 3. 포괄적 재위임 — 위임받은 조의 “…에 필요한 사항은 규칙으로 정한다”
   const REDELEG = /사항은\s*(?:[가-힣ㆍ]+\s*){0,2}?규칙으로\s*정(?:한다|할\s*수\s*있다)/;

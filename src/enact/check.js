@@ -806,6 +806,49 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     }
   }
 
+  // (현행 조례에도 흔한 문장 다듬기라 참고로)
+  // 약칭을 정하기 전에 씀 — 제3조에서 “지원위원회(이하 “위원회”라 한다)”로 정했는데 제2조에서 이미 “위원회는”이라고 적은 것(2026. 12. 26.)
+  {
+    const live = draft.articles.filter((a) => !a.deleted), done = new Set();
+    const plain = (t) => String(t ?? '').replace(/「[^」]*」|“[^”]*”|\([^()]*\)/g, (x) => ' '.repeat(x.length));
+    live.forEach((a, i) => {
+      for (const m of String(a.text ?? '').matchAll(/\(\s*이하\s*(?:이\s*조례에서\s*)?[“"‘']([가-힣]{2,12})[”"’']\s*(?:이)?라\s*한다\s*\)/g)) {
+        const term = m[1];
+        if (done.has(term)) continue;
+        done.add(term);
+        // 기관ㆍ위원회ㆍ계획 이름만 — “공무원”ㆍ“사업”ㆍ“당사자”는 약칭으로 정하기 전에도 보통말로 쓴다. 전통시장 조례의 “시장”은 장터다
+        if (!/^(?:시장|도지사|군수|구청장)$|(?:위원회|협의회|심의회|센터|계획)$/.test(term) || (term === '시장' && /시장|상점가/.test(draft.title ?? ''))) continue;
+        const use = new RegExp(`(?:^|[\\s)①-⑳])${term}(?:은|는|이|가|을|를|의|에게|에)(?=\\s)`);
+        const at = [...live.slice(0, i).filter((x) => !/목적|정의/.test(x.title ?? '')), { ...a, text: a.text.slice(0, m.index) }].find((x) => use.test(plain(x.text)));
+        if (at) add('info', `약칭 “${term}”${eulReul(term)} 정하기 전에 썼습니다 — 처음 쓰는 곳에서 정하세요`, `${joName(a)}에서 정함`, joName(at));
+      }
+    });
+  }
+
+  // 위원 수ㆍ임기ㆍ정족수가 조마다 다름 — 위원회를 하나만 두는 안에서만 맞댄다(둘 이상이면 서로 다른 것이 당연하다, 2026. 12. 26.)
+  {
+    const sents = draft.articles.filter((a) => !a.deleted).flatMap((a) => String(a.text ?? '').split(/\n|(?<=다\.)\s*/).map((s) => ({ s, at: joName(a) })));
+    const size = [], term = [], quorum = [];
+    const bodies = new Set(draft.articles.flatMap((a) => [...String(a.title ?? '').replace(/\s/g, '').matchAll(/[가-힣]*?(?:위원회|협의회|심의회|협의체|자문단|추진단)/g)].map((m) => m[0])));
+    for (const { s, at } of sents) {
+      for (const m of s.matchAll(/([가-힣]*(?:위원회|협의회|심의회|협의체|자문단|추진단))(?:를|을)\s*(?:둔다|둘\s*수|설치)/g)) bodies.add(m[1]);
+      const n = s.match(/([가-힣]*(?:위원회|협의회|심의회|협의체|자문단|추진단))(?:은|는|의\s*위원은)\s[^.]{0,20}?위원장[^.]{0,40}?포함(?:하여|한)\s*(?:\d+\s*명\s*이상\s*)?(\d+)\s*명\s*(?:이내|이하)/);
+      if (n) { size.push({ v: `${n[2]}명`, at }); bodies.add(n[1]); }
+      const t = s.match(/((?:위촉|민간|당연)?(?:직|된)?\s*위원)(?:의)?\s*임기는\s*(\d+)\s*년/);
+      if (t && !/보궐|전임/.test(s.slice(0, t.index))) term.push({ k: compact(t[1]), v: `${t[2]}년`, at });
+      const q = s.match(/재적\s*위원\s*(과반수|\d+분의\s*\d+\s*이상|전원)의?\s*출석으로\s*개의/);
+      if (q && !/해임|해촉|제명|개정/.test(s)) quorum.push({ v: compact(q[1]), at });
+    }
+    const names = new Set([...bodies].map((b) => b.replace(/^.*(?=위원회|협의회|심의회|협의체|자문단|추진단)/, '')));
+    const subs = [...bodies].filter((b) => b !== [...names][0]);
+    if (names.size === 1 && subs.length <= 1 && !sents.some(({ s }) => /(?:소|분과|실무|전문)\s*(?:위원회|협의회)/.test(s))) {
+      const clash = (what, list) => { const vs = new Map(list.map((x) => [x.v, x.at])); if (vs.size > 1) add('warn', `${what}가 조마다 다릅니다(${[...vs].map(([v, at]) => `${at} ${v}`).join(', ')})`, '하나로 맞추세요', list.at(-1).at); };
+      clash('위원 수', size);
+      for (const k of new Set(term.map((x) => x.k))) clash(`${k} 임기`, term.filter((x) => x.k === k));
+      clash('개의 정족수', quorum);
+    }
+  }
+
   // 목적 조항에서 약칭을 정함 — “목적조항에서는 약칭을 사용하지 않기로 한다”(길라잡이 414쪽 4. 가. 2)). 확인으로
   {
     const p = draft.articles.find((a) => !a.deleted && /목적/.test(a.title ?? ''));

@@ -51,3 +51,27 @@ test('공통 틀 입법예고도 공고일의 해와 달을 돌려준다', () =>
   const n = buildNotice({ lawName: '충청북도 시험 조례', billTitle: '충청북도 시험 조례안', mode: 'enact', org: '충청북도', reason: '가', mainPoints: ['나'], noticeDate: '2027-01-05' });
   assert.deepEqual([n.year, n.month], [2027, 1]);
 });
+
+test('약칭을 정하기 전에 쓴 것 — 정한 뒤에 쓰거나 목적 조에 쓴 것, 보통말은 아니다', async () => {
+  const early = async (l) => (await run(l)).some((x) => /정하기 전에 썼습니다/.test(x));
+  const make = '시장은 마을정원위원회(이하 “위원회”라 한다)를 둔다.';
+  assert.equal(await early(['위원회는 계획을 심의한다.', make]), true);
+  assert.equal(await early([make, '위원회는 계획을 심의한다.']), false);
+  assert.equal(await early(['공무원은 따른다.', '시 소속 공무원(이하 “공무원”이라 한다)을 말한다.']), false);
+});
+
+test('위원 수ㆍ임기ㆍ개의 정족수가 조마다 다르면 짚는다 — 위원회가 둘이면 맞대지 않는다', async () => {
+  const clash = async (l) => (await run(l)).filter((x) => /조마다 다릅니다/.test(x)).length;
+  const a = '위원회는 위원장 1명을 포함하여 15명 이내의 위원으로 구성한다.\n위촉위원의 임기는 2년으로 한다.\n회의는 재적위원 과반수의 출석으로 개의한다.';
+  const b = '위원회는 위원장 1명을 포함하여 20명 이내의 위원으로 구성한다.\n위촉위원의 임기는 3년으로 한다.\n회의는 재적위원 3분의 2 이상의 출석으로 개의한다.';
+  assert.equal(await clash(['시장은 정원위원회를 둔다.', a, b]), 3);
+  assert.equal(await clash(['시장은 정원위원회를 둔다.', a, `${a}\n보궐위원의 임기는 1년으로 한다.`]), 0);
+  assert.equal(await clash(['시장은 정원위원회를 둔다.', a, '시장은 심사위원회를 둔다.', b]), 0);
+});
+
+test('위임 조항이 아닌 조만 인용한 새 초안 — 1번은 참고, 2번은 단정하지 않는다', () => {
+  const laws = [{ name: '지방재정법', provisions: [{ label: '제39조', text: '⑤ 필요한 사항은 조례로 정한다.', delegation: ['⑤ 필요한 사항은 조례로 정한다.'] }] }];
+  const go = (cite) => { const r = selfCheck({ title: '대전광역시 시험 조례', articles: [{ jo: 1, joSub: 0, title: '목적', text: '이 조례는 정원에 필요한 사항을 규정함을 목적으로 한다.' }, { jo: 2, joSub: 0, title: '지원', text: `시장은 「지방재정법」 ${cite}에 따라 지원할 수 있다.` }] }, { laws, home: '대전광역시' }).items; const at = (n) => r.find((x) => String(x.no) === n); return [at('1').found.map((f) => f.lv), at('2').answer]; };
+  assert.deepEqual(go('제17조제1항'), [[3], null]);
+  assert.deepEqual(go('제39조제5항'), [[2], 'Y']);
+});
