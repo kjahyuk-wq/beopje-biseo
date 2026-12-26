@@ -13,7 +13,8 @@
 import { lawKey, findLaw, listOrgOrdinances, getOrdinance, searchOrdinanceCandidates, lawOc, REGIONS } from '../law/api.js';
 import { currentRemote } from '../context.js';
 import { citedLaws } from '../impact/citations.js';
-import { locText } from '../checkup/index.js';
+import { locText, locIssue } from '../checkup/index.js';
+import { rangeOf } from './verify.js';
 import { batchResult } from '../checkup/stats.js';
 import { homeOnly } from '../home.js';
 import { compact } from '../bill/text.js';
@@ -195,6 +196,11 @@ export async function ordinanceImpact(args, api = DEFAULT_API) {
       const last = law.articles.reduce((m, a) => Math.max(m, a.jo || 0), 0);
       about = [about, `「${law.name}」에는 제${want.jo}조${want.joSub ? `의${want.joSub}` : ''}가 없습니다(제${last}조까지 있음). 조 번호를 확인하세요. 아래는 이 번호로 인용한 자치법규만입니다.`].filter(Boolean).join(' ');
       groups = groups.filter((g) => g.cites.length);
+    } else if (want && (want.hang || want.ho) && law.structure) {
+      // 조는 있는데 그 항ㆍ호가 없거나 삭제된 것도 알린다 — 전에는 조 전체를 인용한 곳만 말없이 내주었다(2026. 12. 26.)
+      const t = locIssue(law, want);
+      if (t === 'missingPart') about = [about, `「${law.name}」에 ${want.label}${want.ho ? '가' : '이'} 없습니다. ${rangeOf(law, want, t)} 번호를 확인하세요. 아래는 그 조를 통째로 인용했거나 이 번호로 인용한 자치법규입니다.`].filter(Boolean).join(' ');
+      else if (t === 'deletedPart') about = [about, `「${law.name}」 ${want.label}${want.ho ? '는' : '은'} 삭제되었습니다. 아래는 그 조를 통째로 인용했거나 이 번호로 인용한 자치법규입니다.`].filter(Boolean).join(' ');
     }
     let more = [];
     if (others) { try { more = await otherRegions(home, law, want, others, api); } catch { more = null; } }

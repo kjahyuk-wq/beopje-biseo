@@ -350,6 +350,18 @@ export function billTextPlaces({ mainPoints = [], reason = '', summary = '' } = 
   return out.filter((x) => { const k = `${x.where}|${x.place}|${x.kind}`; if (seen.has(k) || (x.kind === 'missing' && goneAt.has(`${x.where}|${sq(x.place)}`))) return false; seen.add(k); return true; });
 }
 
+/** 제정안ㆍ전부개정안의 의안 글이 안에 없는 조ㆍ항을 말하는 곳 — articles(삭제 조 제외)와 그 조를 parseArticle로 읽은 parsed. 항 표시가 없는 조의 “제1항”은 넘긴다(2026. 12. 26.) */
+export function enactTextPlaces({ articles, parsed, mainPoints = [], reason = '' }) {
+  const places = new Set();
+  articles.forEach((a, i) => {
+    if (a.deleted) return;
+    const jo = `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`, hangs = (parsed[i]?.units ?? []).filter((u) => u.level === 'hang').map((u) => u.loc.hang);
+    places.add(jo);
+    for (const h of hangs.length ? hangs : [1]) places.add(`${jo}제${h}항`);
+  });
+  return billTextPlaces({ mainPoints, reason }, places).map((x) => ({ ...x, jo: x.place.match(/^제\d+조(?:의\d+)?/)?.[0] ?? '', hang: x.place.match(/^제\d+조(?:의\d+)?제\d+항/)?.[0] ?? '' }))
+    .filter((x) => x.jo && (!places.has(x.jo) || (x.hang && !places.has(x.hang)))).map((x) => ({ ...x, at: places.has(x.jo) ? x.hang : x.jo }));
+}
 export const billTextPlaceLine = (x) => (x.kind === 'gone'
   ? `${x.where}에 빠진 지시(${x.place})의 내용이 남아 있습니다 — “${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}”. 개정문에 없는 내용이니 의안 글에서 고치세요`
   : `${x.where}${iGa(x.where)} ${x.place}${eulReul(x.place)} 말하는데 개정 뒤 조문에 그 자리가 없습니다 — “${x.text.slice(0, 60)}${x.text.length > 60 ? '…' : ''}”. 의안 글을 고치세요`);

@@ -200,7 +200,7 @@ function evidenceOf(law, loc) {
   return cut(`${head} ${body}`, 140);
 }
 /** 없는 조·항·호일 때 실제로 있는 범위 */
-function rangeOf(law, loc, type) {
+export function rangeOf(law, loc, type) {
   const s = law.structure ?? {};
   if (type === 'missingArticle') {
     const u = s[`${loc.jo}-${loc.joSub || 0}`];

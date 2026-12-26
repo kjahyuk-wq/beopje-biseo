@@ -10,6 +10,7 @@
  */
 import { enactLines, tidyEnactDraft, composeEnactPackage, writeEnactPackageHwpx } from '../enact-cli.js';
 import { parseArticle } from '../ordinance/structure.js';
+import { enactTextPlaces } from '../ordinance/place-check.js';
 import { searchOwnOrdinances, getLaw, lawKey } from '../law/api.js';
 import { safeFileName } from '../bill/text.js';
 import { validNoticeDate } from '../notice/index.js';
@@ -54,7 +55,8 @@ export function enactDraftOf(args) {
   const objs = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object').map((x) => ({ label: str(x.label), title: str(x.title), text: typeof x.text === 'string' ? x.text : '' })) : []);
   const draft = { ...draft1, annexes: objs(args.annexes), forms: objs(args.forms) };
   const parsed = draft.articles.map((a) => parseArticle({ text: `${joName(a)}(${a.title}) ${a.text}` }));
-  return { draft, lines: enactLines(draft, parsed), chapters: read.chapters ?? [] };
+  const wrong = enactTextPlaces({ articles: draft.articles, parsed, mainPoints: draft.mainPoints ?? [], reason: draft.reason ?? '' });
+  return { draft, lines: enactLines(draft, parsed), chapters: read.chapters ?? [], wrong };
 }
 
 async function enactmentHwpx(args) {
@@ -62,7 +64,7 @@ async function enactmentHwpx(args) {
   const mode = str(args.mode) || '제정';
   if (!MODES.includes(mode)) throw new ToolError(`mode는 ${MODES.join(' 또는 ')}입니다. 일부개정은 write_amendment_hwpx를 쓰세요.`);
   const full = mode === '전부개정';
-  const { draft, lines: body, chapters } = enactDraftOf(args);
+  const { draft, lines: body, chapters, wrong } = enactDraftOf(args);
   const a = args.author && typeof args.author === 'object' ? args.author : {};
   // 담당자 — 받은 칸만(author.json은 읽지 않는다). 비우면 서식의 빈칸(○○)
   const author = Object.fromEntries([['org', a.org], ['dept', a.dept], ['rank', a.rank], ['name', a.name]].map(([k, v]) => [k, str(v)]).filter(([, v]) => v));
@@ -109,6 +111,7 @@ async function enactmentHwpx(args) {
     ...(cost ? cost.out : {}),
     ...(alert ? { 알림: alert } : {}),
     ...(chapters.length ? { 장_제목_알림: `장ㆍ절 제목 ${chapters.length}개는 한글 파일에 넣지 못했습니다. 한글에서 넣어 주세요: ${chapters.slice(0, 10).join(', ')}${chapters.length > 10 ? ' 등' : ''}` } : {}),
+    ...(wrong.length ? { 의안_글_알림: wrong.map((x) => `${x.where}에 적은 ${x.at}이 조문에 없습니다: “${x.text.slice(0, 60)}”. 고친 뒤 다시 만드세요.`.replace(/(조(?:의\d+)?)이 조문/, '$1가 조문')) } : {}),
     담당자_칸: author.dept ? '입법예고문의 담당 부서 칸에 넣은 부서를 썼습니다. 전화·팩스·전자우편은 빈칸(000)입니다.' : '담당 부서를 넣지 않아 입법예고문의 담당자 칸은 빈칸(○○)입니다.',
     ...(givenDate && !noticeDate ? { 날짜_알림: `공고일 “${givenDate}”을(를) 읽지 못해 비워 두었습니다. YYYY-MM-DD로 적어 주세요.` } : {}),
     다음: '조문 점검은 start_draft_check에 같은 글을 넣어 받으세요. 이 도구는 글을 서식에 옮기기만 합니다.',

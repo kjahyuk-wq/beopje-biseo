@@ -14,7 +14,7 @@ import { kstToday } from '../config.js';
 import { resolveHome, getHome } from '../home.js';
 import { checkCitations } from '../ordinance/cite-check.js';
 import { eulReul, euroRo, iGa } from '../ordinance/josa.js';
-import { billTextPlaces } from '../ordinance/place-check.js';
+import { enactTextPlaces } from '../ordinance/place-check.js';
 import { draftDeptNotes } from '../ordinance/dept-name.js';
 import { draftDelegateNotes } from '../ordinance/delegate-head.js';
 
@@ -766,6 +766,15 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     }
     if (days.size > 1) add('warn', '시행일이 서로 다릅니다', `${[...days].join(' / ')} — 하나로 맞추고, 조마다 다르면 “다만, 제○조는 …부터 시행한다.”로 적으세요`, '부칙');
   }
+  // “전항”ㆍ“전조”가 가리킬 앞 항ㆍ조가 없음 — 옮겨 적거나 항을 지우며 남은 것(2026. 12. 26.)
+  draft.articles.forEach((a, i) => {
+    if (a.deleted) return;
+    const t = String(a.text ?? '').replace(/「[^」]*」/g, (x) => ' '.repeat(x.length));
+    for (const m of t.matchAll(/(?<![가-힣])(전항|전조)(?=의|에|과|을|에서|제|\s)/g)) {
+      const before = (t.slice(0, m.index).match(/[①-⑳]/g) ?? []).length;
+      if (m[1] === '전항' ? before < 2 : !draft.articles.slice(0, i).some((x) => !x.deleted)) { add('warn', `“${m[1]}”이 가리킬 앞 ${m[1] === '전항' ? '항' : '조'}이 없습니다 — 가리키려던 번호로 고치세요`.replace('전조”이', '전조”가').replace('앞 조이', '앞 조가'), t.slice(Math.max(0, m.index - 15), m.index + 25).trim(), joName(a)); return; }
+    }
+  });
   // 같은 조 제목이 둘 이상 — 장ㆍ절로 나눈 안은 장마다 같은 제목(“구성”ㆍ“설치”)을 쓰므로 참고로만(2026. 12. 26.)
   {
     const same = new Map();
@@ -1054,10 +1063,9 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
 
   // 주요내용·제정이유가 없는 조를 말하면(“위원회를 설치함(안 제99조)” — 다섯 조뿐인 안) 오류로(전반검토3 Codex 9)
   {
-    const jos = new Set(draft.articles.filter((x) => !x.deleted).map((x) => `제${x.jo}조${x.joSub ? `의${x.joSub}` : ''}`));
-    for (const x of billTextPlaces({ mainPoints: draft.mainPoints ?? [], reason: draft.reason ?? '' }, jos)) {
-      const jo = x.place.match(/^제\d+조(?:의\d+)?/)?.[0];
-      if (jo && !jos.has(jo)) add('error', `${x.where}가 ${jo}를 말하는데 안에 그 조가 없습니다 — 의안 글을 고치세요`, x.text.slice(0, 80), null);
+    for (const x of enactTextPlaces({ articles: draft.articles, parsed, mainPoints: draft.mainPoints ?? [], reason: draft.reason ?? '' })) {
+      if (x.at === x.jo) add('error', `${x.where}가 ${x.jo}를 말하는데 안에 그 조가 없습니다 — 의안 글을 고치세요`, x.text.slice(0, 80), null);
+      else add('warn', `${x.where}가 ${x.at}을 말하는데 안에 그 항이 없습니다 — 의안 글을 고치세요`, x.text.slice(0, 80), null);
     }
   }
 

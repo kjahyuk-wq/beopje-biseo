@@ -56,3 +56,38 @@ test('같은 조 제목과 파일에 없는 별표 — 장으로 나눈 안과 �
   assert.deepEqual(await hit(/없는 별표/, two, file(['별표 1', '별표 2'])), []);
   assert.deepEqual(await hit(/없는 별표/, [['요금', '「주차장법 시행령」 별표 1에 따른다.']], file([])), []);
 });
+
+test('“전항”ㆍ“전조”가 가리킬 앞 항ㆍ조가 없으면 짚는다', async () => {
+  const n = async (a) => (await check(a)).filter((x) => /가리킬 앞/.test(x)).length;
+  assert.equal(await n([['기능', '① 전항에 따라 심의한다.\n② 회의를 연다.']]), 1);
+  assert.equal(await n([['기능', '전항의 계획을 세운다.']]), 1);
+  assert.equal(await n([['기능', '① 계획을 세운다.\n② 전항의 계획을 알린다.']]), 0);
+  assert.equal(await n([['기능', '전조의 계획을 세운다.'], ['운영', '전조의 계획을 세운다.']]), 1);
+  assert.equal(await n([['기능', '안전조치와 완전항해를 돕는다.']]), 0);
+});
+
+test('주요내용이 없는 조ㆍ항을 말하면 점검과 MCP 한글 작성 모두 짚는다', async () => {
+  const a = [['목적', '정원을 가꾼다.'], ['지원', '① 비용을 지원한다.\n② 대상을 정한다.']];
+  const say = async (p) => (await check(a, { mainPoints: [p] })).filter((x) => /의안 글을 고치세요/.test(x)).map((x) => x.split(' ')[0]);
+  assert.deepEqual(await say('비용 지원(안 제9조)'), ['error']);
+  assert.deepEqual(await say('비용 지원(안 제2조제5항)'), ['warn']);
+  assert.deepEqual(await say('비용 지원(안 제2조제2항)'), []);
+  assert.deepEqual(await say('「주차장법」 제12조제2항에 따른 구역 지정(안 제2조)'), []);
+  const { enactDraftOf } = await import('../src/mcp/enact.js');
+  const mcp = (p) => enactDraftOf({ name: '대전광역시 시험 조례', text: '제1조(목적) 정원을 가꾼다.\n제2조(지원) ① 비용을 지원한다.\n② 대상을 정한다.\n부칙\n이 조례는 공포한 날부터 시행한다.', main_points: [p] }).wrong.map((x) => x.at);
+  assert.deepEqual(mcp('비용 지원(안 제9조)'), ['제9조']);
+  assert.deepEqual(mcp('비용 지원(안 제2조제5항)'), ['제2조제5항']);
+  assert.deepEqual(mcp('비용 지원(안 제2조)'), []);
+});
+
+test('영향 조회 — 법에 없는 항ㆍ호와 삭제된 항은 그렇다고 알린다', async () => {
+  const { ordinanceImpact } = await import('../src/mcp/impact.js');
+  const structure = { '12-0': { deleted: false, hangs: { 1: [], 2: ['1', '2'], 3: [] }, deletedParts: ['3-'], moks: {}, texts: {} } };
+  const api = { hasKey: () => false, batchResult: () => null, findLaw: async () => ({ law: { name: '가상정원법', articles: [{ jo: 12, joSub: 0 }], structure } }),
+    listOrgOrdinances: async () => [{ name: '바 조례', mst: '1' }], getOrdinance: async () => ({ name: '바 조례', kind: '조례', link: 'x', articles: [{ label: '제1조', title: '목적', text: '제1조(목적) 이 조례는 「가상정원법」 제12조에 따른다.' }] }) };
+  const say = async (article) => (await ordinanceImpact({ law: '가상정원법', article, jurisdiction: '대전광역시' }, api)).알림;
+  assert.match(await say('제12조제9항'), /제12조제9항이 없습니다\. 제12조는 제3항까지 있습니다/);
+  assert.match(await say('제12조제2항제7호'), /제7호가 없습니다/);
+  assert.match(await say('제12조제3항'), /제12조제3항은 삭제되었습니다/);
+  assert.equal(await say('제12조제2항'), undefined);
+});
