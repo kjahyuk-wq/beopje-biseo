@@ -13,10 +13,15 @@ import { compact, mokNum, escRe as esc } from '../bill/text.js';
 const MOKC = '[가나다라마바사아자차카타파하]';
 // “제10조의 2에 따라”처럼 가지번호를 띄어 쓴 것도 읽는다 — 제10조로 읽어 ‘삭제된 조문’이라 했다(전통시장법 제10조의2 등 전국 27건, 2026. 12. 24.). “제10조의 2배”, “제3조의 4호”는 아니다
 const SPACED_SUB = '(?:\\s+(?=\\d+(?!\\d|\\s*(?:분의|배|개|명|인|회|년|월|일|퍼센트|프로|%|할|종|가지|건|곳|차|호|항|만|천|백|[.,ㆍ·~]\\s*\\d|\\.))))?';
-const LOC = new RegExp(`^제\\s?(\\d+)조(?:의${SPACED_SUB}(\\d+))?(?:\\s*제(\\d+)항)?(?:\\s*제(\\d+)호(?:의(\\d+))?)?(?:\\s*(${MOKC})목)?`);
-const REL_HANG = /^제(\d+)항(?:\s*제(\d+)호(?:의(\d+))?)?/;
-const REL_HO = /^제(\d+)호(?:의(\d+))?/;
-const SAME_JO = /^같은\s*조\s*제(\d+)항(?:\s*제(\d+)호(?:의(\d+))?)?/;
+// 호 번호 — 가지번호는 조처럼 띄어 쓴 것도(“제19호의 9”를 제19호로 읽어 있다고 하던 것, 2026. 12. 25.)
+const HO = `\\s*제(\\d+)호(?:의${SPACED_SUB}(\\d+))?`;
+const LOC = new RegExp(`^제\\s?(\\d+)조(?:의${SPACED_SUB}(\\d+))?(?:\\s*제(\\d+)항)?(?:${HO})?(?:\\s*(${MOKC})목)?`);
+const REL_HANG = new RegExp(`^제(\\d+)항(?:${HO})?(?:\\s*(${MOKC})목)?`);
+const REL_HO = new RegExp(`^${HO}(?:\\s*(${MOKC})목)?`);
+const REL_MOK = new RegExp(`^(${MOKC})목`);
+const SAME_JO = new RegExp(`^같은\\s*조\\s*제(\\d+)항(?:${HO})?(?:\\s*(${MOKC})목)?`);
+// “같은 조 제1호”, “같은 항 제9호” — 없는 호여도 말없이 넘기던 것(2026. 12. 25.)
+const SAME_UP = new RegExp(`^같은\\s*(조|항)\\s*(?=제\\d+호)${HO}(?:\\s*(${MOKC})목)?`);
 const ANNEX = /^별표\s*(\d+)(?:의(\d+))?/;
 const BOUND = new RegExp(`(?:다\\.|[①-⑳㉑-㉟㊱-㊿]|(?<![\\d제])\\d+\\.\\s|${MOKC}\\.\\s)`, 'g');
 
@@ -69,13 +74,17 @@ export function readLocs(s, { markRange = false, cuts = null, base = 0 } = {}) {
         if (alt && alt[0].length === m[0].length - len) loc.alt = toLoc(alt);
       }
     }
-    else if (prev?.jo && (m = rest.match(SAME_JO))) loc = { ...noAlt(prev),hang: +m[1], ho: +(m[2] || 0), hoSub: +(m[3] || 0), mok: 0 };
-    else if (prev?.jo && (m = rest.match(REL_HANG))) loc = { ...noAlt(prev),hang: +m[1], ho: +(m[2] || 0), hoSub: +(m[3] || 0), mok: 0 };
+    else if (prev?.jo && (m = rest.match(SAME_JO))) loc = { ...noAlt(prev),hang: +m[1], ho: +(m[2] || 0), hoSub: +(m[3] || 0), mok: m[4] ? mokNum(m[4]) : 0 };
+    else if (prev?.jo && (m = rest.match(SAME_UP))) loc = { ...noAlt(prev), ...(m[1] === '조' ? { hang: 0 } : {}), ho: +m[2], hoSub: +(m[3] || 0), mok: m[4] ? mokNum(m[4]) : 0 };
+    else if (prev?.ho && prev.mok && (m = rest.match(REL_MOK))) loc = { ...noAlt(prev), mok: mokNum(m[1]) }; // “가목 및 라목”
+    else if (prev?.jo && (m = rest.match(REL_HANG))) loc = { ...noAlt(prev),hang: +m[1], ho: +(m[2] || 0), hoSub: +(m[3] || 0), mok: m[4] ? mokNum(m[4]) : 0 };
     // 항이 없는 조의 호도 이어서 읽는다: “제2조제1호 및 제3호”
-    else if ((prev?.hang || prev?.ho) && (m = rest.match(REL_HO))) loc = { ...noAlt(prev),ho: +m[1], hoSub: +(m[2] || 0), mok: 0 };
+    else if ((prev?.hang || prev?.ho) && (m = rest.match(REL_HO))) loc = { ...noAlt(prev),ho: +m[1], hoSub: +(m[2] || 0), mok: m[3] ? mokNum(m[3]) : 0 };
     if (!loc) break;
     // 범위 “A부터 B까지”의 사이를 채운다 — 조·항·호 어느 단계든 같은 상위 안에서 (가지번호는 알 수 없어 본번호만)
-    if (rangeFrom && !loc.annex) {
+    if (rangeFrom && !loc.annex && rangeFrom.mok && loc.mok) {
+      if (['jo', 'joSub', 'hang', 'ho', 'hoSub'].every((k) => rangeFrom[k] === loc[k])) for (let n = rangeFrom.mok + 1; n < loc.mok; n++) locs.push({ ...noAlt(loc), mok: n, ...(markRange ? { inRange: true } : {}) });
+    } else if (rangeFrom && !loc.annex) {
       const lv = loc.ho ? 'ho' : loc.hang ? 'hang' : 'jo';
       const sameParent = lv === 'jo' ? !rangeFrom.hang && !rangeFrom.ho
         : lv === 'hang' ? rangeFrom.jo === loc.jo && !rangeFrom.ho
@@ -93,7 +102,7 @@ export function readLocs(s, { markRange = false, cuts = null, base = 0 } = {}) {
     rest = rest.replace(/^\s*까지/, ''); // “제10조부터 제12조까지 및 제15조” — 범위 끝 뒤에도 이어진다
     // “제78조의3제1항 각 호 외의 부분 단서 및 제3항”, “제22조제4항 본문 및 제22조의2” — 부분을 적은 말 뒤로도 이어진다(2026. 12. 25.)
     const c = rest.match(/^(?:\s*각\s*[호목](?:\s*외의\s*부분)?)?(?:\s*(?:의\s*)?(?:본문|단서|전단|후단))?\s*(?:,|ㆍ|·|및|또는|와|과)\s*/);
-    if (c && /^\s*(?:제\s?\d|같은\s*조|별표)/.test(rest.slice(c[0].length))) { rest = rest.slice(c[0].length); continue; }
+    if (c && /^\s*(?:제\s?\d|같은\s*[조항]|별표|[가나다라마바사아자차카타파하]목)/.test(rest.slice(c[0].length))) { rest = rest.slice(c[0].length); continue; }
     break;
   }
   return locs;

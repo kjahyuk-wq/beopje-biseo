@@ -1805,7 +1805,10 @@ let starting = false;
 const MAX_PARALLEL = 3; // 서버 MAX_RUNNING과 같게
 async function startJob(title, body) {
   // 두 번 눌림, 같은 일이 이미 도는 중, 3개가 다 찬 경우에는 시작하지 않는다
-  if (starting || pollers.size >= MAX_PARALLEL || [...pollers.values()].some((p) => jobKind(p.type, p.title) === jobKind(body.type, title))) return;
+  if (starting) return;
+  const same = [...pollers.values()].some((p) => jobKind(p.type, p.title) === jobKind(body.type, title));
+  // 단추를 눌렀는데 아무 일도 없으면 고장으로 보인다 — 까닭을 알린다(2026. 12. 25.)
+  if (same || pollers.size >= MAX_PARALLEL) { alert(same ? '같은 일이 진행 중입니다. 끝난 뒤 다시 눌러 주세요.' : `작업은 한 번에 ${MAX_PARALLEL}개까지 할 수 있습니다. 하나가 끝난 뒤 다시 눌러 주세요.`); return; }
   starting = true;
   viewing = null;
   const from = jobFrom = current; // 기다리는 사이 다른 화면의 작업이 jobFrom을 바꿔도 시작한 화면은 그대로

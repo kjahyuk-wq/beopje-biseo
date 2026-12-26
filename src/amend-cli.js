@@ -546,14 +546,14 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   const cover = billCover({
     mode: 'amend', reason: draft.reason, mainPoints, cost: procedure.flags.cost, submitter: admin ? str(draft.submitter) : submitterOf(st.org, notice), council: !admin && !!notice?.council,
     period: admin ? null : { start: notice.start, end: notice.deadline }, noticeLine: !admin, // 예고문과 같은 기간(24차 L15)
-    year: notice.year, regs: kind === '규칙', laws, rule: admin, regulation: procedure.flags.regulation, // 훈령·예규는 실제 학칙·훈령 개정안 꼴(의안번호 표 없음, 개정이유, 라. 기타 1)~6))
+    year: notice.year, regs: kind === '규칙', laws, rule: admin, regulation: procedure.flags.regulation ?? procedure.flags.penalty, // 훈령·예규는 실제 학칙·훈령 개정안 꼴(의안번호 표 없음, 개정이유, 라. 기타 1)~6))
     // _검토필요의 까닭은 앞장(note)에 넣지 않는다 — 정비안 앞장이 한 줄 넘쳐 빈 쪽이 생김(32차 5-2, 10. 28. 한글 실측). 파일 이름·보고서로 알린다
   });
   // 훈령·예규: 번호 줄은 “대전광역시 훈령 제 호”처럼 띄어 쓰고, 대비표는 한 조 한 칸(실제 학칙·훈령 개정안)
   const billDoc = { title, numberLine: `${numberPrefix(st.org)}${admin ? ' ' : ''}${kind} 제        호`, amendLines, addenda: draft.addenda, compareRows, annexPages, ...(admin ? { perJo: true } : {}) };
   // 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안·대비표 + 관계법령)으로 한 파일에 — 나머지 기관은 공통 틀 그대로
   const daejeon = !admin && notice.format === 'daejeon';
-  const sheet = daejeon ? daejeonSheet({ mode: 'amend', kind, reason: draft.reason, mainPoints, laws, cost: procedure.flags.cost, regulation: procedure.flags.regulation, submitter: submitterOf(st.org, notice), year: notice.year, month: notice.month }) : null;
+  const sheet = daejeon ? daejeonSheet({ mode: 'amend', kind, reason: draft.reason, mainPoints, laws, cost: procedure.flags.cost, regulation: procedure.flags.regulation ?? procedure.flags.penalty, submitter: submitterOf(st.org, notice), year: notice.year, month: notice.month }) : null;
   // 약칭(이하 “법”이라 한다)은 조례 어디서든 정할 수 있어 전체 글에서 찾는다
   const withRelated = !admin && !daejeon && hasRelatedLaws(st.org, notice);
   const abbrText = daejeon || admin || withRelated ? [...(st.articles ?? []).flatMap((a) => (a.units ?? []).map((u) => u.text)), ...(cited.texts ?? [])].join('\n') : '';

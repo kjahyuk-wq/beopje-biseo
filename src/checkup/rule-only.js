@@ -66,9 +66,11 @@ export function ruleSentences(ord) {
  */
 export function ruleOnlyCollector() {
   const seen = [];
+  const base = new Map(); // 조례 이름 → 조문 글 — 규칙이 다루는 요금을 본 조례가 이미 정했는지 본다
   return {
     add(ord, meta) {
       try {
+        if (/조례$/.test(meta?.name ?? ord?.name ?? '')) base.set(compact(meta?.name ?? ord.name), (ord.articles ?? []).map((a) => String(a.text ?? '')));
         if (!/규칙$/.test(meta?.name ?? ord?.name ?? '')) return;
         // 의회 회의규칙은 의회 안의 일(「지방자치법」 제83조) — 의원이 발의할 때 적을 것 따위는 주민 의무가 아니다
         if (/의회\s*회의\s*규칙$/.test(meta?.name ?? ord?.name ?? '')) return;
@@ -98,6 +100,9 @@ export function ruleOnlyCollector() {
                 out.push({ law: law.name, label: c.label, title: a.title ?? '', sentence: clip(line, 300), link: law.link ?? '', ruleOnly: { rule: meta.name, mst: meta.mst ?? '', ruleLink: meta.link ?? '', department: meta.department ?? '', where: s.where, title: s.title, text: s.text, kind: 'duty' } });
               }
             } else if (s.kind === 'fee' && s.word.length >= 4) {
+              // 본 조례가 그 요금을 “징수할 수 있다”고 정했고 규칙은 걷는 때ㆍ고지서만 적은 것(대전 폐기물 관리조례 시행규칙 제2조 ← 조례 제4조②). 금액ㆍ별표ㆍ감면을 적은 규칙은 그대로 본다(2026. 12. 25.)
+              const own = base.get(compact(meta.name ?? '').replace(/(?:시행)?규칙$/, ''));
+              if (!/별표|\d\s*원|요율|금액|감면|면제/.test(s.text) && own?.some((t) => t.split(/(?<=다\.)\s*/).some((l) => compact(l).includes(s.word) && /(?:징수|부과)(?:한다|할\s*수\s*있다|하여야)/.test(l)))) continue;
               const ds = feeDelegs().filter((x) => x.c.includes(s.word));
               // 주차요금은 주차장 종류마다 맡긴 조가 다르다 — 노상은 「주차장법」 제9조, 노외는 제14조. 부설주차장은 맡긴 조가 없어 사용료 일반 근거(「지방자치법」 제156조)로 본다(2026. 12. 22.)
               const kind = s.word !== '주차요금' ? null : /부설\s*주차장/.test(meta.name ?? '') ? '부설' : /노상\s*주차장/.test(`${meta.name ?? ''} ${s.text}`) ? '노상' : /노외\s*주차장|공원/.test(meta.name ?? '') ? '노외' : null;

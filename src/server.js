@@ -361,7 +361,7 @@ async function runJob(job, params, inputDir, { noLlm = false, scrub = (m) => m }
     const baseJob = params.base ? jobs.get(String(params.base)) : null;
     let base = baseJob ? JSON.parse(fs.readFileSync(path.join(baseJob.dir, 'edits.json'), 'utf8')) : null;
     // 뺄 지시(화면에서 고른 번호) — 앞선 지시에서 먼저 뺀다
-    const drop = new Set((Array.isArray(params.drop) ? params.drop : []).map(Number).filter(Number.isInteger));
+    const drop = new Set((Array.isArray(params.drop) ? params.drop : []).filter((x) => /^\d+$/.test(String(x))).map(Number));
     const dropped = base ? base.edits.filter((_, i) => drop.has(i)) : [];
     if (base && drop.size) base = { ...base, edits: base.edits.filter((_, i) => !drop.has(i)) };
     if (dropped.length) log(`이어서 고치기: 앞선 지시 ${dropped.length}건을 뺐습니다`);
@@ -1113,7 +1113,7 @@ async function handle(req, res) {
       const g = (k, n = 40) => String(u.searchParams.get(k) ?? '').slice(0, n).trim();
       const data = loadNotices();
       const f = { sido: g('sido', 10), sigungu: g('sigungu', 20), q: g('q', 60), same: g('same', 80), except: g('except', 40), status: u.searchParams.has('status') ? g('status', 10) : 'open', kind: g('kind', 4) };
-      const list = queryNotices(data, { ...f, limit: 301 });
+      const list = queryNotices(data, { ...f, limit: p === '/notices.ics' ? 2000 : 301 });
       const label = `입법예고 ${[f.sido || '전국', f.sigungu, f.q && `‘${f.q}’`].filter(Boolean).join(' ')}`;
       if (p === '/notices.rss') return send(res, 200, noticesRss(list, { title: label, link: `http://${req.headers.host}/notices.html` }), 'application/rss+xml; charset=utf-8');
       if (p === '/notices.ics') return send(res, 200, noticesIcs(list, { title: label }), 'text/calendar; charset=utf-8', { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(label.replace(/[‘’]/g, '') + '.ics')}` });

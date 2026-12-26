@@ -399,7 +399,7 @@ export function validateEdits(st, edits) {
       continue;
     }
     const loc = parseTarget(e.target);
-    if (!loc) { fail(`대상 위치를 읽지 못함: “${e.target}”`); continue; }
+    if (!loc) { fail(typeof e.target === 'string' && e.target.trim() ? `대상 위치를 읽지 못함: “${e.target}”` : '고칠 자리(target)가 비어 있습니다 — “제5조제2항”처럼 적으세요'); continue; }
     const key = locKey(loc);
     const level = levelOf(loc);
     const unit = st.byKey.get(key) ?? null;

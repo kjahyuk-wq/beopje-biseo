@@ -96,7 +96,7 @@ export async function composeEnactPackage({ draft, lines, home = getHome(), auth
   // 대전광역시 본청은 본청 서식(공고문 상자 + 의안 + 안 + 관계법령)으로 한 파일에 — 나머지 기관은 공통 틀 그대로
   if (notice.format === 'daejeon' || hasRelatedLaws(home.org, notice)) {
     const names = [...new Set(coverLaws)];
-    if (notice.format === 'daejeon') sheet = daejeonSheet({ mode, kind, reason: draft.reason, mainPoints: draft.mainPoints, laws: names, cost: procedure.flags.cost, regulation: procedure.flags.regulation, compare: false, submitter: submitterOf(home.org, notice), year: notice.year, month: notice.month });
+    if (notice.format === 'daejeon') sheet = daejeonSheet({ mode, kind, reason: draft.reason, mainPoints: draft.mainPoints, laws: names, cost: procedure.flags.cost, regulation: procedure.flags.regulation ?? procedure.flags.penalty, compare: false, submitter: submitterOf(home.org, notice), year: notice.year, month: notice.month });
     // 관계법령 발췌: 근거로 받아 둔 상위법 조문 가운데 지정했거나 조례에 맡긴 조, 그리고 초안이 인용한 조
     const given = refsLaws.flatMap((l) => l.provisions.filter((p) => p.asked || p.role === 'delegation').map((p) => ({ law: l.name, label: p.label, title: p.title, text: p.text })));
     const have = new Map(refsLaws.map((l) => [l.name.replace(/\s+/g, ''), { name: l.name, articles: l.provisions }]));

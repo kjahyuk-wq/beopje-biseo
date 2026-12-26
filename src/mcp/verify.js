@@ -510,7 +510,7 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
       });
       continue;
     }
-    if (!locs.length) { push(keyOf(null), { ...base(null), status: 'ok', why: `현행 법령입니다(${dot(law.effective)} 시행).${aside(c)}`, link: lawLink, ...extra }); continue; }
+    if (!locs.length) { push(keyOf(null), { ...base(null), status: r.noVersion ? 'unknown' : 'ok', why: `현행 법령입니다(${dot(law.effective)} 시행).${aside(c)}`, link: lawLink, ...extra }); continue; }
     for (const loc of locs) {
       const t = locIssue(law, loc);
       const ev = evidenceOf(law, loc);
@@ -529,6 +529,7 @@ export async function verifyCitations(text, { home = null, asOf = null, today = 
         d ? `인용 뒤 “${d.word}”이(가) 지금 그 항·호에 없습니다${d.elsewhere.length ? `(같은 조 ${d.elsewhere.join(', ')}에 있음 — 번호가 밀렸을 수 있음)` : ''}.` : '',
       ].filter(Boolean);
       if (whys.length) push(keyOf(loc), { ...base(loc), status: 'drift', why: whys.join(' '), evidence: ev, link, ...extra });
+      else if (r.noVersion) push(keyOf(loc), { ...base(loc), status: 'unknown', why: '현행 법령에는 있으나 기준일에 시행 중이던 판을 찾지 못해 그때도 있었는지 확인하지 못했습니다.', evidence: ev, link, ...extra });
       else push(keyOf(loc), { ...base(loc), status: 'ok', ...(t === 'soleHang' ? { why: `${joLabel(loc)}는 항으로 나뉘지 않은 조입니다. “제1항”은 빼고 적어도 됩니다.` } : {}), evidence: ev, link, ...extra });
     }
   }

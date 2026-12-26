@@ -142,7 +142,7 @@ export async function applicableVersion(args, api = DEFAULT_API) {
   if (failed) return { ...base, 결과: `연혁을 가져오지 못했습니다. ${failed}`, ...noteOf(notes) };
   if (result.message) return { ...base, ...result.fields, 결과: result.message, ...noteOf(notes) };
 
-  const { name, versions, historyKnown, chosenBody, chosen, next, prev, prevBody, nextBody, link, about, starts, annexes, ownAdd, nextAdd, oldText } = result;
+  const { name, versions, historyKnown, chosenBody, chosen, next, prev, prevBody, nextBody, link, about, starts, annexes, ownAdd, nextAdd, oldText, upcomingUnknown } = result;
   // 달까지만 적었으면 그달 안에 바뀐 판이 있는지 알려 준다
   const ym = day.slice(0, 7);
   const inMonth = monthOnly ? versions.filter((v) => v.effective?.startsWith(ym) && v.effective > day) : [];
@@ -185,11 +185,11 @@ export async function applicableVersion(args, api = DEFAULT_API) {
       ...(chosen.no ? { 공포번호: chosen.no } : {}),
       ...(chosen.kind ? { 제개정구분: chosen.kind } : {}),
       유효기간: next ? `${dot(chosen.effective)} ~ ${dot(dayBefore(next.effective))}` : `${dot(chosen.effective)} ~ ${historyKnown ? '현행' : '현행(저장본 기준)'}`,
-      다음_개정_시행일: next ? dot(next.effective) : (historyKnown ? (chosen.effective > today ? '없음(그 뒤로 공포된 개정 없음)' : '없음(기준일 판이 지금도 시행 중)') : '저장본에는 다음 판이 없습니다(현행 판).'),
+      다음_개정_시행일: next ? dot(next.effective) : upcomingUnknown ? '시행 예정 판을 조회하지 못해 확인하지 못했습니다.' : (historyKnown ? (chosen.effective > today ? '없음(그 뒤로 공포된 개정 없음)' : '없음(기준일 판이 지금도 시행 중)') : '저장본에는 다음 판이 없습니다(현행 판).'),
       원문주소: link,
     },
     ...(inMonth.length ? { 같은_달_개정: `이 달 안에 ${inMonth.map((v) => dot(v.effective)).join(', ')} 시행 판이 있습니다. 날짜를 일까지 적어 다시 확인하세요.` } : {}),
-    ...(day > today ? { 미래_알림: '기준일이 오늘 뒤입니다. 시행 예정 판까지 보고 골랐습니다.' } : {}),
+    ...(day > today ? { 미래_알림: upcomingUnknown ? '기준일이 오늘 뒤인데 시행 예정 판을 조회하지 못했습니다. 그 사이 시행될 개정이 있을 수 있어 현행 판으로 답합니다.' : '기준일이 오늘 뒤입니다. 시행 예정 판까지 보고 골랐습니다.' } : {}),
     연혁_판수: historyKnown ? versions.length : `저장본에는 ${versions.length}개 판만 있습니다`,
     조문: shown,
     ...(rest.length ? { 더_있음: `글이 길어 ${rest.length}개 조는 뺐습니다. articles에 조 번호를 넣어 다시 불러 주세요: ${rest.slice(0, 40).join(', ')}${rest.length > 40 ? ' 등' : ''}` } : {}),
@@ -232,8 +232,8 @@ async function lawSide(target, day, today, api) {
   try { past = await api.pastVersions(cur); } catch { past = null; }
   // 법제처 연혁은 이름으로 찾아서 제명이 바뀐 법령은 옛 이름의 판이 빠진다 — 옛 이름으로도 받아 법령ID로 잇는다
   if (past) past = await withOldNames(past, cur, [found.renamedFrom, cur.previousName], (l) => api.pastVersions(l));
-  let upcoming = [];
-  if (day >= cur.effective) { try { upcoming = await api.upcomingVersions(cur, today); } catch { upcoming = []; } }
+  let upcoming = [], upcomingUnknown = false;
+  if (day >= cur.effective) { try { upcoming = await api.upcomingVersions(cur, today); } catch { upcomingUnknown = true; } } // 못 받은 것을 ‘없음’이라 하지 않는다(2026. 12. 25.)
   const curV = { mst: String(cur.mst), name: cur.name, lawId: cur.lawId, effective: cur.effective, promulgated: cur.promulgated, kind: cur.kind, body: cur };
   const versions = [curV, ...(past ?? []), ...upcoming.map((b) => ({ mst: String(b.mst), name: b.name, lawId: b.lawId, effective: b.effective, promulgated: b.promulgated, kind: b.kind, body: b }))];
   const historyKnown = !!past;
@@ -255,7 +255,7 @@ async function lawSide(target, day, today, api) {
   const [prevBody, nextBody] = [needPrev ? await load(prev) : null, await load(next)];
   const addOf = (body, v) => { const a = body && ownLawAddendum(body.addenda, v); return a ? { head: `부칙 (공포 ${dot(a.promulgated)})`, lines: transitLines(a.lines) } : null; };
   return {
-    name: chosenBody.name ?? cur.name, versions, historyKnown, chosen, next, prev, chosenBody, prevBody, nextBody, about,
+    name: chosenBody.name ?? cur.name, versions, historyKnown, upcomingUnknown, chosen, next, prev, chosenBody, prevBody, nextBody, about,
     link: chosen === curV ? cur.link : `https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=${encodeURIComponent(chosen.mst)}`,
     starts, annexes: (chosenBody.annexes ?? []).map((t) => ({ label: t.label, title: t.title, download: t.download })),
     ownAdd: addOf(chosenBody, chosen), nextAdd: addOf(nextBody, next),

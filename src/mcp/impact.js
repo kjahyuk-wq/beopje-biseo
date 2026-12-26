@@ -27,15 +27,15 @@ const oneLine = (s, n = 160) => { const t = String(s ?? '').replace(/\s+/g, ' ')
 export function parseArticle(input) {
   const s = str(input).replace(/\s+/g, '');
   if (!s) return null;
-  const m = s.match(/^제?(\d+)조(?:의(\d+))?(?:제?(\d+)항)?(?:제?(\d+)호)?$/);
+  const m = s.match(/^제?(\d+)조(?:의(\d+))?(?:제?(\d+)항)?(?:제?(\d+)호(?:의(\d+))?)?$/);
   if (!m) throw new ToolError(`조문을 읽지 못했습니다: “${input}”. “제14조” 또는 “제14조제2항”처럼 적어 주세요.`);
-  const jo = +m[1], joSub = +(m[2] || 0), hang = +(m[3] || 0), ho = +(m[4] || 0);
-  return { jo, joSub, hang, ho, label: `제${jo}조${joSub ? '의' + joSub : ''}${hang ? `제${hang}항` : ''}${ho ? `제${ho}호` : ''}` };
+  const jo = +m[1], joSub = +(m[2] || 0), hang = +(m[3] || 0), ho = +(m[4] || 0), hoSub = +(m[5] || 0);
+  return { jo, joSub, hang, ho, ...(hoSub ? { hoSub } : {}), label: `제${jo}조${joSub ? '의' + joSub : ''}${hang ? `제${hang}항` : ''}${ho ? `제${ho}호${hoSub ? `의${hoSub}` : ''}` : ''}` };
 }
 
 /** 인용 위치가 요청한 조(항)에 닿는지 — 조 전체를 인용한 곳(항 없음)은 그 조의 어느 항이 바뀌어도 영향이 있다 */
 const hits = (loc, want) => !loc.annex && loc.jo === want.jo && (loc.joSub || 0) === want.joSub
-  && (!want.hang || !loc.hang || loc.hang === want.hang) && (!want.ho || !loc.ho || loc.ho === want.ho);
+  && (!want.hang || !loc.hang || loc.hang === want.hang) && (!want.ho || !loc.ho || (loc.ho === want.ho && (loc.hoSub || 0) === (want.hoSub || 0)));
 
 /* 역방향 색인 — 지자체마다 { 법령 이름(띄어쓰기 지움) → [{ ord, c }] } 와 근거(목적 조) 표시. 프로세스 안에만 둔다 */
 const INDEX = new Map();

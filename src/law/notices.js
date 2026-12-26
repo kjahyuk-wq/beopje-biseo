@@ -219,7 +219,7 @@ export function noticePlaces(data) {
 const xml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** 구독 주소(RSS 2.0) */
 export function noticesRss(list, { title, link }) {
-  const items = list.slice(0, 100).map((x) => `<item><title>${xml(x.title)}</title><link>${xml(x.url)}</link><guid isPermaLink="false">elis-${xml(x.id)}</guid>${x.noticedAt ? `<pubDate>${new Date(x.noticedAt + 'T09:00:00+09:00').toUTCString()}</pubDate>` : ''}<description>${xml(`${x.org} · 공고 ${x.noticedAt || '미상'} · 의견 마감 ${x.deadline ? x.deadline + (x.estimated ? '(추정)' : '') : '미상'}`)}</description></item>`).join('');
+  const items = list.slice(0, 300).map((x) => `<item><title>${xml(x.title)}</title><link>${xml(x.url)}</link><guid isPermaLink="false">elis-${xml(x.id)}</guid>${x.noticedAt ? `<pubDate>${new Date(x.noticedAt + 'T09:00:00+09:00').toUTCString()}</pubDate>` : ''}<description>${xml(`${x.org} · 공고 ${x.noticedAt || '미상'} · 의견 마감 ${x.deadline ? x.deadline + (x.estimated ? '(추정)' : '') : '미상'}`)}</description></item>`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${xml(title)}</title><link>${xml(link)}</link><description>자치법규 입법예고 (자료: 자치법규정보시스템 ELIS, 법제비서)</description><language>ko</language>${items}</channel></rss>`;
 }
 
@@ -227,7 +227,7 @@ export function noticesRss(list, { title, link }) {
 export function noticesIcs(list, { title }) {
   const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => '\\' + c).replace(/\r?\n/g, '\\n');
   const d = (s) => s.replace(/-/g, '');
-  const ev = list.filter((x) => x.deadline && x.noticedAt).slice(0, 200).map((x) => ['BEGIN:VEVENT', `UID:elis-${x.id}@beopje-biseo`, `DTSTAMP:${d(x.noticedAt)}T000000Z`, `DTSTART;VALUE=DATE:${d(x.deadline)}`, `DTEND;VALUE=DATE:${d(addDays(x.deadline, 1))}`,
+  const ev = list.filter((x) => x.deadline && x.noticedAt).slice(0, 2000).map((x) => ['BEGIN:VEVENT', `UID:elis-${x.id}@beopje-biseo`, `DTSTAMP:${d(x.noticedAt)}T000000Z`, `DTSTART;VALUE=DATE:${d(x.deadline)}`, `DTEND;VALUE=DATE:${d(addDays(x.deadline, 1))}`,
     `SUMMARY:${esc(`의견 마감${x.estimated ? '(추정)' : ''}: ${x.title}`)}`, `DESCRIPTION:${esc(`${x.org} · 공고 ${x.noticedAt}\n${x.url}`)}`, `URL:${x.url}`, 'END:VEVENT'].join('\r\n'));
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//beopje-biseo//notices//KO', `X-WR-CALNAME:${esc(title)}`, ...ev, 'END:VCALENDAR'].join('\r\n').split('\r\n').map(fold).join('\r\n') + '\r\n';
 }

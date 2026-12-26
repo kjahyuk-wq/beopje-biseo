@@ -264,7 +264,7 @@ export function buildNotice({ lawName, billTitle, mode = 'amend', attachCompare 
   const lines = [numberOut, title, ...B.map((b) => b.text)];
   // 의정활동비·월정수당 조례 — 단체장 명의 그대로 두되 제출 주체 확인 표시
   const submitCheck = councilSubmitCheck(lawName) ? SUBMIT_CHECK_NOTE : null;
-  return { numberLine: numberOut, council, submitCheck, regulationAttach: !!regulation, title, blocks: B, lines, deadline: end ? dot(end) : null, deadlineUnsure: !!end && !knowsLunar(end), start: start ? dot(start) : null, days, verbStem };
+  return { numberLine: numberOut, council, submitCheck, regulationAttach: !!regulation, title, blocks: B, lines, deadline: end ? dot(end) : null, deadlineUnsure: !!end && !knowsLunar(end), start: start ? dot(start) : null, days, verbStem, year, month: start ? start.getMonth() + 1 : null };
 }
 
 /**

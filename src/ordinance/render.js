@@ -336,7 +336,8 @@ export function buildAmendment(ordName, applied) {
         for (const k of order) { const p = g.pairs[k], del = !p[1], part = parts[k]; if (chunks.at(-1)?.del === del && chunks.at(-1).part === part) chunks.at(-1).pairs.push(p); else chunks.push({ del, part, pairs: [p] }); }
         let n0 = 0;
         chunks.forEach((c) => clauses.push({
-          text: `${n0++ ? same : L}${outer}${c.part} 중 ` + c.pairs.map(([a, b, n]) => (b ? `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}“${innerQuotes(b)}”${euroRo(b)}` : `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}삭제`)).join(', '),
+          // 여러 말을 지우면 한데 모아 적는다 — “… 중 “A” 및 “B”를 각각 삭제한다.”(2026. 12. 25. “A”를 삭제, “B”를 삭제한다로 적던 것)
+          text: `${n0++ ? same : L}${outer}${c.part} 중 ` + (c.del && c.pairs.length > 1 ? `${c.pairs.slice(0, -1).map(([a]) => `“${innerQuotes(a)}”`).join(', ')} 및 “${innerQuotes(c.pairs.at(-1)[0])}”${eulReul(c.pairs.at(-1)[0])} 각각 삭제` : c.pairs.map(([a, b, n]) => (b ? `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}“${innerQuotes(b)}”${euroRo(b)}` : `“${innerQuotes(a)}”${eulReul(a)} ${each(n)}삭제`)).join(', ')),
           verb: c.del ? '삭제' : '한다',
         }));
         // 단서ㆍ후단 신설ㆍ삭제ㆍ전부개정(길라잡이 366쪽 다), 371쪽, 370쪽)

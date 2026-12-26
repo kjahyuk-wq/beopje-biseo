@@ -95,7 +95,8 @@ export async function checkCitations(articles, { home = null, known = [], truste
           // 우리 시·도 자치법규: 그 기관의 현행 목록과 맞댄다
           // “대전광역시 자치구 ○○ 조례”처럼 시·도 이름 뒤 낱말이 기관이 아닐 수도 있어, 그 기관 목록이 비면 시·도 목록으로
           let list = await orgList(where.org, where.sidoKey);
-          if (!list.length && where.org !== where.sido) { where.org = where.sido; list = await orgList(where.sido, where.sidoKey); }
+          //   교육청 자치법규는 시·도 목록에 없다 — 목록을 못 받았으면 ‘없다’가 아니라 확인하지 못한 것(대전광역시의회 사무처 정원 조례 제5조, 2026. 12. 25.)
+          if (!list.length && where.org !== where.sido && !/교육청$/.test(where.org)) { where.org = where.sido; list = await orgList(where.sido, where.sidoKey); }
           if (!list.length) { out.push(unverified(nm, article, `${where.org} 자치법규 목록을 받지 못함`)); continue; }
           if (list.some((n) => nameKey(n) === nameKey(nm))) continue;
           const best = closestName(nm, list, where.org);
@@ -164,7 +165,7 @@ export async function checkCitations(articles, { home = null, known = [], truste
     if (law === undefined) {
       // 조회하지 못한 법령의 조·항·호 인용은 그 조마다 '확인할 것'으로 — 참고로 한 번만 남기면 다른 조의 인용을 놓친다(전반검토3 Codex 15)
       const label = c.article?.label ?? null;
-      const locs = c.locs.filter((l) => !l.annex && l.jo).map(locText).join(', ');
+      const locs = [...new Set(c.locs.filter((l) => !l.annex && l.jo).map(locText))].join(', '); // “제1호가목 및 다목”은 한 번만
       if (locs && !out.some((x) => x.kind === 'unverifiedLoc' && compact(x.name) === compact(shown) && x.article === label)) {
         out.push({ level: 'warn', kind: 'unverifiedLoc', name: shown, article: label, title: `「${shown}」 ${locs}${eulReulOr(locs)} 확인하지 못했습니다 — 법령을 조회하지 못했으니 조 번호를 직접 확인하세요`, detail: null });
       } else if (!out.some((x) => x.kind === 'unverified' && compact(x.name) === compact(shown))) out.push(unverified(shown, label));

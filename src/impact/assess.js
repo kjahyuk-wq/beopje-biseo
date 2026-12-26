@@ -42,7 +42,9 @@ export function billChanges(ops, lawName = null) {
     if (op.type === 'unknown') continue;
     if (key && op.loc?.doc && !compact(op.loc.doc).includes(key)) continue;
     let loc = bare(op.loc);
-    const mv = [...moves].reverse().find((m) => within(loc, m.to));
+    // 옮기는 자리 자체는 늘 현행 번호다 — “제11조 및 제12조를 각각 제10조 및 제11조로”에서 뒤 이동의 제11조를 앞 이동이 도착한 제11조로 보아
+    // 제12조로 되돌리고, 제11조를 인용한 조례를 “무관”이라 했다(2026. 12. 25.)
+    const mv = [...moves].reverse().find((m) => within(loc, m.to) && !(op.type === 'move' && locKey(m.to) === locKey(loc)));
     if (mv) loc = rebase(loc, mv);
     if (op.type === 'move') { out.push({ kind: 'move', loc, to: bare(op.to), part: op.part }); if (!op.part) moves.push({ from: loc, to: bare(op.to) }); }
     else if (op.type === 'delete') out.push({ kind: op.part ? 'partial-delete' : 'delete', loc, part: op.part });
@@ -64,6 +66,8 @@ function judge(citeLoc, ch) {
   // 조 제목만 바뀐 것은 조 안을 인용한 조례 문구에 거의 영향이 없다
   if (ch.part === '제목' || ch.kind === 'title') return { level: 'low', reason: `${locKey(ch.loc)}의 제목만 바뀜 — 인용 문구는 그대로 둬도 됨` };
   if (direct) {
+    // “제11조 제목 외의 부분을 제1항으로” — 조만 인용한 문구는 번호가 그대로다. 그 안의 호ㆍ목까지 적은 인용만 고친다(2026. 12. 25.)
+    if (ch.kind === 'move' && ch.part && !citeLoc.ho && !citeLoc.mok) return { level: 'medium', reason: `인용한 ${where}이 ${locKey(ch.to)}으로 바뀜 — 인용 번호는 그대로이나 내용 확인` };
     if (ch.kind === 'move') return { level: 'high', reason: `인용한 ${locKey(citeLoc)}의 번호가 바뀜: ${where} → ${locKey(ch.to)} — 조례 인용 문구 정정 필요` };
     if (ch.kind === 'delete') return { level: 'high', reason: `인용한 ${where}${josa(where, '이', '가')} 삭제됨 — 조례 인용 근거가 사라짐` };
     if (ch.kind === 'partial-delete') return { level: 'medium', reason: `인용한 ${where} 삭제 — 조례 내용 확인 필요` };

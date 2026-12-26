@@ -411,13 +411,18 @@ const ACTOR = /(주민|시민|사업자|사용자|이용자|신청인|단체|법
 // “…자”(사업자·소유자) 말고도 “…인”(임대인·임차인·대리인)·“…주”(건축주·사업주)도 주민 쪽 — “임대인은 … 거부하여서는 아니 된다”를 놓치던 것(34차 2-4)
 // “이용하는 사람은”, 도민ㆍ군민ㆍ구민, 수탁기관, 관리주체, 업체ㆍ기업, “소유자등”도(2026. 12. 22.)
 const ACTOR_TOPIC = /^(?:[주시도군구]민|사람|단체|법인|기관|수탁(?:기관|단체|법인|업체)|[가-힣]*(?:관리주체|업체|기업)|[가-힣]*자등?|[가-힣]+인등?|[가-힣]+주)$/;
-const INSTITUTION = /^(?:[가-힣]*(?:시장|군수|구청장|도지사|교육감|위원장|센터장)|시|도|군|구|지방자치단체(?:의\s*장)?|[가-힣]*위원회|부(?:시장|군수|구청장|지사)|[가-힣]*(?:국장|과장|실장|팀장|담당관|공무원)|(?:당직|비상)(?:근무)?자|인계자|조사책임자|임[용명]권자)$/;
+const INSTITUTION = /^(?:[가-힣]*(?:시장|군수|구청장|도지사|교육감|위원장|센터장)|시|도|군|구|지방자치단체(?:의\s*장)?|[가-힣]*위원회|부(?:시장|군수|구청장|지사)|[가-힣]*(?:국장|과장|실장|팀장|담당관|공무원)|(?:당직|비상)(?:근무)?자|인계자|조사책임자|임[용명]권자|(?:허가|인가|지정|승인|사용검사|처분|계약|발주|징수)권자|(?:계약|업무|사무|회계)?담당자|공사감독자|대변인|[가-힣]*(?:협의회|심의회))$/;
+// 끝 글자만 “인ㆍ자ㆍ주”인 물건ㆍ일 — “공인은 항상 견고한 용기에 넣어 두어야 하며”, “가이드라인은”, “융자는”(2026. 12. 25.)
+const NOT_PERSON = /^(?:[가-힣]*(?:공인|관인|직인)|날인|승인|확인|원인|할인|이자|[가-힣]*(?:디자인|라인|융자|투자|글자|문자|숫자))$/;
 // 문장·절의 첫 “○○은·는”이 주민·단체 쪽인가 — 기관이 먼저면 기관의 의무
 const actorFirst = (t) => {
   for (const { 1: w, index } of t.matchAll(/([가-힣]+)(?:은|는)\s/g)) {
+    // “개발사업의 시행자 또는 인가ㆍ허가권자는” — 사업자도 함께 의무를 진다
+    if (/권자$/.test(w) && /(?:시행|사업|소유|관리)자\s*(?:또는|및)\s*[가-힣ㆍ]*$/.test(t.slice(0, index))) return true;
     if (INSTITUTION.test(w)) return false;
     if (w === '인수자' && /인계|사무|직무|출납/.test(t)) return false; // 사무 인계인수의 인수자 — 사업을 넘겨받은 민간 인수자는 주민 쪽(2026. 12. 22.)
     if (w === '사람' && /위원|(?:위촉|임명|선임|채용|파견|공무원|직원)[^.]{0,15}$/.test(t.slice(0, index))) return false; // “위원으로 위촉된 사람은”, “위원, 간사와 그 밖에 위원회의 업무에 관여한 사람은” — 주민의 의무가 아니다
+    if (NOT_PERSON.test(w)) return false;
     if (ACTOR_TOPIC.test(w)) return true;
   }
   return false;
@@ -592,6 +597,23 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       const where = `제${m[1]}조${m[2] ? `의${m[2]}` : ''}${m[3] ? `제${m[3]}항` : ''}`;
       if (hosThere.length && !hosThere.includes(+m[4]) && !new RegExp(`(?<!\\d)${m[4]}\\.`).test(draft.articles[k].text)) add('warn', `${where}에 없는 제${m[4]}호를 가리킵니다`, `${where}의 호는 제${Math.max(...hosThere)}호까지`, label);
     }
+    // 같은 조 안의 없는 호(“제1항제7호” — 제1항은 5호까지) — 바깥 법령을 적은 문장은 그 법의 호일 수 있어 보지 않는다(2026. 12. 25.)
+    for (const s of ownText.split(/\n|(?<=다\.)/)) {
+      if (/「/.test(s) || s.search(external) >= 0 || /같은\s*(?:조|항|법|영)|준용/.test(s)) continue;
+      for (const m of s.matchAll(/(?<!조|의\d{1,3})제(\d+)항제(\d+)호(?!의)/g)) {
+        const have = units.filter((u) => u.level === 'ho' && u.loc.hang === +m[1]).map((u) => u.loc.ho);
+        if (have.length && +m[2] > Math.max(...have) && !new RegExp(`${m[2]}\\.\\s*[가-힣「“(]`).test(a.text)) add('warn', `이 조 제${m[1]}항에 없는 제${m[2]}호를 가리킵니다`, `제${m[1]}항의 호는 제${Math.max(...have)}호까지`, label);
+      }
+    }
+    // “다음 각 호와 같다”면서 호가 하나도 없음
+    if (/다음\s*각\s*호/.test(a.text) && !hoLines && !hos && !/\d{1,2}\s*[.)]|별표|[가-하]\.\s/.test(a.text.replace(/\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.?/g, ''))) add('warn', '“다음 각 호”라고 했는데 호가 없습니다', '호를 적거나 문장을 고치세요', label);
+    // 받침과 맞지 않는 조사 — 자주 쓰는 말만(“위원회을”, “시장는”)
+    const wrong = a.text.match(/(?<![가-힣])[가-힣]{0,12}(?:위원회|조례|센터|협의회)(?:을|은|이(?=\s))(?![가-힣])|(?<![가-힣])(?:시장|군수|구청장|도지사|위원장|센터장|규칙)(?:는|를|가)(?![가-힣])/g)?.find((w) => !/(?:군수|도지사)(?:는|를|가)$/.test(w));
+    if (wrong) add('warn', `조사가 맞지 않습니다(“${wrong}”)`, null, label);
+    if (!byRule && /이\s*규칙(?:의|은|에서)\s/.test(a.text) && /조례(?:\s*\(?\s*안\s*\)?)?$/.test(String(draft.title ?? '').trim())) add('warn', '조례안인데 “이 규칙”이라고 적었습니다', a.text.match(/.{0,10}이\s*규칙(?:의|은|에서)\s.{0,20}/)[0], label);
+    // “10명 이상 5명 이내”
+    for (const m of a.text.matchAll(/(\d+)\s*명\s*이상\s*(\d+)\s*명\s*(?:이내|이하)/g)) if (+m[1] > +m[2]) add('error', '인원의 아래 한도가 위 한도보다 큽니다', m[0], label);
+
     // “법 제55조제2항부터 제4항까지”의 끝 항은 앞 조의 항 — 앞 조를 외부 인용으로 지운 뒤 남은 “부터 제4항”은 보지 않는다
     for (const m of internal.replace(new RegExp(CHAIN_TAIL, 'g'), '').replace(/(?<!제\d+항)부터\s*제\d+항/g, '').matchAll(/(?<!조|의\d{1,3})제(\d+)항/g)) if (+m[1] > Math.max(maxHang, 1)) add('warn', `이 조에 없는 제${m[1]}항을 가리킵니다`, '다른 조의 항이면 “제N조제M항”으로 쓰세요', label);
 
@@ -664,15 +686,24 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       if (/(?:이용|출입|사용|입장)(?:을|를)?\s*(?:[가-힣]+\s*)?(?:제한|금지|정지)(?:할\s*수\s*있다|한다|하여야\s*한다)/.test(body)) return true;
       if (/금지한다|제한(?:할\s*수\s*있다|한다|하여야\s*한다)/.test(body)) return ACTOR.test(body) || /(?:자|업체|기업|사람|단체|법인)(?:등)?(?:에\s*대하여|에\s*대해|에게)\s/.test(body);
       // 장소에서의 금지 — “금연구역에서는 흡연할 수 없다”
-      if (/(?:구역|장소|시설|공원|광장|도로|하천)(?:\s*[안내])?에서는?\s[^.]{0,60}?수\s*없다/.test(body)) return true;
+      if (/(?:구역|장소|시설|공원|정원|광장|도로|하천)(?:\s*[안내])?에서는?\s[^.]{0,60}?수\s*없다/.test(body)) return true;
       // 처분 명령 — “…한 자에게 원상복구를 명할 수 있다”는 주어가 시장이어도 주민 등에게 의무를 지운다
       //   (지방자치법 제28조제1항 단서, 길라잡이 49쪽 — 명령을 의무 부과로 보는 것은 우리 판단, 확인으로만)
       if (/(?<![가-힣])명(?:령)?(?:할\s*수\s*있다|하여야\s*한다|한다)/.test(body) && [...body.matchAll(/([가-힣]+)에게/g)].some(([, w]) => !INSTITUTION.test(w) && !/공무원|직원|소속|기관장|부서/.test(w))) return true;
       // 금지는 “하여서는 아니 된다”뿐 아니라 알기 쉬운 문체 “버려서는 안 된다”도 같은 뜻(우리 판단)
-      if (!/서는\s*(?:아니|안)\s*된다|[가-힣]야\s*한다/.test(body)) return false;
+      // “주차장 출입구의 설치를 하여서는 아니 되며, 허가권자는 …” — 앞 절에 주어가 없는 금지는 주민에게 하는 말이다
+      if (/^(?:(?!(?:은|는)\s)[^.])*서는\s*(?:아니|안)\s*되며/.test(body)) return true;
+      if (/(?:것|행위|경우|말)(?:을|를)\s*말한다\.?\s*$/.test(body)) return false; // 뜻풀이 — “…차별을 해서는 안된다는 것을 말한다”
+      // “소유자는 정당한 사유 없이 거부하거나 방해할 수 없다”도 금지다
+      if (!/서는\s*(?:아니|안)\s*된다|[가-힣]야\s*한다/.test(body)) return /(?:거부|방해|양도|전대|대여|설치|사용|반입|출입)할\s*수\s*없다/.test(body) && actorFirst(body);
       // “○○은·는”을 앞에서부터 — 기관(시장·위원회 …)이 먼저면 기관의 의무, 주민·단체·“…자”가 먼저면 그쪽 의무
       //   (“설치ㆍ운영하는 사업자는”의 “운영하는”, “위탁받은 기관 또는 단체는”의 “위탁받은”처럼 꾸미는 말은 어느 쪽도 아니라 건너뛴다)
-      if (/누구든지/.test(body)) return true;
+      // “시장은 누구든지 … 이용할 수 있도록 노력하여야 하며”의 누구든지는 의무를 지는 쪽이 아니다
+      if (/누구든지/.test(body) && !/(?:시장|군수|구청장|도지사)(?:은|는)\s[^.]{0,40}?누구든지[^.]*?도록/.test(body)) return true;
+      // “보조금을 지원받은 자가 … 반환하여야 한다” — 주격 “가”. 다른 주어(은ㆍ는)가 없을 때만
+      //   조건ㆍ꾸밈절의 “…자가 사망한 경우”, “고령자가 … 하도록”은 아니다 — 돌려주고 내는 일은 조건이 끼어도 그 사람 몫이다
+      const byGa = body.match(/^(?:제\d+조(?:의\d+)?\([^)]*\)\s*)?(?:(?!은\s|는\s)[^.]){0,40}?(?:받은|하는|한|된|려는)\s*자가\s([^.]*)야\s*한다/)?.[1];
+      if (byGa !== undefined && !/(?:장|수|사|회|시|도|군|구|기관|센터|자|인|주|단체|법인|사람|\))(?:은|는)\s/.test(body) && (/(?:반환|납부|변상|배상)하여$/.test(byGa) || !/경우|때|도록|려면|\d+\s*명|포함/.test(byGa))) return true;
       // “당사자는 기피 신청을 할 수 있고, 위원회는 의결로 결정하여야 한다” — 의무를 진 절의 주어로 본다(2026. 12. 22.)
       const rest = body.match(/^(?:(?!야\s*한다|서는\s*(?:아니|안)\s*된다)[^.])*?수\s*있(?:고|으며|으나|지만),?\s+(.+)$/s)?.[1];
       const lead = rest?.match(/([가-힣]+)(?:은|는)\s/)?.[1];
@@ -711,7 +742,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     // “…시행하되, …”·“… 부터 시행” 꼴도 시행일이 있는 것(35차 1-2)
     if (!/시행(?:한다|하되|합니다)|부터\s*시행/.test(text)) add('error', '시행일이 없습니다', '“이 조례는 공포한 날부터 시행한다.”처럼 시행일을 정하세요', '부칙');
     // “2026. 1. 1.부터”도, 단서에 적은 조별 시행일도 모두 본다
-    for (const d of text.matchAll(/(\d{4})(?:년\s*|\.\s*)(\d{1,2})(?:월\s*|\.\s*)(\d{1,2})(?:일|\.)\s*부터\s*시행/g)) {
+    for (const d of text.matchAll(/(\d{4})(?:년\s*|\.\s*)(\d{1,2})(?:월\s*|\.\s*)(\d{1,2})(?:일|\.)\s*(?:부터\s*|에\s*)?시행/g)) {
       const iso = `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`, t = new Date(`${iso}T00:00:00Z`);
       if (Number.isNaN(+t) || t.toISOString().slice(0, 10) !== iso) add('error', '시행일이 달력에 없는 날짜입니다', d[0], '부칙');
       else if (iso < kstToday()) add('warn', '시행일이 이미 지났습니다', d[0], '부칙');
@@ -885,6 +916,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     for (const [term, lawDef] of definitions(p.text)) {
       for (const a of draft.articles.filter((x) => /정의/.test(x.title ?? ''))) {
         const mine = definitions(a.text).get(term);
+        if (/「[^」]+」\s*제\d+조[^.]{0,30}?따른/.test(lawDef)) continue; // 상위법도 다른 법의 정의를 빌린 것(노인복지법의 “치매”)
         if (!mine || /「[^」]+」\s*제\d+조/.test(mine) || /따른|따라/.test(mine.slice(0, 40))) continue;
         if (similarity(mine, lawDef) < 0.6) add('warn', `“${term}”의 정의가 상위법(「${l.name}」 ${p.label})과 다릅니다 — 상위법 정의를 따르거나 “「${l.name}」 ${p.label}에 따른 ${term}”${euroRo(term)} 쓰세요`, `법: ${lawDef.slice(0, 80)}`, `${joName(a)}`);
       }

@@ -305,11 +305,17 @@ export function selfRefsOf(ord, doc = null, st = structureOrdinance(ord)) {
           const up = [...before.matchAll(/제\s*(\d+)\s*항/g)].reverse().map((h) => ({ ...loc, hang: +h[1] })).find((l) => !judge(doc, l, ''));
           if (up) loc = up;
         }
+        const afterJo = chained && hangCite && !prev.loc.hang; // 앞 인용이 조만 적었는데 “및 제1항”이 이어진 것
         prev = { end: c.index + c.len, loc };
         // “제3조의 119시민수상구조대”처럼 “의” 뒤를 띄어 쓴 것은 가지번호가 아닐 수 있다 — 본조가 있으면 본조로
         if (loc.joSub && !doc.arts.has(`${loc.jo}-${loc.joSub}`) && /조\s*의\s+\d/.test(c.text) && doc.arts.has(`${loc.jo}-0`)) loc = { ...loc, joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 };
         const j = judge(doc, loc, `이 ${kindWord(ord.name)}`);
         if (!j) continue;
+        // “제6조 및 제1항의 규정에 의거” — 앞 인용이 조만 적었고 그 조에 그 항이 없으면 이 조의 제1항이다(충북 농업인회관 조례 제7조②, 2026. 12. 25.)
+        if (afterJo && j.level !== 'jo' && !judge(doc, { ...loc, jo: u.loc.jo, joSub: u.loc.joSub || 0 }, '')) continue;
+        // “제42조를 준용한다. 이 경우 제1항제4호의 “제37조”는 …로 본다” — 준용한 자기 조의 항ㆍ호(충북 문화유산 조례 제71조③)
+        const lent = relative && before.match(/제\s*(\d+)\s*조(?:\s*의\s*(\d+))?(?:의\s*규정)?(?:을|를)\s*준용[^.]*\.\s*이\s*경우[^.]*$/);
+        if (lent && !judge(doc, { ...loc, jo: +lent[1], joSub: +(lent[2] || 0) }, '')) continue;
         const outside = outsideBefore(orig, masked, c.index);
         let verdict = 'check', reason = j.reason;
         if (j.level === 'jo' || j.level === 'deleted') {

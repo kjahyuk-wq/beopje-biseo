@@ -8,6 +8,7 @@ import { josaRows } from '../src/checkup/bulk.js';
 import { structureOrdinance } from '../src/ordinance/structure.js';
 import { validateEdits, applyEdits } from '../src/ordinance/edits.js';
 import { buildAmendment, buildCompareRows, selfCheck, numberAddenda } from '../src/ordinance/render.js';
+import { parseAmendment } from '../src/bill/amend-text.js';
 import { buildAnnexAmendment, validateAnnexEdits, applyAnnexEdits } from '../src/ordinance/annex.js';
 
 const st = (...arts) => structureOrdinance({ name: '가나시 시험 조례', articles: arts.map(([jo, text, joSub = 0]) => ({ jo, joSub, text })) }, { glued: true });
@@ -105,4 +106,11 @@ test('화면: 실패한 작업에 앞 결과가 남지 않고, 담당자 정보�
   assert.match(app.slice(app.indexOf("job.className = 'job error'")).slice(0, 200), /\$\('#result'\)\.hidden = true/);
   assert.equal([...at('index.html').matchAll(/id="a(?:Org|Dept|Rank|Name|Phone|Fax|Email|Address)" maxlength="\d+"/g)].length, 8);
   assert.match(app, /k === 'address' \? 200 : 100/);
+});
+
+test('개정문: 한 자리에서 여러 말을 지우면 “A” 및 “B”를 각각 삭제한다로 적고, “A”와 “B”도 둘 다 읽는다', () => {
+  const r = run(st([2, '제2조(가) 이하(이하) 같다. 충청북도(충청북도) 모두.']), [rep('제2조', '이하', ''), rep('제2조', '충청북도', '')]);
+  assert.equal(r.text, '제2조 중 “이하” 및 “충청북도”를 각각 삭제한다.');
+  assert.deepEqual(r.errs, []);
+  assert.deepEqual(parseAmendment(['제2조 중 “다라”와 “마바”를 각각 삭제한다.']).ops[0].pairs.map((p) => p[0]), ['다라', '마바']);
 });
