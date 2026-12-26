@@ -825,6 +825,25 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     });
   }
 
+  // 약칭을 정하지 않고 줄여 씀 — “마을정원심의위원회를 둔다”만 적고 뒤에서 “위원회는”이라 한 것. 위촉 위원을 두면서 임기를 적지 않은 것도(2026. 12. 26.)
+  //   현행 조례에도 흔해 참고로. 분과ㆍ실무ㆍ특별위원회처럼 딸린 위원회의 이름은 약칭 대상으로 보지 않는다
+  {
+    const live = draft.articles.filter((a) => !a.deleted);
+    const bodyOf = (a) => String(a.text ?? '').replace(/「[^」]*」/g, ' ').replace(/^\s*제\d+조(?:의\d+)?\s*\([^)]*\)/, '');
+    const plain = live.map(bodyOf).join('\n');
+    for (const w of ['위원회', '협의회', '심의회', '협의체', '센터']) {
+      if (new RegExp(`[“"‘'”″]\\s*${w}\\s*[”"’'“″]`).test(all)) continue;
+      const full = [...plain.matchAll(new RegExp(`([가-힣]{2,}${w})\\s*(?:를|을)\\s*(?:둔다|둘\\s*수|설치)`, 'g'))].map((m) => m[1]).filter((x) => !/^(?:분과|실무|특별|소|전문|상임|운영분과)/.test(x));
+      const at = new Set(full).size === 1 && live.find((a) => new RegExp(`(?:^|[\\s)①-⑳])${w}(?:은|는|의|에|를|을)\\s`).test(bodyOf(a)));
+      if (at) add('info', `약칭을 정하지 않고 “${w}”라고 줄여 썼습니다 — 「${full[0]}」를 처음 쓰는 곳에 (이하 “${w}”라 한다)를 붙이세요`.replace(/[「」]/g, (c) => (c === '「' ? '“' : '”')), null, joName(at));
+    }
+    // 안건이 있을 때만 여는 비상설 위원회, 다른 조례를 따르게 한 위원회는 임기를 적지 않는다
+    const seat = live.find((a) => /위원/.test(a.text) && /위촉(?:한다|하거나|하는|하며|하고|하되)/.test(a.text) && /위원회|협의회|심의회/.test(a.text));
+    if (seat && /(?:위원회|협의회|심의회)(?:\([^)]*\))?\s*를\s*(?:둔다|둘\s*수|설치)/.test(plain) && !/임기/.test(all)
+      && !/비상설|안건(?:이|을)?\s*(?:있|발생|심의)|그때마다|때마다|(?:심의|심사|의결|활동)[^.]{0,20}(?:끝|종료|종결|완료)|해산|해촉된\s*것으로/.test(all) && !/위원회[^」]{0,30}조례」[^.]{0,20}(?:따른다|준용)/.test(all))
+      add('info', '위촉 위원의 임기가 없습니다 — 임기와 연임 횟수, 보궐위원의 임기를 정하세요', '안건이 있을 때만 여는 위원회면 그렇게 적고, 임기를 상위법이 정했으면 그대로 두세요', joName(seat));
+  }
+
   // 위원 수ㆍ임기ㆍ정족수가 조마다 다름 — 위원회를 하나만 두는 안에서만 맞댄다(둘 이상이면 서로 다른 것이 당연하다, 2026. 12. 26.)
   {
     const sents = draft.articles.filter((a) => !a.deleted).flatMap((a) => String(a.text ?? '').split(/\n|(?<=다\.)\s*/).map((s) => ({ s, at: joName(a) })));

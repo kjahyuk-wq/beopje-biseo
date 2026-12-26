@@ -75,3 +75,15 @@ test('위임 조항이 아닌 조만 인용한 새 초안 — 1번은 참고, 2�
   assert.deepEqual(go('제17조제1항'), [[3], null]);
   assert.deepEqual(go('제39조제5항'), [[2], 'Y']);
 });
+
+test('약칭을 끝까지 정하지 않은 것과 위촉 위원의 임기가 없는 것을 참고로 알린다', async () => {
+  const hit = async (l, re) => (await run(l)).filter((x) => re.test(x)).map((x) => x.split(' ')[0]);
+  const abbr = /약칭을 정하지 않고 “위원회”/, term = /임기가 없습니다/;
+  assert.deepEqual(await hit(['시장은 정원심의위원회를 둔다.', '위원회는 계획을 심의한다.'], abbr), ['info']);
+  assert.deepEqual(await hit(['시장은 정원심의위원회(이하 “위원회”라 한다)를 둔다.', '위원회는 계획을 심의한다.'], abbr), []);
+  assert.deepEqual(await hit(['시장은 분과위원회를 둘 수 있다.', '위원회는 계획을 심의한다.'], abbr), []);
+  const seat = '시장은 정원위원회를 둔다. 위원은 시장이 위촉한다.';
+  assert.deepEqual(await hit([seat], term), ['info']);
+  assert.deepEqual(await hit([seat, '위촉위원의 임기는 2년으로 한다.'], term), []);
+  assert.deepEqual(await hit([seat, '위원회는 안건이 있을 때 구성하고 심의가 끝나면 해산한다.'], term), []);
+});
