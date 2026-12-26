@@ -46,7 +46,7 @@ export const STATUS = {
 // 자치법규 이름: “○○ 조례”, “○○ 조례 시행규칙”, 지자체 이름으로 시작하는 “○○ 규칙” (cite-check.js와 같은 규칙)
 const SIGUNGU_HEAD = /^[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|통합특별시|도|시|군|구)\s/;
 const isLocal = (nm) => /조례(?:\s*시행규칙)?$/.test(nm) || (/규칙$/.test(nm) && !/시행규칙$/.test(nm) && SIGUNGU_HEAD.test(nm) && !/^도시\s/.test(nm));
-const STATUTE = /(?:법|법률|(?<!훈)령|시행규칙)$/;
+const STATUTE = /(?:법|법률|(?<![훈요])령|시행규칙)$/;
 const nameKey = (n) => compact(n).replace(/[ㆍ·•․]/g, '');
 const hoKey = (l) => `${l.ho}${l.hoSub ? '의' + l.hoSub : ''}`;
 // 가지번호는 “호” 뒤에 — 제2호의2 (제2의2호가 아니다)

@@ -9,7 +9,7 @@
  *   kind: notFound(이름을 찾지 못함) · location(없는·삭제된 조·항·호) · unverified(조회 실패)
  */
 import { compact } from '../bill/text.js';
-import { getLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, nameSimilarity, REGIONS } from '../law/api.js';
+import { getLaw, findLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, nameSimilarity, REGIONS } from '../law/api.js';
 import { citedLaws } from '../impact/citations.js';
 import { resolveHome } from '../home.js';
 import { eulReulOr, iGa } from './josa.js';
@@ -17,7 +17,7 @@ import { eulReulOr, iGa } from './josa.js';
 // 「」 안이 법령·규범 이름일 때만 본다 — 「경계」처럼 강조로 쓴 낱말은 빼고
 const LEGAL_NAME = /(법|법률|령|규칙|규정|조례|기준|지침|고시|훈령|예규|요령)$/;
 const NOT_LAW = /(방법|기법|용법|수법|해법|편법|요법|어법|문법|비법|화법)$/;
-const STATUTE = /(법|법률|(?<!훈)령|시행규칙)$/;
+const STATUTE = /(법|법률|(?<![훈요])령|시행규칙)$/;
 // 자치법규 이름: “○○ 조례”, “○○ 조례 시행규칙”, 지자체 이름으로 시작하는 “○○ 규칙”
 const SIGUNGU_HEAD = /^[가-힣]+(?:특별시|광역시|특별자치시|특별자치도|통합특별시|도|시|군|구)\s/;
 const isLocal = (nm) => /조례(?:\s*시행규칙)?$/.test(nm) || (/규칙$/.test(nm) && !/시행규칙$/.test(nm) && SIGUNGU_HEAD.test(nm) && !/^도시\s/.test(nm));
@@ -59,7 +59,7 @@ const unverified = (nm, article, why = '') => ({ level: 'info', kind: 'unverifie
  *   (건강검진 정비안이 넣은 새 이름 — 검진이 법제처 자료로 이미 확인), lookups: 시험용 조회 함수 바꿔 끼우기 }
  */
 export async function checkCitations(articles, { home = null, known = [], trusted = [], lookups = {} } = {}) {
-  const L = { getLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, ...lookups };
+  const L = { getLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, ...(lookups.getLaw ? {} : { findLaw }), ...lookups };
   home ??= resolveHome('대전광역시');
   const out = [];
   const trustedSet = new Set(trusted.map(compact));
@@ -125,7 +125,10 @@ export async function checkCitations(articles, { home = null, known = [], truste
       // 법률·대통령령이 아니면(규정·지침·고시 등) 행정규칙에서도 찾는다
       if (!STATUTE.test(nm) && (await L.findAdminRule(nm))) continue;
       if (law === undefined) { out.push(unverified(nm, article)); continue; }
-      out.push({ level: 'warn', kind: 'notFound', name: nm, article, title: `인용한 「${nm}」${eulReulOr(nm)} 찾지 못했습니다 — 법령명 확인`, detail: null });
+      // 이름이 바뀐 법령ㆍ약칭이면 지금 이름을 알린다 — “「저출산ㆍ고령사회기본법」을 찾지 못했습니다”로만 떠 폐지된 법처럼 보였다(2026. 12. 26.)
+      const now = L.findLaw ? await L.findLaw(nm).catch(() => null) : null;
+      if (now?.law?.name && nameKey(now.law.name) !== nameKey(nm)) out.push({ level: 'warn', kind: 'renamed', name: nm, article, similar: now.law.name, title: now.abbrev ? `「${nm}」은 약칭입니다 — 정식 제명 「${now.law.name}」으로 적으세요` : `「${nm}」은 이름이 바뀌었습니다 — 지금은 「${now.law.name}」입니다. 조 번호도 함께 확인하세요`, detail: null });
+      else out.push({ level: 'warn', kind: 'notFound', name: nm, article, title: `인용한 「${nm}」${eulReulOr(nm)} 찾지 못했습니다 — 법령명 확인`, detail: null });
       missing.add(nm);
     } catch (e) {
       out.push(unverified(nm, article, String(e?.message ?? '').slice(0, 80) || null));

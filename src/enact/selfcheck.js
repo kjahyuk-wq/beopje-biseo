@@ -23,7 +23,7 @@ import { compact, escRe as esc } from '../bill/text.js';
 import { eulReul } from '../ordinance/josa.js';
 import { resolveHome } from '../home.js';
 import { limitsIn } from '../checkup/rights.js';
-import { lawAbbrs, citedArticles, citedChainSpans, otherUnit, REGION_NAMES } from './check.js';
+import { nameKeyOf, lawAbbrs, citedArticles, citedChainSpans, otherUnit, REGION_NAMES } from './check.js';
 
 export const ITEMS = [
   { no: '1', title: '위임근거 명시', ask: '상위법령의 위임근거를 명시하고 있는지?', good: 'Y' },
@@ -215,8 +215,8 @@ export function selfCheck(draft, refs) {
     const lawsNamed = [...new Set(deleg.map((d) => d.law))];
     // 시행령이 맡겼어도 목적 조에 그 법률(또는 시행령)을 적었으면 된다 — 「건축물관리법」 ↔ 「건축물관리법 시행령」
     const base = (n) => n.replace(/\s*시행(?:령|규칙)$/, '');
-    const inPurpose = [...String(purpose?.text ?? '').matchAll(/「\s*([^」]+?)\s*」/g)].map((m) => compact(base(m[1])));
-    const named = lawsNamed.filter((n) => inPurpose.includes(compact(base(n))));
+    const inPurpose = [...String(purpose?.text ?? '').matchAll(/「\s*([^」]+?)\s*」/g)].map((m) => nameKeyOf(base(m[1])));
+    const named = lawsNamed.filter((n) => inPurpose.includes(nameKeyOf(base(n))));
     // “위임된 사항” 말고 “「법」 제N조에 따라”·“근거하여”처럼 근거 조를 밝힌 꼴도 위임근거 명시로 본다(기존 조례 전체에 돌려 보고, 11. 26.)
     const ok = named.length > 0 && /위임|에\s*따라|에\s*근거/.test(purpose?.text ?? '');
     set('1', ok ? 'Y' : 'N', ok ? `목적 조에 「${named[0]}」의 위임을 밝혔습니다.` : '');
@@ -227,7 +227,7 @@ export function selfCheck(draft, refs) {
       const body = articles.filter((a) => a !== purpose);
       // 그 법과 시행령·시행규칙을 한 묶음으로 본다
       const famOf = (n) => { const b = base(n); return [b, `${b} 시행령`, `${b} 시행규칙`]; };
-      const citesLaw = (a, n) => citedChainSpans(a.text, n, abbrs).length > 0 || compact(a.text).includes(`「${compact(n)}」`);
+      const citesLaw = (a, n) => citedChainSpans(a.text, n, abbrs).length > 0 || nameKeyOf(a.text).includes(`「${nameKeyOf(n)}」`);
       const stat = (law) => {
         const fam = famOf(law);
         const citing = body.filter((a) => fam.some((n) => citesLaw(a, n)));
@@ -285,8 +285,8 @@ export function selfCheck(draft, refs) {
       const low = (law, main, how, why) => push(3, law, `${main} — ${how}`, why);
       const L0 = lawsNamed[0];
       // 위임 조항이 아닌 조로만 부른 법(“「지방재정법」 제17조제1항에 따라 지원”)은 이 조례의 위임 근거가 아니다 — 새 초안도 참고로(2026. 12. 26.)
-      const borrowed = (law) => { const used = citedIn(all, law, abbrs); return used.size > 0 && !deleg.some((d) => d.law === law && used.has(d.label)); };
-      if (!existing && !named.length && lawsNamed.every(borrowed)) low(L0, `목적 조에 「${L0}」 이름이 없지만, 이 안은 그 법의 위임 조항이 아닌 조만 인용했습니다`, '법의 위임 없이 만든 자치법규라면 그대로 두어도 됩니다. 위임받아 만든 것이면 위임한 조를 인용하세요.', '위임 조항이 아닌 조만 인용함');
+      const borrowed = (law) => { const used = citedIn(all, law, abbrs); return (used.size > 0 || body.some((a) => citesLaw(a, law))) && !deleg.some((d) => d.law === law && used.has(d.label)); };
+      if (!existing && !named.length && lawsNamed.every(borrowed)) low(L0, `목적 조에 「${L0}」 이름이 없지만, 이 안은 그 법의 위임 조항을 인용하지 않았습니다`, '법의 위임 없이 만든 자치법규라면 그대로 두어도 됩니다. 위임받아 만든 것이면 위임한 조를 인용하세요.', '위임 조항이 아닌 조만 인용함');
       else if (!existing) push(2, L0, `목적 조에 ${named.length ? '“위임”이라는 말이' : `「${L0}」 이름이`} 없습니다 — ${say(L0)}`);
       else if (named.length) {
         // 목적 조에 그 법 이름이 이미 있다 — “제○조에 따른”, “규정에 의하여”처럼 근거를 밝혔거나 이름을 적어 둔 것(전수 점검 원인 C)

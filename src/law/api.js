@@ -508,13 +508,20 @@ export async function listSigungu(region) {
 
 /**
  * 법령(법률·시행령) 현행 본문 — 조문마다 항·호를 줄로 이어 붙인 text.
- * name에 “시행령”을 붙이면 시행령. 정확히 같은 이름을 우선한다.
+ * name에 “시행령”을 붙이면 시행령. 정확히 같은 이름만.
  */
 export async function getLaw(name) {
-  const s = await callApi('/DRF/lawSearch.do', { target: 'law', type: 'JSON', query: name, display: 20 });
-  const rows = arr((s.LawSearch || {}).law);
-  const key = name.replace(/\s+/g, '');
-  const pick = rows.find((r) => String(r.법령명한글).replace(/\s+/g, '') === key) ?? rows.find((r) => String(r.법령명한글).replace(/\s+/g, '').startsWith(key));
+  // 이름이 꼭 같은 것만(띄어쓰기ㆍ가운뎃점 차이는 같음) — 앞부분만 같은 다른 법령은 집지 않는다. 첫 20건에 없거나 저장본에 그 검색어가 없으면
+  // 건강검진과 같은 방법(exactLaw)으로 다시 찾는다 — 키 없는 PC의 초안 점검이 인용 법령 1,283종 가운데 1,237종을 못 읽었다(2026. 12. 26.)
+  const key = lawKey(name);
+  let pick = null, failed = null;
+  try {
+    const s = await callApi('/DRF/lawSearch.do', { target: 'law', type: 'JSON', query: name, display: 20 });
+    pick = arr((s.LawSearch || {}).law).find((r) => lawKey(r.법령명한글) === key) ?? null;
+  } catch (e) { failed = e; }
+  if (!pick) {
+    try { pick = (await exactLaw(String(name).trim())).hit; } catch (e) { throw failed ?? e; }
+  }
   return pick ? loadLaw(pick) : null;
 }
 

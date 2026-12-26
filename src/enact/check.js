@@ -282,6 +282,10 @@ const PAST_SURCHARGE = /(?:과징금|이행강제금)(?:\s*(?:또는|및|ㆍ|·|
 
 // 이 조례 밖을 가리키는 조 인용 — 「법령」 제N조, 약칭(이하 “법”이라 한다) 제N조, 법·영·같은 법 시행령 제N조, “제N조부터 제M조까지”
 const ART = '제\\s*\\d+\\s*조(?:의\\d+)?(?:\\s*제\\d+항)?(?:\\s*제\\d+호(?:의\\d+)?)?';
+// 법 이름의 가운뎃점(“시·도”ㆍ“시‧도”ㆍ“시ㆍ도”)과 띄어쓰기 차이는 같은 이름 — 분명히 인용한 법을 “인용하지 않았습니다”라고 했다(2026. 12. 26.)
+const DOTS = /[·‧∙•・･⋅ㆍ]/;
+export const nameKeyOf = (s) => compact(String(s ?? '')).replace(new RegExp(DOTS.source, 'g'), 'ㆍ');
+export const nameReOf = (s) => [...nameKeyOf(s)].map((c) => (c === 'ㆍ' ? DOTS.source : esc(c))).join('\\s*');
 const SAME_LAW = '같은\\s*(?:법|영|규칙)(?:\\s*시행(?:령|규칙))?\\s*';
 const SAME = `(?:${SAME_LAW})?`;
 // 조 없이 이어 적은 항ㆍ호(“제35조제2항 및 제3항”)도 앞 조의 것
@@ -359,7 +363,7 @@ function lawMentions(text, abbrs) {
   for (const m of text.matchAll(/「([^「」]+)」|(?<![가-힣])([가-힣]*(?:법|영))\s*제\d+조/g)) {
     if (m[2] && afterSame(text, m.index)) continue; // 앞의 “같은 법”은 새로 인용한 법이 아니다
     const name = (m[1] ?? abbrs.get(m[2]) ?? m[2]).trim().replace(/\s*시행(?:령|규칙)$/, '');
-    if (/(?:법|법률)$/.test(name) && name !== '법') out.push({ end: m.index + m[0].length, name: compact(name) });
+    if (/(?:법|법률)$/.test(name) && name !== '법') out.push({ end: m.index + m[0].length, name: nameKeyOf(name) });
   }
   return out;
 }
@@ -368,7 +372,7 @@ const afterSame = (text, at) => /(?:같은|(?<![가-힣])동)\s*$/.test(text.sli
 function sameLaw(mentions, at, lawName) {
   let lo = 0, hi = mentions.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (mentions[mid].end <= at) lo = mid + 1; else hi = mid; }
-  return !lo || mentions[lo - 1].name === compact(lawName);
+  return !lo || mentions[lo - 1].name === nameKeyOf(lawName);
 }
 /**
  * citedChains와 같되 글에서 그 줄이 끝난 자리(end)도 — 뒤에 이어진 “및 제3항”을 보려는 쪽(관계법령 발췌)이 쓴다.
@@ -376,13 +380,13 @@ function sameLaw(mentions, at, lawName) {
  * 끊은 뒤 다시 이 법 몫이 이어지면(“및 같은 법 제99조”) 그 줄은 따로 한 건으로 낸다.
  */
 export function citedChainSpans(text, lawName, abbrs) {
-  const keys = [...abbrs].filter(([, v]) => v.replace(/\s+/g, '') === lawName.replace(/\s+/g, '')).map(([k]) => `(?<![가-힣])${esc(k)}`);
+  const keys = [...abbrs].filter(([, v]) => nameKeyOf(v) === nameKeyOf(lawName)).map(([k]) => `(?<![가-힣])${esc(k)}`);
   // 「X법」 다음의 “같은 법 시행령(…)” — 시행령을 볼 때 (약칭을 정하지 않은 꼴도)
   const sub = lawName.match(/^(.+?)\s*(시행령|시행규칙)$/);
-  if (sub && new RegExp(`「\\s*${sub[1].replace(/\s+/g, '\\s*')}\\s*」`).test(text)) keys.push(`(?:같은|동)\\s*법\\s*${sub[2]}\\s*(?:\\([^()]*\\)\\s*)?`);
+  if (sub && new RegExp(`「\\s*${nameReOf(sub[1])}\\s*」`).test(text)) keys.push(`(?:같은|동)\\s*법\\s*${sub[2]}\\s*(?:\\([^()]*\\)\\s*)?`);
   // 법을 볼 때 「X법」 제8조의2에 따른 사람이 같은 법 제8조의3제1항 … — 말이 끼어 줄이 끊긴 “같은 법”도
   if (/(?:법|법률)$/.test(lawName.trim())) keys.push('(?:같은|동)\\s*법');
-  const re = new RegExp(`(?:「\\s*${lawName.replace(/\s+/g, '\\s*')}\\s*」\\s*(?:\\([^()]*\\)\\s*)?${keys.length ? '|' + keys.join('|') : ''})\\s*(${CHAIN})`, 'g');
+  const re = new RegExp(`(?:「\\s*${nameReOf(lawName)}\\s*」\\s*(?:\\([^()]*\\)\\s*)?${keys.length ? '|' + keys.join('|') : ''})\\s*(${CHAIN})`, 'g');
   // 줄 안의 조문을 하나씩 보며 이 법 몫만 남긴다 (3차 검토 1)
   //   · “같은 법 시행령·시행규칙 제○조”는 그 시행령·시행규칙 몫 — 법(과 다른 영·규칙)을 볼 때는 거기서 끊는다
   //   · “같은 영·같은 규칙 제○조”는 법률(이름이 법·법률로 끝남)을 볼 때만 끊는다 — 「지방공무원 임용령」 제38조의16 및 같은 영 제38조의18은 그 영 그대로
@@ -1014,7 +1018,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
 
   // 상위법을 조문에서 한 번도 인용하지 않음 —근거 법을 지정했는데 조례가 그 법을 따르지 않으면 법제심사에서 “상위법 미인용” (24차 L2)
   for (const l of refs.laws) {
-    if (!citedArticles(all, l.name, abbrs).size && !new RegExp(`「\\s*${l.name.replace(/\s+/g, '\\s*')}\\s*」`).test(all)) add('warn', `상위법 「${l.name}」${eulReul(l.name)} 조문에서 인용하지 않았습니다 — 목적·정의·사무 조에 근거를 밝히세요`, null, null);
+    if (!citedArticles(all, l.name, abbrs).size && !new RegExp(`「\\s*${nameReOf(l.name)}\\s*」`).test(all)) add('warn', `상위법 「${l.name}」${eulReul(l.name)} 조문에서 인용하지 않았습니다 — 목적·정의·사무 조에 근거를 밝히세요`, null, null);
   }
   // 상위법이 정의한 용어를 조례가 다른 뜻으로 정의함 — 같은 용어인데 상위법을 인용하지 않고 글이 많이 다르면 (24차 L2: “디지털취약계층”)
   for (const l of refs.laws) for (const p of l.provisions.filter((x) => x.role === 'definition')) {
