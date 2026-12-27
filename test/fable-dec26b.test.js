@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkEnactment, citedArticles, lawAbbrs } from '../src/enact/check.js';
+import { closestLaw } from '../src/law/api.js';
 import { selfCheck } from '../src/enact/selfcheck.js';
 import { checkCitations } from '../src/ordinance/cite-check.js';
 
@@ -84,4 +85,26 @@ test('정의 다름: 약칭으로 인용한 정의는 짚지 않고, 근거 법�
   assert.deepEqual(await levels({ purpose: '나무를 가꾼다.', def: mine, lawText: kid, more: '「정원진흥법」 제9조에 따른 자는 제외한다.' }), ['info']);
   assert.deepEqual(await levels({ purpose: '정원을 가꾼다.', def: mine, lawText: kid, title: '대전광역시 정원 조례', law: '정원가꾸기 지원법' }), ['warn'], '법을 아예 인용하지 않은 안은 그대로 짚는다');
   assert.deepEqual(await levels({ purpose: root, def: '1. “모자가족”이란 모가 세대주(사실상 부양하는 사람을 포함한다)인 가족을 말한다.', lawText: '1. “모자가족”이란 모가 세대주{세대주가 아니더라도 세대원을 사실상 부양하는 자(양육하는 자)를 포함한다}인 가족을 말한다.' }), []);
+});
+
+test('없는 법 이름은 가장 닮은 현행 법을 알리고, 닮은 것이 없거나 못 찾으면 예전처럼', async () => {
+  const names = ['축산물 위생관리법', '공공기관의 운영에 관한 법률', '대중교통의 육성 및 이용촉진에 관한 법률', '대중교통의 육성 및 이용촉진에 관한 법률 시행령', '식품위생법', '지방회계법', '사회복지사 등의 처우 및 지위 향상을 위한 법률'];
+  assert.equal(closestLaw('축산물 위관리생법', names), '축산물 위생관리법');
+  assert.equal(closestLaw('공공기관 운영에 관한 법률', names), '공공기관의 운영에 관한 법률');
+  assert.equal(closestLaw('대중교통 육성 및 이용촉진에 관한 법률 시행령', names), '대중교통의 육성 및 이용촉진에 관한 법률 시행령');
+  assert.equal(closestLaw('사회복지사 등 처우 및 지위향상을 위한 법률', names), '사회복지사 등의 처우 및 지위 향상을 위한 법률');
+  assert.equal(closestLaw('예산회계법', names), null);
+  assert.equal(closestLaw('토지구획정리사업법', names), null);
+  const title = async (similarLaw) => (await checkCitations([{ label: '제1조', text: '「축산물 위관리생법」에 따른다.' }], { lookups: { getLaw: async () => null, similarLaw } }))[0].title;
+  assert.equal(await title(async () => '축산물 위생관리법'), '인용한 「축산물 위관리생법」을 찾지 못했습니다 — 「축산물 위생관리법」인지 확인');
+  assert.equal(await title(async () => { throw new Error('저장본'); }), '인용한 「축산물 위관리생법」을 찾지 못했습니다 — 법령명 확인');
+});
+
+test('숫자 사이 마침표로 적은 법 이름도 인용한 것으로 본다', () => {
+  assert.deepEqual([...citedArticles('「5.18민주유공자예우 및 단체설립에 관한 법률」 제4조', '5ㆍ18민주유공자예우 및 단체설립에 관한 법률', new Map())], ['제4조']);
+});
+
+test('가운뎃점을 다른 글자(‧)로 적은 옛 법 이름도 이름이 바뀐 법으로 알린다', () => {
+  const got = offline(`const { findLaw } = await import('./src/law/api.js'); const r = await findLaw('신에너지 및 재생에너지 개발‧이용‧보급 촉진법'); console.log(JSON.stringify([r?.law?.name, !!r?.renamedFrom]))`);
+  assert.deepEqual(got, ['재생에너지 개발ㆍ이용ㆍ보급 촉진법', true]);
 });

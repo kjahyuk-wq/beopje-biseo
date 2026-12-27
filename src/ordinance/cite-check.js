@@ -9,7 +9,7 @@
  *   kind: notFound(이름을 찾지 못함) · location(없는·삭제된 조·항·호) · unverified(조회 실패)
  */
 import { compact } from '../bill/text.js';
-import { getLaw, findLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, nameSimilarity, REGIONS } from '../law/api.js';
+import { getLaw, findLaw, similarLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, nameSimilarity, REGIONS } from '../law/api.js';
 import { citedLaws } from '../impact/citations.js';
 import { resolveHome } from '../home.js';
 import { eulReulOr, iGa } from './josa.js';
@@ -59,7 +59,7 @@ const unverified = (nm, article, why = '') => ({ level: 'info', kind: 'unverifie
  *   (건강검진 정비안이 넣은 새 이름 — 검진이 법제처 자료로 이미 확인), lookups: 시험용 조회 함수 바꿔 끼우기 }
  */
 export async function checkCitations(articles, { home = null, known = [], trusted = [], lookups = {} } = {}) {
-  const L = { getLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, ...(lookups.getLaw ? {} : { findLaw }), ...lookups };
+  const L = { getLaw, listOrgOrdinances, searchOrdinanceByTitle, findAdminRule, ...(lookups.getLaw ? {} : { findLaw, similarLaw }), ...lookups };
   home ??= resolveHome('대전광역시');
   const out = [];
   const trustedSet = new Set(trusted.map(compact));
@@ -128,7 +128,10 @@ export async function checkCitations(articles, { home = null, known = [], truste
       // 이름이 바뀐 법령ㆍ약칭이면 지금 이름을 알린다 — “「저출산ㆍ고령사회기본법」을 찾지 못했습니다”로만 떠 폐지된 법처럼 보였다(2026. 12. 26.)
       const now = L.findLaw ? await L.findLaw(nm).catch(() => null) : null;
       if (now?.law?.name && nameKey(now.law.name) !== nameKey(nm)) out.push({ level: 'warn', kind: 'renamed', name: nm, article, similar: now.law.name, title: now.abbrev ? `「${nm}」은 약칭입니다 — 정식 제명 「${now.law.name}」으로 적으세요` : `「${nm}」은 이름이 바뀌었습니다 — 지금은 「${now.law.name}」입니다. 조 번호도 함께 확인하세요`, detail: null });
-      else out.push({ level: 'warn', kind: 'notFound', name: nm, article, title: `인용한 「${nm}」${eulReulOr(nm)} 찾지 못했습니다 — 법령명 확인`, detail: null });
+      else {
+        const near = STATUTE.test(nm) && L.similarLaw ? await L.similarLaw(nm).catch(() => null) : null;
+        out.push({ level: 'warn', kind: 'notFound', name: nm, article, similar: near, title: `인용한 「${nm}」${eulReulOr(nm)} 찾지 못했습니다 — ${near ? `「${near}」인지 확인` : '법령명 확인'}`, detail: null });
+      }
       missing.add(nm);
     } catch (e) {
       out.push(unverified(nm, article, String(e?.message ?? '').slice(0, 80) || null));

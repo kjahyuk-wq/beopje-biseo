@@ -810,6 +810,29 @@ async function exactLaw(name) {
   return { hit: null, rows: [] };
 }
 
+/**
+ * 없는 법령 이름과 가장 닮은 현행 법령 — 「축산물 위관리생법」 → 「축산물 위생관리법」(2026. 12. 27.)
+ * 전체 목록이 있으면 거기서, 없으면 이름의 긴 낱말 둘로 검색해 고른다. 저장본만 쓰는 때는 검색할 수 없어 오류가 난다(부르는 쪽이 넘긴다)
+ * @returns 법령 이름 | null
+ */
+const LAW_TAIL = /(?:등)?에관한(?:특별|특례)?(?:조치)?(?:법률|법)$|(?:법률|법)$/;
+export function closestLaw(name, names) {
+  const tail = (n) => lawKey(n).match(/시행(?:령|규칙)$/)?.[0] ?? '';
+  const core = (n) => lawKey(n).replace(/시행(?:령|규칙)$/, '').replace(LAW_TAIL, '');
+  const mine = core(name), kind = tail(name);
+  return [...new Set(names)].filter((n) => tail(n) === kind && lawKey(n) !== lawKey(name)).map((n) => ({ name: n, score: nameSimilarity(mine, core(n)) }))
+    .filter((x) => x.score >= 0.6).sort((a, b) => b.score - a.score)[0]?.name ?? null;
+}
+export async function similarLaw(name) {
+  const whole = await lawIndex();
+  if (whole) return closestLaw(name, [...whole.law.values()].map((rows) => rows[0].법령명한글));
+  const words = [...new Set(String(name).split(/[^가-힣]+/).map((w) => w.replace(/(?<=..)(?:의|등)$/, '')))]
+    .filter((w) => w.length >= 2 && !/^(?:관한|대한|위한|따른|등에|법률|시행령|시행규칙|특별법|특별조치법|지원|육성|운영|관리)$/.test(w)).sort((a, b) => b.length - a.length).slice(0, 2);
+  const found = [];
+  for (const query of words) found.push(...arr((await callApi('/DRF/lawSearch.do', { target: 'law', type: 'JSON', query, display: 100 })).LawSearch?.law).map((r) => r.법령명한글));
+  return closestLaw(name, found);
+}
+
 /** 현행 법령에 꼭 그 이름으로 있을 때만 본문 — 약칭·옛 이름은 따라가지 않는다 (없으면 null) */
 export async function findExactLaw(name) {
   const { hit } = await exactLaw(String(name).trim());
@@ -863,8 +886,8 @@ export async function findLaw(name) {
   // 「헌법」의 제명은 「대한민국헌법」
   // 「성평등가족부 소관 비영리법인의 설립 및 감독에 관한 규칙」처럼 “○○부 소관”까지가 정식 제명인 부령이 있어 그대로 먼저 찾는다
   // 「5.18민주유공자예우 및 단체설립에 관한 법률」처럼 숫자 사이를 마침표로 적은 것은 제명의 가운뎃점(5ㆍ18)으로 찾는다
-  const clean = String(name).replace(/^(?:[가-힣]+부\s*(?:ㆍ\s*[가-힣]+부\s*)*)?소관\s+/, '').trim().replace(/^헌법$/, '대한민국헌법').replace(/(\d)\s*[.·]\s*(\d)/g, '$1ㆍ$2');
-  if (clean !== String(name).trim()) {
+  const clean = String(name).replace(/^(?:[가-힣]+부\s*(?:ㆍ\s*[가-힣]+부\s*)*)?소관\s+/, '').trim().replace(/^헌법$/, '대한민국헌법').replace(/(\d)\s*[.·]\s*(\d)/g, '$1ㆍ$2').replace(/[‧∙•․・･⋅]/g, 'ㆍ');
+  if (lawKey(clean) !== lawKey(name)) { // 가운뎃점 모양만 바꾼 것은 같은 이름이라 바로 아래에서 찾는다
     const own = (await exactLaw(String(name).trim())).hit;
     if (own) return { law: await loadLaw(own), renamedFrom: null };
   }

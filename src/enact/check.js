@@ -284,8 +284,9 @@ const PAST_SURCHARGE = /(?:과징금|이행강제금)(?:\s*(?:또는|및|ㆍ|·|
 const ART = '제\\s*\\d+\\s*조(?:의\\d+)?(?:\\s*제\\d+항)?(?:\\s*제\\d+호(?:의\\d+)?)?';
 // 법 이름의 가운뎃점(“시·도”ㆍ“시‧도”ㆍ“시ㆍ도”)과 띄어쓰기 차이는 같은 이름 — 분명히 인용한 법을 “인용하지 않았습니다”라고 했다(2026. 12. 26.)
 const DOTS = /[·‧∙•・･⋅ㆍ]/;
-export const nameKeyOf = (s) => compact(String(s ?? '')).replace(new RegExp(DOTS.source, 'g'), 'ㆍ');
-export const nameReOf = (s) => [...nameKeyOf(s)].map((c) => (c === 'ㆍ' ? DOTS.source : esc(c))).join('\\s*');
+export const nameKeyOf = (s) => compact(String(s ?? '')).replace(/(?<=\d)\.(?=\d)/g, 'ㆍ').replace(new RegExp(DOTS.source, 'g'), 'ㆍ');
+// 숫자 사이는 마침표로도 적는다 — 「5.18민주유공자예우 …」
+export const nameReOf = (s) => { const k = [...nameKeyOf(s)]; return k.map((c, i) => (c === 'ㆍ' ? (/\d/.test(k[i - 1] ?? '') && /\d/.test(k[i + 1] ?? '') ? `(?:${DOTS.source}|\\.)` : DOTS.source) : esc(c))).join('\\s*'); };
 const SAME_LAW = '같은\\s*(?:법|영|규칙)(?:\\s*시행(?:령|규칙))?\\s*';
 const SAME = `(?:${SAME_LAW})?`;
 // 조 없이 이어 적은 항ㆍ호(“제35조제2항 및 제3항”)도 앞 조의 것
