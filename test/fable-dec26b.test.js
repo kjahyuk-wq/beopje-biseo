@@ -151,3 +151,12 @@ test('별표 안의 조(“별표 1 제2조제5호”)는 이 조례의 조로 �
   assert.equal(await said('수수료는 별표 1 제25조제5호에 따른다.'), 0);
   assert.equal(await said('수수료는 별표 1 및 제25조에 따른다.'), 1);
 });
+
+test('①을 빠뜨린 조는 ①이 빠졌다고 하고 있는 제2항을 없다고 하지 않는다 / 같은 지적은 한 번만', async () => {
+  const run = async (text) => (await checkEnactment({ title: '대전광역시 정원 조례', articles: [{ jo: 1, joSub: 0, title: '목적', text: '정원을 가꾼다.', basis: [] }, { jo: 2, joSub: 0, title: '조회', text, basis: [] }], addenda: ['이 조례는 공포한 날부터 시행한다.'] }, { laws: [], similar: [], own: [], home: '대전광역시' }, { verifyCitations: false })).issues;
+  const a = await run('시장은 자료를 조회한다.\n② 시장은 자료를 받는다.\n③ 제2항에 따른 자료는 보관한다.');
+  assert.match(a.find((x) => /항 번호가/.test(x.title)).detail, /^①이 빠짐/);
+  assert.equal(a.filter((x) => /없는 제2항/.test(x.title)).length, 0);
+  const b = await run('시장은 제5항에 따라 조회하고 제5항에 따라 보관한다.');
+  assert.equal(b.filter((x) => /없는 제5항/.test(x.title)).length, 1);
+});

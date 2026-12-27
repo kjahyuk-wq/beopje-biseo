@@ -518,7 +518,8 @@ const PARENT_ORD = new RegExp(`(?<!(?<![가-힣])이\\s*|[가-힣])(?:같은\\s*
 
 export async function checkEnactment(draft, refs, { verifyCitations = true, citeLookups = {} } = {}) {
   const issues = [];
-  const add = (level, title, detail, article) => issues.push({ level, title, detail, article });
+  // 한 조에서 같은 곳을 두 번 가리켜도 지적은 한 번만(2026. 12. 27.)
+  const add = (level, title, detail, article) => { if (!issues.some((x) => x.level === level && x.title === title && x.detail === detail && x.article === article)) issues.push({ level, title, detail, article }); };
   // 없는 조 판정은 마지막 조 번호로 — 삭제 조(“제7조 삭제”)·가지조가 있어도 번호는 그대로(35차 1-1)
   const n = Math.max(0, ...draft.articles.map((a) => a.jo));
   const deleted = new Set(draft.articles.filter((a) => a.deleted).map((a) => `${a.jo}-${a.joSub || 0}`));
@@ -538,7 +539,10 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     const hangNums = units.filter((u) => u.level === 'hang').map((u) => u.loc.hang);
     const hangs = hangNums.length, maxHang = Math.max(0, ...hangNums);
     // 구조화는 번호 하나가 빠진 것(①·③)을 건너뛰고 읽으므로, 읽힌 번호가 1부터 빈틈없이 이어지는지도 본다
-    const missing = hangs ? Array.from({ length: maxHang }, (_, i) => i + 1).filter((n) => !hangNums.includes(n)) : [];
+    // ①을 빠뜨리고 ②부터 적은 조(충북 무형유산 조례 제30조) — 항으로 읽히지 않아도 줄머리에 적힌 번호는 있는 것이다(2026. 12. 27.)
+    const headHangs = hangs ? [] : [...a.text.matchAll(/(?:^|\n|다\.\s*|\d[.)>\]]?\s+)([①-⑳])\s*(?=[가-힣「“])/g)].map((m) => CIRCLED.indexOf(m[1]) + 1);
+    const lostHang = headHangs.length && !headHangs.includes(1) && headHangs.every((k, i) => k === i + 2) ? headHangs : [];
+    const missing = lostHang.length ? [1] : hangs ? Array.from({ length: maxHang }, (_, i) => i + 1).filter((n) => !hangNums.includes(n)) : [];
     // 원문자보다 더 많이 읽힌 것은 “ⓛ”ㆍ“➃” 같은 비슷한 글자를 항 번호로 바로 읽은 것이다(이어지지 않은 것이 아니다)
     if (circled && (circled > hangs || missing.length)) add('error', '항 번호가 이어지지 않습니다', missing.length ? `${missing.map((n) => CIRCLED[n - 1]).join('·')}${missing.length > 1 ? '가' : '이'} 빠짐 (본문의 원문자 ${circled}개)` : `①부터 차례로 ${hangs}개까지만 읽힘 (본문의 원문자 ${circled}개)`, label);
     const hoNums = a.text.split('\n').filter((l) => !/^\s*\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\./.test(l)).map((l) => l.match(/^\s*(\d+)(?:의\d+)?\.(?:\s|$)/)?.[1]).filter(Boolean).map(Number);
@@ -644,7 +648,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     for (const m of a.text.matchAll(/(\d+)\s*명\s*이상\s*(\d+)\s*명\s*(?:이내|이하)/g)) if (+m[1] > +m[2]) add('error', '인원의 아래 한도가 위 한도보다 큽니다', m[0], label);
 
     // “법 제55조제2항부터 제4항까지”의 끝 항은 앞 조의 항 — 앞 조를 외부 인용으로 지운 뒤 남은 “부터 제4항”은 보지 않는다
-    for (const m of internal.replace(new RegExp(CHAIN_TAIL, 'g'), '').replace(/(?<!제\d+항)부터\s*제\d+항/g, '').matchAll(/(?<!조|의\d{1,3})제(\d+)항/g)) if (+m[1] > Math.max(maxHang, 1)) add('warn', `이 조에 없는 제${m[1]}항을 가리킵니다`, '다른 조의 항이면 “제N조제M항”으로 쓰세요', label);
+    for (const m of internal.replace(new RegExp(CHAIN_TAIL, 'g'), '').replace(/(?<!제\d+항)부터\s*제\d+항/g, '').matchAll(/(?<!조|의\d{1,3})제(\d+)항/g)) if (+m[1] > Math.max(maxHang, 1, ...lostHang)) add('warn', `이 조에 없는 제${m[1]}항을 가리킵니다`, '다른 조의 항이면 “제N조제M항”으로 쓰세요', label);
 
     // 위원회를 “둔다”면서 같은 조에서 “다른 위원회가 대신한다”고 함 — 둘 것인지 갈음할 것인지 정해야 한다(38차 1-1)
     // “다만, … 대신할 수 있다”처럼 조건부·임의로 대체하는 단서는 위원회 정비 지침의 흔한 꼴이라 뺀다 — 단정(“대신한다”)일 때만(39차 1-1)
@@ -1012,6 +1016,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
   }
 
   // 법률이 “…은 대통령령으로 정한다”고 못 박은 사항을 조례가 다시 정함 — 시행령 기준과 어긋나기 쉽다 (25차 1-1: 충북 노후계획도시 제13조②의 동의자 수 산정)
+  const decreeSaid = new Map();
   if (verifyCitations) for (const l of refs.laws.filter((x) => !x.ordinance && !/시행(?:령|규칙)$/.test(x.name))) {
     let law;
     try { law = await getLaw(l.name); } catch { continue; }
@@ -1027,7 +1032,11 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
         const s = a.text.split(/\n|(?<=다\.)\s*/).find((x) => res.some((re) => re.test(x)));
         // 이 법의 시행령을 따르라고 한 문장(“영 제21조의4에 따른”“같은 법 시행령 제21조의4”)은 괜찮다
         if (!s || ownDecreeCited(s, a.text, l.name, abbrs)) continue;
+        // 같은 문장을 근거 법마다 따로 지적하지 않는다(대전 노후계획도시 조례 제8조 — 두 법이 모두 “동의자 수 산정”을 대통령령에 맡김)
+        const spot = `${joName(a)}|${item}|${s}`, was = decreeSaid.get(spot);
+        if (was) { was.detail += ` (「${l.name}」 ${label}도 대통령령에 맡겼습니다)`; continue; }
         add('warn', `상위법이 대통령령에 맡긴 사항을 조례가 정합니다 — 「${l.name}」 ${label}: “${item}”은 대통령령으로 정합니다. 시행령 조항을 따르게 고치거나 빼세요`, s.trim().slice(0, 120), `${joName(a)}`);
+        decreeSaid.set(spot, issues.at(-1));
       }
     }
   }
