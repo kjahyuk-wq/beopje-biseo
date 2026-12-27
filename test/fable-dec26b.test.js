@@ -7,6 +7,7 @@ import { checkEnactment, citedArticles, lawAbbrs } from '../src/enact/check.js';
 import { closestLaw } from '../src/law/api.js';
 import { selfCheck } from '../src/enact/selfcheck.js';
 import { maskExternal, internalCites } from '../src/ordinance/xref.js';
+import { numberGapsOf, docIndex } from '../src/checkup/selfref.js';
 import { checkCitations } from '../src/ordinance/cite-check.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -159,4 +160,15 @@ test('①을 빠뜨린 조는 ①이 빠졌다고 하고 있는 제2항을 없�
   assert.equal(a.filter((x) => /없는 제2항/.test(x.title)).length, 0);
   const b = await run('시장은 제5항에 따라 조회하고 제5항에 따라 보관한다.');
   assert.equal(b.filter((x) => /없는 제5항/.test(x.title)).length, 1);
+});
+
+test('건강검진: 항 번호가 빠지거나 두 번 나온 조를 확인할 것으로 알린다', () => {
+  const of = (...texts) => { const o = { name: '대전광역시 정원 조례', articles: texts.map((t, i) => ({ label: `제${i + 1}조`, title: '관리', text: `제${i + 1}조(관리) ${t}` })) }; return numberGapsOf(o, docIndex(o)).map((x) => `${x.where} ${x.verdict} ${x.reason}`); };
+  assert.deepEqual(of('① 시장은 가꾼다.③ 시장은 돌본다.'), ['제1조 check ② 번호가 없습니다']);
+  assert.deepEqual(of('시장은 가꾼다.② 시장은 돌본다.'), ['제1조 check ① 번호가 없습니다']);
+  assert.deepEqual(of('① 시장은 가꾼다.② 시장은 돌본다.② 시장은 살핀다.'), ['제1조 check ② 번호가 두 번 나옵니다']);
+  assert.deepEqual(of('① 시장은 가꾼다.② 삭제 ② 시장은 돌본다.'), ['제1조 check ② 번호가 두 번 나옵니다']);
+  assert.deepEqual(of('① 시장은 가꾼다.② 시장은 돌본다.', '시장은 가꾼다.② 삭제 ③ 삭제', '① 시장은 가꾼다.② ③ 시장은 돌본다.', '시장은 가꾼다.②', '시장은 가꾼다.'), []);
+  assert.deepEqual(of('① 시장은 가꾼다.② 이 경우 “② 구청장은 돌본다.”로 본다.'), []);
+  assert.deepEqual(of('① 시장은 가꾼다.② 시장은 돌본다.제2조(회의) ① 시장은 연다.'), []);
 });

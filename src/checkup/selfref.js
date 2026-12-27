@@ -4,7 +4,8 @@
  * (issues·summary·정비안·전국 현황에는 넣지 않는다).
  *
  *   확실(sure)       없는 조를 가리킴, “삭제”된 조를 가리킴
- *   확인 필요(check)  그 조에 없는 항·호를 가리킴 (항·호 나누기가 원문 표기에 따라 빗나갈 수 있어 사람이 본다)
+ *   확인 필요(check)  그 조에 없는 항·호를 가리킴 (항·호 나누기가 원문 표기에 따라 빗나갈 수 있어 사람이 본다),
+ *                    항 번호가 빠지거나 겹침(numberGapsOf)
  *
  * 이 자치법규 밖을 가리키는 인용은 뺀다 — 「법령」 제N조, 약칭(이하 “법”·“영”·“규칙”·“조례”) 제N조, 같은 법 제N조와 그에 이어진
  * “및 제2항”·“ㆍ제6호”·“같은 조 제7호”, “조례 제N조”(시행규칙이 상위 조례를), 부칙 제N조, 종전 제N조, 따옴표 안 글,
@@ -422,6 +423,34 @@ export function penaltyRefsOf(ord) {
 }
 
 // 같은 문장에서 같은 까닭으로 걸린 곳은 한 줄로 (“제2조제1호ㆍ제4호ㆍ제7호”)
+/**
+ * 항 번호가 빠지거나(①ㆍ③) 겹친(⑥ㆍ⑥) 조 — 원문에 적힌 원문자만 세고, 항으로 나눈 결과는 쓰지 않는다(2026. 12. 27.)
+ * “② ③ 시장은 …”처럼 글 없이 번호만 남은 것은 지운 항의 자리로 본다. 따옴표ㆍ낫표 안의 항, 이어 붙은 다음 조(“…한다.제9조(위원의 제척) ① …”)는 보지 않는다
+ * “첫 글 / ② 삭제”처럼 뒤 항이 모두 삭제된 것은 하나 남은 글에 ①을 붙이지 않은 것이라 뺀다
+ */
+export function numberGapsOf(ord, doc) {
+  const out = [];
+  for (const a of ord.articles ?? []) {
+    const jo = String(a.label ?? '').match(/제\s*(\d+)\s*조(?:\s*의\s*(\d+))?/);
+    if (jo && doc.arts.get(`${+jo[1] + 1}-0`)?.merged) continue;
+    const raw = String(a.text ?? '').replace(/ⓛ/g, '①').replace(/[➀-➉]/g, (c) => CIRCLED[c.codePointAt(0) - 0x2780]).replace(/[“「]\s*[①-⑳][^”」]{0,80}[”」]/g, blank);
+    if (AMENDING.test(raw)) continue;
+    const at = [...raw.matchAll(/[①-⑳]/g)].map((m) => ({ n: CIRCLED.indexOf(m[0]) + 1, i: m.index, gone: /^\s*(?:삭\s*제|[①-⑳]|$)/.test(raw.slice(m.index + 1)) }));
+    // 글 가운데에서 항을 부른 것(“①의 경우”, “제①항”)이 있는 조는 번호를 셀 수 없다
+    if (!at.length || /(?<!삭\s*)제\s*[①-⑳]|[①-⑳]\s*(?:항|의\s|에\s*따|및|,|부터|까지)/.test(raw)) continue;
+    const nums = at.map((x) => x.n), max = Math.max(...nums);
+    const miss = Array.from({ length: max }, (_, k) => k + 1).filter((k) => !nums.includes(k));
+    const twice = [...new Set(nums.filter((k, i) => nums.indexOf(k) !== i))];
+    if (miss.length === 1 && miss[0] === 1 && at.every((x) => x.gone)) continue;
+    if (!miss.length && !twice.length) continue;
+    const mark = (ks) => ks.map((k) => CIRCLED[k - 1]).join('·');
+    const first = miss.length ? at.find((x) => x.n > miss[0]) : at.filter((x) => x.n === twice[0])[1];
+    out.push({ kind: 'number', where: a.label, title: a.title || '', text: snippet(String(a.text ?? ''), first.i), cite: '항 번호', target: a.label, verdict: 'check',
+      reason: [miss.length && `${mark(miss)} 번호가 없습니다`, twice.length && `${mark(twice)} 번호가 두 번 나옵니다`].filter(Boolean).join(', ') });
+  }
+  return out;
+}
+
 function merge(items) {
   const by = new Map();
   for (const x of items) {
@@ -456,7 +485,7 @@ export function selfRefCollector() {
         const st = structureOrdinance(ord); // 한 번만 구조화해 조문 지도와 인용 점검이 함께 쓴다
         const doc = docIndex(ord, st);
         docs.set(nameKey(ord.name), doc);
-        seen.push({ meta, items: [...selfRefsOf(ord, doc, st), ...penaltyRefsOf(ord)] });
+        seen.push({ meta, items: [...selfRefsOf(ord, doc, st), ...numberGapsOf(ord, doc), ...penaltyRefsOf(ord)] });
       } catch { /* 참고 묶음 — 건너뜀 */ }
     },
     /** @param cites runCheckup이 모은 [{ ord: meta, c }] */
