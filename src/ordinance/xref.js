@@ -35,6 +35,9 @@ const L = (jo, joSub = 0, hang = 0, ho = 0, hoSub = 0, mok = 0) => ({ doc: null,
 const ART_X = String.raw`제\s*\d+\s*조(?:\s*의\s*\d+)?(?:\s*제\s*\d+\s*항)?(?:\s*제\s*\d+\s*호(?:\s*의\s*\d+)?)?`;
 const EXT_TAIL = String.raw`\s*(?:의\s*규정\s*)?(?:및|ㆍ|·|,)\s*${ART_X}(?:\s*(?:및|ㆍ|·|,|부터)\s*${ART_X})*(?:\s*까지)?`;
 
+/** “별표 1 제2조제5호”, “별표 1의 제2조 및 제3조” — 별표 안의 조이지 이 조례의 조가 아니다. “별표 1 및 제3조”의 제3조는 이 조례의 조다(2026. 12. 27.) */
+export const ANNEX_ARTICLE = new RegExp(String.raw`(별\s*표(?:\s*\d+(?:\s*의\s*\d+)?)?\s*[\]」』]?\s*(?:의\s*)?)(${ART_X}(?:\s*[가-하]\s*목)?(?:\s*(?:및|ㆍ|·|,|또는|부터|와|과)\s*${ART_X})*)`, 'g');
+
 /**
  * 이 조례 밖을 가리키는 글을 같은 길이의 빈칸으로 가린다 — 「법령」 제N조, 약칭 제N조, 같은 법 제N조, 「…」 별표 N, 「…」 이름 자체.
  * “이 조례”·“이 규칙”은 externalCite의 “…규칙” 낱말에 걸리지 않게 먼저 감싼다.
@@ -43,6 +46,7 @@ export function maskExternal(text, external, { tail = true } = {}) {
   let t = String(text ?? '').replace(/｢/g, '「').replace(/｣/g, '」').replace(/(?<![가-힣)」])[이본]\s*(?:조례|(?:시행)?규칙)/g, (m) => '이' + '＿'.repeat(m.length - 1));
   // “영 별표 1의2 제1호”ㆍ“별표 3 제2호가목” — 별표의 호이지 이 조의 호가 아니다(2026. 12. 22.)
   t = t.replace(/(별\s*표(?:\s*\d+(?:\s*의\s*\d+)?)?\s*[\]」』]?\s*(?:의\s*)?(?:비고\s*)?)((?:제\s*\d+\s*호(?:\s*의\s*\d+)?(?:\s*[가-하]\s*목)?(?:\s*(?:및|ㆍ|·|,|또는|부터|와|과)\s*(?=제\s*\d+\s*호))?)+)/g, (m, a, b) => a + blank(b));
+  t = t.replace(ANNEX_ARTICLE, (m, a, b) => a + blank(b));
   // “「공공감사에 관한 법률」 제20조부터 제22조까지의 규정 및 제29조” — 바깥 인용 뒤에 “(까지의 규정) 및·,”로 이어진 조도 그 법령의 것
   const ext = []; // 조 번호까지 적은 바깥 인용의 끝자리 — 뒤의 “같은 조”가 어느 조인지 볼 때
   const out = (m, ...r) => { const at = r.find((x) => typeof x === 'number'); if (/제\s*\d+\s*조/.test(m)) ext.push(at + m.length); return blank(m); };

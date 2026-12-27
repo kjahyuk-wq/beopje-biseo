@@ -11,7 +11,7 @@ import { CIRCLED, compact, escRe as esc } from '../bill/text.js';
 import { parseArticle } from '../ordinance/structure.js';
 import { REGIONS, getLaw } from '../law/api.js';
 import { locKey } from '../bill/location.js';
-import { maskExternal, internalCites, hoUnder } from '../ordinance/xref.js';
+import { ANNEX_ARTICLE, maskExternal, internalCites, hoUnder } from '../ordinance/xref.js';
 import { kstToday } from '../config.js';
 import { resolveHome, getHome } from '../home.js';
 import { checkCitations } from '../ordinance/cite-check.js';
@@ -587,7 +587,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     // “영 제24조제2항에 따라 … 같은 조 제3항”처럼 한 문장 안에서 앞서 인용한 조를 “같은 조”로 받으면 그 항은 이 조의 항이 아니다
     // (충청북도 노후계획도시 예시 제13조 — 시행령 제24조제3항을 이 조의 없는 제3항으로 읽었음)
     // “[종전 제3항에서 이동]” 같은 연혁 표시는 가리키는 말이 아니다
-    const ownText = (byRule ? a.text.replace(PARENT_ORD, '') : a.text).replace(/\[(?:[^\[\]\n]*(?:에서|으로|로)\s*이동|(?:본조|종전|전문|제목|조)[^\[\]\n]*|(?:신설|개정|전부개정|일부개정)[\s\d.,ㆍ]*)[^\[\]\n]{0,20}\]/g, '').replace(/｢/g, '「').replace(/｣/g, '」').split(/(?<=다\.)/).map((s, i, all) => s.replace(/같은\s*조\s*제\d+항(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*제\d+항)*/g, (m, k) => (/제\d+조/.test((/^\s*(?:이\s*경우|다만)/.test(s) ? all[i - 1] ?? '' : '') + s.slice(0, k)) ? '' : m))).join(''); // “이 경우 같은 조 제4항”은 앞 문장에서 인용한 조
+    const ownText = (byRule ? a.text.replace(PARENT_ORD, '') : a.text).replace(/\[(?:[^\[\]\n]*(?:에서|으로|로)\s*이동|(?:본조|종전|전문|제목|조)[^\[\]\n]*|(?:신설|개정|전부개정|일부개정)[\s\d.,ㆍ]*)[^\[\]\n]{0,20}\]/g, '').replace(/｢/g, '「').replace(/｣/g, '」').replace(ANNEX_ARTICLE, '$1').split(/(?<=다\.)/).map((s, i, all) => s.replace(/같은\s*조\s*제\d+항(?:\s*(?:및|ㆍ|·|,|와|과|또는|부터)\s*제\d+항)*/g, (m, k) => (/제\d+조/.test((/^\s*(?:이\s*경우|다만)/.test(s) ? all[i - 1] ?? '' : '') + s.slice(0, k)) ? '' : m))).join(''); // “이 경우 같은 조 제4항”은 앞 문장에서 인용한 조
     const internal = ownText.replace(external, '').replace(/「[^」]+」\s*(?:제\d+조(?:의\d+)?(?:제\d+항)?(?:제\d+호)?(?:\s*(?:및|ㆍ|,)\s*(?:같은\s*(?:법|영)\s*)?제\d+조(?:의\d+)?(?:제\d+항)?)*)?/g, '').replace(/같은\s*(?:법|영|규칙)\s*제\d+조/g, '');
     // 바깥 법령을 인용한 문장에서 뒤이어 조 번호만 적은 것 — “법 제35조에 따른 열람, 제36조에 따른 정정”의 제36조는 그 법의 조일 수 있어 오류로 단정하지 않는다
     const carried = new Set(ownText.split(/\n|(?<=다\.)/).flatMap((s) => { const ats = [s.search(external), s.search(/「[^」]+」/)].filter((x) => x >= 0), at = ats.length ? Math.min(...ats) : -1; return at < 0 ? [] : [...s.slice(at).replace(external, '').matchAll(/제(\d+)조/g)].map((m) => m[1]); }));

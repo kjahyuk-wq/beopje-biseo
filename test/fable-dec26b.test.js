@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { checkEnactment, citedArticles, lawAbbrs } from '../src/enact/check.js';
 import { closestLaw } from '../src/law/api.js';
 import { selfCheck } from '../src/enact/selfcheck.js';
+import { maskExternal, internalCites } from '../src/ordinance/xref.js';
 import { checkCitations } from '../src/ordinance/cite-check.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -138,4 +139,15 @@ test('지운 항ㆍ호를 가리키면 짚고, 범위에 든 것과 다른 법�
   assert.deepEqual(await said('제1항부터 제2항까지에서 정한 것 외에는 시장이 정한다.'), []);
   assert.deepEqual(await said('「정원진흥법」 제5조제2항에 따른 지원은 매년 한다.'), []);
   assert.deepEqual(await said('지원 신청은 별지 제2호서식 및 제2호의2서식에 따른다.'), []);
+});
+
+test('별표 안의 조(“별표 1 제2조제5호”)는 이 조례의 조로 읽지 않고, “별표 1 및 제3조”의 제3조는 읽는다', async () => {
+  const cites = (t) => internalCites(maskExternal(t, /(?!)/), { jo: 7, joSub: 0, hang: 0, ho: 0, hoSub: 0, mok: 0 }).map((c) => c.text);
+  assert.deepEqual(cites('수수료는 별표 1 제2조제5호에 따른다.'), []);
+  assert.deepEqual(cites('별표 제3조 및 제4조에 따른다.'), []);
+  assert.deepEqual(cites('제2조 및 별표 1의 제3조에 따른다.'), ['제2조']);
+  assert.deepEqual(cites('별표 1 및 제3조에 따른다.'), ['제3조']);
+  const said = async (text) => (await checkEnactment({ title: '대전광역시 정원 조례', articles: [{ jo: 1, joSub: 0, title: '목적', text: '정원을 가꾼다.', basis: [] }, { jo: 2, joSub: 0, title: '수수료', text, basis: [] }], addenda: ['이 조례는 공포한 날부터 시행한다.'] }, { laws: [], similar: [], own: [], home: '대전광역시' }, { verifyCitations: false })).issues.filter((x) => /가리킵니다/.test(x.title)).length;
+  assert.equal(await said('수수료는 별표 1 제25조제5호에 따른다.'), 0);
+  assert.equal(await said('수수료는 별표 1 및 제25조에 따른다.'), 1);
 });
