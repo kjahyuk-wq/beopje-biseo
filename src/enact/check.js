@@ -10,6 +10,8 @@
 import { CIRCLED, compact, escRe as esc } from '../bill/text.js';
 import { parseArticle } from '../ordinance/structure.js';
 import { REGIONS, getLaw } from '../law/api.js';
+import { locKey } from '../bill/location.js';
+import { maskExternal, internalCites, hoUnder } from '../ordinance/xref.js';
 import { kstToday } from '../config.js';
 import { resolveHome, getHome } from '../home.js';
 import { checkCitations } from '../ordinance/cite-check.js';
@@ -521,6 +523,7 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
   const n = Math.max(0, ...draft.articles.map((a) => a.jo));
   const deleted = new Set(draft.articles.filter((a) => a.deleted).map((a) => `${a.jo}-${a.joSub || 0}`));
   const parsed = draft.articles.map((a) => parseArticle({ text: `${joName(a)} ${a.text}` }));
+  const goneUnits = new Set(parsed.flatMap((p) => p.units.filter((u) => u.deleted && u.level !== 'jo').map((u) => locKey(u.loc))));
   const all = draft.articles.map((a) => a.text).join('\n');
   const abbrs = lawAbbrs(all); // 목적 조 등에서 정한 약칭은 조례 전체에 쓴다
   const external = externalCite(abbrs);
@@ -617,6 +620,18 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
       for (const m of s.matchAll(/(?<!조|의\d{1,3})제(\d+)항제(\d+)호(?!의)/g)) {
         const have = units.filter((u) => u.level === 'ho' && u.loc.hang === +m[1]).map((u) => u.loc.ho);
         if (have.length && +m[2] > Math.max(...have) && !new RegExp(`${m[2]}\\.\\s*[가-힣「“(]`).test(a.text)) add('warn', `이 조 제${m[1]}항에 없는 제${m[2]}호를 가리킵니다`, `제${m[1]}항의 호는 제${Math.max(...have)}호까지`, label);
+      }
+    }
+    // “② 삭제”, “2. 삭제”로 지운 항ㆍ호를 가리킴 — 번호는 있어 ‘없는 항ㆍ호’에 걸리지 않던 것(2026. 12. 27.). 범위(“제1항부터 제3항까지”)에 든 것은 뺀다
+    if (goneUnits.size) for (const u of units) {
+      if (u.deleted || !u.text) continue;
+      // “별지 제4호서식”의 제4호는 서식 번호다
+      const masked = maskExternal(u.text, external).replace(/(?:별지\s*(?:제\s*)?\d+\s*호(?:\s*의\s*\d+)?|제\s*\d+\s*호(?:\s*의\s*\d+)?(?=\s*서식))/g, (m) => ' '.repeat(m.length));
+      for (const c of internalCites(masked, u.loc, { hoHere: hoUnder(units, u.loc) })) {
+        const k = locKey({ ...c.loc, mok: 0 }), up = c.loc.ho ? locKey({ ...c.loc, ho: 0, hoSub: 0, mok: 0 }) : k;
+        const gone = goneUnits.has(k) ? k : goneUnits.has(up) ? up : null;
+        if (!gone || /^\s*(?:부터|까지)/.test(masked.slice(c.index + c.len)) || /(?:종전의?|개정\s*전의?)\s*$/.test(masked.slice(0, c.index))) continue;
+        add('warn', `삭제한 ${c.loc.ho && gone === k ? '호' : '항'}(${gone})${gone.endsWith('호') ? '를' : '을'} 가리킵니다`, `${c.text} — 지운 자리이니 인용을 고치거나 빼세요`, label);
       }
     }
     // “다음 각 호와 같다”면서 호가 하나도 없음

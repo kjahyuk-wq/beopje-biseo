@@ -124,3 +124,18 @@ test('자체점검 6번: 법정 계획에 포함하여 세우는 다른 계획�
   assert.deepEqual(lv('시장은 「정원진흥법」 제8조에 따른 정원정책시행계획에 포함하여 나무 심기 계획을 수립할 수 있다.'), [3]);
   assert.deepEqual(lv('시장은 「정원진흥법」 제8조에 따라 정원정책시행계획을 수립ㆍ시행할 수 있다.'), [2]);
 });
+
+test('지운 항ㆍ호를 가리키면 짚고, 범위에 든 것과 다른 법령의 항은 짚지 않는다', async () => {
+  const said = async (cite, purpose = '정원을 가꾼다.') => (await checkEnactment({ title: '대전광역시 정원 조례', articles: [
+    { jo: 1, joSub: 0, title: '목적', text: purpose, basis: [] },
+    { jo: 2, joSub: 0, title: '지원', text: `① 시장은 다음 각 호의 사업을 지원할 수 있다.\n1. 나무 심기\n2. 삭제\n3. 꽃 심기\n② 삭제 <2024. 1. 1.>\n③ ${cite}`, basis: [] },
+    { jo: 3, joSub: 0, title: '평가', text: /^제2조/.test(cite) ? cite : '시장은 사업을 평가한다.', basis: [] },
+  ], addenda: ['이 조례는 공포한 날부터 시행한다.'] }, { laws: [], similar: [], own: [], home: '대전광역시' }, { verifyCitations: false })).issues.filter((x) => /삭제한/.test(x.title)).map((x) => x.title);
+  assert.deepEqual(await said('제2항에 따른 지원은 매년 한다.'), ['삭제한 항(제2조제2항)을 가리킵니다']);
+  assert.deepEqual(await said('시장은 제1항제2호에 따른 사업을 평가한다.'), ['삭제한 호(제2조제1항제2호)를 가리킵니다']);
+  assert.ok((await said('제2조제2항에 따른 지원은 매년 한다.')).length >= 1);
+  assert.deepEqual(await said('시장은 제1항제3호에 따른 사업을 평가한다.'), []);
+  assert.deepEqual(await said('제1항부터 제2항까지에서 정한 것 외에는 시장이 정한다.'), []);
+  assert.deepEqual(await said('「정원진흥법」 제5조제2항에 따른 지원은 매년 한다.'), []);
+  assert.deepEqual(await said('지원 신청은 별지 제2호서식 및 제2호의2서식에 따른다.'), []);
+});
