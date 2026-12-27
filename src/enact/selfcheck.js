@@ -434,7 +434,10 @@ export function selfCheck(draft, refs) {
         || lawTexts.some((x) => x.law === hit.law && [...x.text.matchAll(/제(\d+)조(?:의\d+)?(?:\s*부터\s*제(\d+)조(?:의\d+)?\s*까지)?(?:의\s*규정)?에\s*준하여[^.]{0,80}?조례/g)].some((m) => hitNo >= +m[1] && hitNo <= +(m[2] ?? m[1])));
       // 감면 조례가 따로 정한 감면에 「지방세특례제한법」 감면 조문과 같은 요건 문장을 쓴 것(재점검 원인 K — 시세 감면 조례)
       const sameReq = /감면/.test(draft.title) && /지방세특례제한법/.test(hit.law);
-      if (existing && common) res['4'].found.push({ article: joName(a), lv: 3, why: '어느 법령에나 있는 흔한 문장', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장이지만 어느 법령에나 있는 흔한 문장입니다. 옮겨 적은 것이 아닐 수 있어 그대로 두어도 됩니다.`, law: hit.law });
+      // “1. “건축물”이란 「건축법」 제2조제1항제2호에 따른 건축물을 말한다.” — 이미 인용으로 쓴 정의는 옮겨 적은 것이 아니다. 흔한 문장도 새 초안에서 같이 본다(2026. 12. 27.)
+      const quoted = /[“"][^”"]+[”"]\s*(?:이란|란)[^「]{0,20}「[^」]+」\s*제\d+조[^.]{0,40}?(?:에\s*따른|에서\s*정(?:한|하는)|에\s*의한|에\s*해당하는)[^.]{0,40}?말한다\.?$/.test(s.trim());
+      if (quoted) res['4'].found.push({ article: joName(a), lv: 3, why: '이미 인용으로 쓴 정의', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장이지만 다른 법의 정의를 인용해 쓴 것이라 그대로 두어도 됩니다.`, law: hit.law });
+      else if (common) res['4'].found.push({ article: joName(a), lv: 3, why: '어느 법령에나 있는 흔한 문장', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장이지만 어느 법령에나 있는 흔한 문장입니다. 옮겨 적은 것이 아닐 수 있어 그대로 두어도 됩니다.`, law: hit.law });
       else if (existing && picked) res['4'].found.push({ article: joName(a), lv: 3, why: '법령이 고르라고 한 목록', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장입니다. 그 조는 “다음 각 호 가운데 조례로 정하는” 것을 고르게 했으므로, 조례가 그 목록에서 골라 적은 것이면 위임받은 일입니다.`, law: hit.law });
       else if (existing && followed) res['4'].found.push({ article: joName(a), lv: 3, why: '법이 조례에 담으라고 한 기준', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})과 같은 문장입니다. 법이 그 기준에 따르거나 준하여 조례로 정하라고 했으므로, 법이 시킨 대로 조례에 담은 것이면 그대로 두어도 됩니다.`, law: hit.law });
       else if (existing && sameReq) res['4'].found.push({ article: joName(a), lv: 3, why: '조례가 따로 정한 감면에 같은 요건을 씀', detail: `“${clip(s)}” — 상위법(「${hit.law}」 ${hit.label})의 감면 요건과 같은 문장입니다. 조례가 따로 정한 감면에 같은 요건을 적용한 것이면 그대로 두어도 됩니다. 법의 감면을 옮겨 적기만 했는지만 보세요.`, law: hit.law });

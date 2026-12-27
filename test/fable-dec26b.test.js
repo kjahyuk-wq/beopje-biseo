@@ -58,3 +58,14 @@ test('자체점검 3번: 이름만 적거나 정의에서 용어만 빌린 법�
   assert.deepEqual(lv('이 조례는 「나무세법」에서 위임된 사항을 규정함을 목적으로 한다.', { jo: 2, joSub: 0, title: '정의', text: '“나무”란 「나무세법」 제7조에 따른 나무를 말한다.' }), [2]);
   assert.deepEqual(lv(plain, { jo: 2, joSub: 0, title: '책무', text: '시장은 정원을 돌본다.' }), [2], '법을 아예 인용하지 않은 안은 그대로 짚는다');
 });
+
+test('자체점검 4번: 이미 인용으로 쓴 정의와 흔한 문장은 참고, 뜻풀이를 옮겨 적은 정의는 확인', () => {
+  const cite = '1. “건축물”이란 「건축법」 제2조제1항제2호에 따른 건축물을 말한다.';
+  const copy = '2. “정원”이란 식물과 토석과 시설물을 전시하고 배치하여 가꾸는 공간을 말한다.';
+  const common = '다만, 다음 각 호의 어느 하나에 해당하는 경우에는 그러하지 아니하다.';
+  const laws = [{ name: '정원진흥법', provisions: [{ label: '제2조', title: '정의', text: `${cite}\n${copy}\n${common}`, delegation: [] }] }];
+  const found = (text) => selfCheck({ title: '대전광역시 정원 조례', articles: [{ jo: 1, joSub: 0, title: '목적', text: '정원을 가꾼다.' }, { jo: 2, joSub: 0, title: '정의', text }] }, { laws, similar: [], existing: null, home: '대전광역시' }).items.find((i) => i.no === '4').found.map((x) => x.lv);
+  assert.deepEqual(found(cite), [3]);
+  assert.deepEqual(found(copy), [2]);
+  assert.deepEqual(found(common), [3]);
+});
