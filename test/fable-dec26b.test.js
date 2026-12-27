@@ -69,3 +69,19 @@ test('자체점검 4번: 이미 인용으로 쓴 정의와 흔한 문장은 참�
   assert.deepEqual(found(copy), [2]);
   assert.deepEqual(found(common), [3]);
 });
+
+test('정의 다름: 약칭으로 인용한 정의는 짚지 않고, 근거 법이 아닌 법과 다르면 알림, 근거 법과 다르면 확인', async () => {
+  const prov = (text) => [{ label: '제2조', title: '정의', role: 'definition', text, delegation: [] }];
+  const levels = async ({ purpose, def, law = '정원진흥법', lawText, title = '대전광역시 나무 조례', more = '' }) => (await checkEnactment({ title, articles: [
+    { jo: 1, joSub: 0, title: '목적', text: purpose, basis: [] }, { jo: 2, joSub: 0, title: '정의', text: def, basis: [] }, { jo: 3, joSub: 0, title: '지원', text: `시장은 정원을 돌본다. ${more}`, basis: [] },
+  ], addenda: ['이 조례는 공포한 날부터 시행한다.'] }, { laws: [{ name: law, provisions: prov(lawText) }], similar: [], own: [], home: '대전광역시' }, { verifyCitations: false })).issues.filter((x) => /정의가/.test(x.title)).map((x) => x.level);
+  const root = '이 조례는 「정원진흥법」(이하 “법”이라 한다)에서 위임된 사항을 규정함을 목적으로 한다.';
+  const kid = '1. “영유아”란 7세 이하의 취학 전 아동을 말한다.';
+  const mine = '1. “영유아”란 도에 사는 6세 미만인 사람과 그 형제를 말한다.';
+  assert.deepEqual(await levels({ purpose: root, def: mine, lawText: kid }), ['warn']);
+  assert.deepEqual(await levels({ purpose: root, def: '1. “영유아”란 법 제2조제1호의 사람을 말한다.', lawText: kid }), []);
+  assert.deepEqual(await levels({ purpose: root, def: '1. “영유아”란 「정원진흥법 시행령」에서 정하는 사람을 말한다.', lawText: kid }), []);
+  assert.deepEqual(await levels({ purpose: '나무를 가꾼다.', def: mine, lawText: kid, more: '「정원진흥법」 제9조에 따른 자는 제외한다.' }), ['info']);
+  assert.deepEqual(await levels({ purpose: '정원을 가꾼다.', def: mine, lawText: kid, title: '대전광역시 정원 조례', law: '정원가꾸기 지원법' }), ['warn'], '법을 아예 인용하지 않은 안은 그대로 짚는다');
+  assert.deepEqual(await levels({ purpose: root, def: '1. “모자가족”이란 모가 세대주(사실상 부양하는 사람을 포함한다)인 가족을 말한다.', lawText: '1. “모자가족”이란 모가 세대주{세대주가 아니더라도 세대원을 사실상 부양하는 자(양육하는 자)를 포함한다}인 가족을 말한다.' }), []);
+});

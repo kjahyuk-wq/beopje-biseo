@@ -458,7 +458,7 @@ function definitions(text) {
   const out = new Map();
   // 괄호 속 “(… 기기 및 소프트웨어를 말한다. 이하 같다)”에서 끊지 않게 괄호는 먼저 뺀다
   let t = String(text);
-  for (let prev; prev !== t;) { prev = t; t = t.replace(/\([^()]*\)/g, ''); }
+  for (let prev; prev !== t;) { prev = t; t = t.replace(/\([^()]*\)|\{[^{}]*\}/g, ''); }
   for (const m of t.matchAll(/[“"]([^”"]{2,30})[”"](?:이란|란)\s*([^\n]*?)(?:을|를)\s*말한다/g)) if (!out.has(m[1])) out.set(m[1], m[2]);
   return out;
 }
@@ -1021,13 +1021,32 @@ export async function checkEnactment(draft, refs, { verifyCitations = true, cite
     if (!citedArticles(all, l.name, abbrs).size && !new RegExp(`「\\s*${nameReOf(l.name)}\\s*」`).test(all)) add('warn', `상위법 「${l.name}」${eulReul(l.name)} 조문에서 인용하지 않았습니다 — 목적·정의·사무 조에 근거를 밝히세요`, null, null);
   }
   // 상위법이 정의한 용어를 조례가 다른 뜻으로 정의함 — 같은 용어인데 상위법을 인용하지 않고 글이 많이 다르면 (24차 L2: “디지털취약계층”)
+  const baseOf = (n) => n.replace(/\s*시행(?:령|규칙)$/, '');
+  const purposeText = nameKeyOf((draft.articles.find((x) => /목적/.test(x.title ?? '')) ?? draft.articles[0])?.text ?? '');
+  const isRoot = (n) => {
+    const b = nameKeyOf(baseOf(n));
+    if (purposeText.includes(`「${b}`)) return true;
+    const stem = b.replace(/(?:등)?에관한(?:특별|특례)?(?:법률|법)$|(?:특별법|기본법|촉진법|진흥법|육성법|법률|법)$/, '').replace(/의(?=육성|지원|진흥|보호|활성화)/g, '');
+    // 제명 낱말이 둘 이상 겹치면 근거 법 — 소방공무원등 보건안전 및 복지 조례 ↔ 「소방공무원 보건안전 및 복지 기본법」
+    const words = (x) => new Set(String(x).split(/[^가-힣]+/).map((w) => w.replace(/(?<=..)(?:의|등)$/, '')).filter((w) => w.length >= 2 && !/^(?:지원|육성|진흥|보호|활성화|촉진|설치|운영|관리|이용|보급|기본|기본법|관한|대한|위한|법률|특별법|조례|시행|및|예방|향상|개발|지역)$/.test(w)));
+    const mine = words(draft.title);
+    if ([...words(baseOf(n))].filter((w) => mine.has(w)).length >= 2) return true;
+    return stem.length >= 3 && nameKeyOf(draft.title).replace(/의(?=육성|지원|진흥|보호|활성화)/g, '').includes(stem);
+  };
   for (const l of refs.laws) for (const p of l.provisions.filter((x) => x.role === 'definition')) {
     for (const [term, lawDef] of definitions(p.text)) {
       for (const a of draft.articles.filter((x) => /정의/.test(x.title ?? ''))) {
         const mine = definitions(a.text).get(term);
         if (/「[^」]+」\s*제\d+조[^.]{0,30}?따른/.test(lawDef)) continue; // 상위법도 다른 법의 정의를 빌린 것(노인복지법의 “치매”)
         if (!mine || /「[^」]+」\s*제\d+조/.test(mine) || /따른|따라/.test(mine.slice(0, 40))) continue;
-        if (similarity(mine, lawDef) < 0.6) add('warn', `“${term}”의 정의가 상위법(「${l.name}」 ${p.label})과 다릅니다 — 상위법 정의를 따르거나 “「${l.name}」 ${p.label}에 따른 ${term}”${euroRo(term)} 쓰세요`, `법: ${lawDef.slice(0, 80)}`, `${joName(a)}`);
+        // “법 제2조제3호의 서비스를 말한다”, “「○○법 시행령」에서 정하는 것”, 각 목에 그 법을 인용한 정의는 법을 따른 것이다(2026. 12. 27.)
+        if (/「[^」]+」\s*(?:에서|별표|에\s*따)/.test(mine) || [...abbrs.keys()].some((k) => new RegExp(`(?<![가-힣])${esc(k)}\\s*제\\d+조`).test(mine))) continue;
+        const from = a.text.search(new RegExp(`[“"]\\s*${esc(term)}\\s*[”"]`));
+        if (/다음\s*각/.test(mine) && new RegExp(`「\\s*${nameReOf(baseOf(l.name))}`).test(a.text.slice(from).split(/말한다/).slice(1, 2).join('').split(/\d+\.\s*[“"]/)[0])) continue;
+        // 목적 조에도 제명에도 없는 법은 이 조례의 근거가 아닐 수 있다 — 청년 기본 조례의 “청년” ↔ 「청년고용촉진 특별법」. 법을 아예 인용하지 않은 안은 그대로 짚는다
+        const aside = new RegExp(`「\\s*${nameReOf(baseOf(l.name))}`).test(all) && !isRoot(l.name);
+        if (similarity(mine, lawDef) < 0.6 && aside) add('info', `“${term}”의 정의가 「${l.name}」 ${p.label}의 정의와 다릅니다 — 이 조례의 근거 법이 아니면 그대로 두어도 됩니다`, `법: ${lawDef.slice(0, 80)}`, `${joName(a)}`);
+        else if (similarity(mine, lawDef) < 0.6) add('warn', `“${term}”의 정의가 상위법(「${l.name}」 ${p.label})과 다릅니다 — 상위법 정의를 따르거나 “「${l.name}」 ${p.label}에 따른 ${term}”${euroRo(term)} 쓰세요`, `법: ${lawDef.slice(0, 80)}`, `${joName(a)}`);
       }
     }
   }
