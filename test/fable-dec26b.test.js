@@ -108,3 +108,19 @@ test('가운뎃점을 다른 글자(‧)로 적은 옛 법 이름도 이름이 �
   const got = offline(`const { findLaw } = await import('./src/law/api.js'); const r = await findLaw('신에너지 및 재생에너지 개발‧이용‧보급 촉진법'); console.log(JSON.stringify([r?.law?.name, !!r?.renamedFrom]))`);
   assert.deepEqual(got, ['재생에너지 개발ㆍ이용ㆍ보급 촉진법', true]);
 });
+
+test('자체점검 5번: 혜택 대상의 거주 요건은 참고, 허가에 붙인 거주 요건은 확인', () => {
+  const laws = [{ name: '정원진흥법', provisions: [{ label: '제5조', title: '허가', text: '① 정원 허가의 기준은 조례로 정한다.', delegation: ['정원 허가의 기준은 조례로 정한다.'] }] }];
+  const lv = (title, text) => selfCheck({ title: '대전광역시 정원 조례', articles: [{ jo: 1, joSub: 0, title: '목적', text: '이 조례는 「정원진흥법」에서 위임된 사항을 규정함을 목적으로 한다.' }, { jo: 2, joSub: 0, title, text }] }, { laws, similar: [], existing: null, home: '대전광역시' }).items.find((i) => i.no === '5').found.map((x) => x.lv);
+  assert.deepEqual(lv('장려금의 지급', '시장은 대전광역시에 2년 이상 주민등록을 두고 거주하는 사람에게 장려금을 지급할 수 있다.'), [3]);
+  assert.deepEqual(lv('정원 허가', '「정원진흥법」 제5조에 따른 정원 허가를 받으려는 사람은 대전광역시에 2년 이상 주민등록을 두고 거주하여야 한다.'), [2]);
+  assert.deepEqual(lv('허가와 지원', '시장은 정원 허가를 받으려는 사람이 대전광역시에 2년 이상 거주한 경우에만 허가하고 지원한다.'), [2]);
+});
+
+test('자체점검 6번: 법정 계획에 포함하여 세우는 다른 계획은 참고, 법정 계획을 임의로 쓰면 확인', () => {
+  const laws = [{ name: '정원진흥법', provisions: [{ label: '제8조', title: '시행계획', text: '① 시ㆍ도지사는 매년 정원정책시행계획을 수립ㆍ시행하여야 한다.', delegation: [] }] }];
+  const lv = (text) => selfCheck({ title: '대전광역시 정원 조례', articles: [{ jo: 1, joSub: 0, title: '목적', text: '정원을 가꾼다.' }, { jo: 2, joSub: 0, title: '계획', text }] }, { laws, similar: [], existing: null, home: '대전광역시' }).items.find((i) => i.no === '6').found.map((x) => x.lv);
+  assert.deepEqual(lv('지원계획은 「정원진흥법」 제8조에 따른 정원정책시행계획에 포함하여 수립할 수 있다.'), [3]);
+  assert.deepEqual(lv('시장은 「정원진흥법」 제8조에 따른 정원정책시행계획에 포함하여 나무 심기 계획을 수립할 수 있다.'), [3]);
+  assert.deepEqual(lv('시장은 「정원진흥법」 제8조에 따라 정원정책시행계획을 수립ㆍ시행할 수 있다.'), [2]);
+});

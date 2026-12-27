@@ -467,6 +467,12 @@ export function selfCheck(draft, refs) {
           res['5'].found.push({ article: joName(a), lv: 3, why: '인용한 상위법 조에 있는 요건', detail: `“${clip(s)}” — 상위법(「${base.law}」 ${base.label})에도 ${r ? '거주기간' : '동의'} 요건이 있습니다. 그 조가 정하거나 맡긴 범위 안인지 보세요.`, law: base.law });
           continue;
         }
+        // 위임받지 않은 조에서 지원금ㆍ시설 이용 같은 혜택의 대상을 거주기간으로 정한 것은 허가ㆍ제한에 붙인 요건(법제처 사례)과 다르다 — 장수축하금, 자전거 지원, 장사시설 사용자격(2026. 12. 27.)
+        const words = `${a.title ?? ''} ${a.text}`;
+        if (r && !recv && /지급|지원|수여|감면|장려금|축하금|사용\s*자격|이용\s*자격/.test(`${a.title ?? ''} ${s}`) && !/허가|인가|면허|등록\s*기준|신고\s*(?:대상|수리)|제한\s*(?:구역|지역)|금지/.test(words)) {
+          res['5'].found.push({ article: joName(a), lv: 3, why: '혜택을 줄 대상의 거주 요건', detail: `“${clip(s)}” — 지원이나 시설 이용의 대상을 거주기간으로 정했습니다. 주민에게 혜택을 주는 일이면 대체로 괜찮습니다. 기간이 지나치게 길어 꼭 필요한 사람이 빠지지 않는지만 보세요.` });
+          continue;
+        }
         res['5'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — ${r ? '거주기간' : '주민 동의'} 요건을 붙였습니다. 법령이 조례에 맡긴 것이 시설ㆍ지역의 기준이면 ${r ? '거주기간 같은 사람의 요건' : '주민 동의 같은 절차 요건'}까지 맡긴 것으로 보기 어렵다는 것이 법제처 의견입니다(의견제시 ${r ? '15-0139, 19-0208' : '17-0057'}). 위임 조항이 이 요건을 맡겼는지 확인하세요.` });
         continue;
       }
@@ -513,7 +519,9 @@ export function selfCheck(draft, refs) {
       const viaPurpose = !viaCite && m.keys.some((k) => c.includes(k)) && MAY_COMMITTEE.test(c) && !SUB_BODY.test(s);
       if (!viaCite && !viaPurpose && !new RegExp(`${esc(core)}(?:\\(이하[^)]*\\))?(?:를|을)[^.]{0,40}?${m.may.replace(/\\s\*/g, '')}`).test(c)) continue;
       // 법정 기구(계획)가 아닌 것을 그것과 “통합하여 운영할 수”, 그것에 “포함하여 수립할 수”, “공동으로 둘 수” 있게 한 문장(재점검 원인 H — 서울 건축물관리 조례 제11조②, 공영장례 조례 제4조①)
-      if (existing && /(?:통합하여|통합|포함하여|공동으로|연계하여)(?:설치ㆍ|설치및)?(?:운영|수립ㆍ시행|수립|설치|구성|운용|둘)(?:할)?수있/.test(c) && !new RegExp(`${esc(core)}(?:\\(이하[^)]*\\))?(?:를|을)`).test(c)) {
+      //   새 초안도 같다. “교통안전기본계획에 포함하여 기본계획을 수립할 수 있다”처럼 사이에 다른 계획 이름이 끼거나 이름 꼬리가 같은 것도(2026. 12. 27.)
+      const into = new RegExp(`${esc(core)}(?:이나[^.]{0,60}?)?에[^.]{0,40}?포함하여[^.]{0,40}?(?:수립ㆍ시행|수립)할수있`).test(c);
+      if (into || (/(?:통합하여|통합|포함하여|공동으로|연계하여)(?:설치ㆍ|설치및)?(?:운영|수립ㆍ시행|수립|설치|구성|운용|둘)(?:할)?수있/.test(c) && !new RegExp(`${esc(core)}(?:\\(이하[^)]*\\))?(?:를|을)`).test(c))) {
         res['6'].found.push({ article: joName(a), lv: 3, why: '법정 기구가 아닌 것에 쓴 “할 수 있다”', detail: `“${clip(s)}” — 상위법(「${m.law}」 ${m.label})은 “${m.name}”${eulReul(m.name)} 두라고 했지만, 이 문장의 “할 수 있다”는 다른 기구나 계획을 그것과 통합하거나 그것에 포함하는 일입니다. “${m.name}”${eulReul(m.name)} 두는 문장이 따로 의무형이면 그대로 두어도 됩니다.`, law: m.law });
         continue;
       }
