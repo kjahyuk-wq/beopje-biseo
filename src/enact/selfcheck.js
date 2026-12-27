@@ -185,6 +185,16 @@ function softRedelegation(s, a, hit = null, articles = []) {
 }
 
 /**
+ * 새 초안에서도 참고로 두는 것은 위원회 안의 운영 세칙뿐 — “그 밖에 위원회의 운영에 필요한 사항은 위원회의 의결을 거쳐 위원장이 정한다”(2026. 12. 26.)
+ * 구성까지 나머지라는 말 없이 통째로 넘긴 것, 시장ㆍ규칙에 넘긴 것은 그대로 확인 필요로 둔다.
+ */
+function houseRule(s, soft) {
+  if (soft?.why !== '위원회 안의 운영 세칙') return null;
+  const lead = s.split(/사항은|사항을/)[0];
+  return REMAINDER.test(lead) || /^\s*[①-⑳]?\s*기타\s|(?:규정|정)(?:한|된)\s*(?:것|사항)\s*외의/.test(lead) || (!/구성|조직|설치|기준/.test(lead) && /의결을\s*거쳐/.test(s)) ? soft : null;
+}
+
+/**
  * @param draft  { title, articles: [{ jo, joSub, title, text, deleted }] }
  * @param refs   collectReferences 결과 — { laws: [{ name, provisions: [{ label, title, text, delegation }] }], home }
  * @returns { items: [{ no, title, ask, answer: 'Y'|'N'|null, good, ok, auto, found: [{ article, detail, law }], note }], target, kind }
@@ -388,10 +398,13 @@ export function selfCheck(draft, refs) {
       // 새 초안도 — 목적 조에도 없고 그 위임 조항을 어디서도 인용하지 않은 법과 낱말만 겹친 짝은 다른 일이다
       //   (“위원회의 운영에 필요한 사항은 위원장이 정한다” ↔ 정의에서만 부른 「고등교육법」 제59조의3, 2026. 12. 25.)
       //   그 법을 다른 조항으로만 인용한 안일 때만 — 법을 아예 인용하지 않은 안은 그대로 짚는다(법제처 의견제시 사례)
-      const used = !existing && !cited ? citedIn(all, hit2.law, abbrs) : null;
-      const stray = !!used?.size && !deleg.some((d) => d.law === hit2.law && used.has(d.label)) && !compact(purpose?.text ?? '').includes(`「${compact(hit2.law.replace(/\s*시행(?:령|규칙)$/, ''))}`);
+      //   이름만 적은 법(미세먼지 조례의 지원 기준 ↔ 「지방세법」 제78조), 정의 조에서 용어만 빌린 위임 조항도 같다(2026. 12. 26.)
+      const lawBase = nameKeyOf(hit2.law.replace(/\s*시행(?:령|규칙)$/, ''));
+      const outside = articles.filter((x) => !/정의/.test(x.title ?? '')).map((x) => x.text).join('\n');
+      const used = !existing && !cited ? citedIn(outside, hit2.law, abbrs) : null;
+      const stray = !!used && nameKeyOf(all).includes(`「${lawBase}`) && !deleg.some((d) => d.law === hit2.law && used.has(d.label)) && !nameKeyOf(purpose?.text ?? '').includes(`「${lawBase}`);
       const soft = stray ? { why: '짝지은 위임 조항과 같은 일인지 분명하지 않음', how: '이 안은 그 조항을 인용하지 않고 낱말만 닮아 다른 일일 수 있습니다. 같은 일이면 기준ㆍ절차의 골자가 조례에 있는지 보세요.' }
-        : existing ? (more && kind === '규칙' ? { why: '규칙 안에서 세부를 시장에게 맡김', how: '이미 규칙으로 정한 일의 세부를 시장에게 맡긴 것이면 대체로 괜찮습니다. 조례가 정할 기준을 넘긴 것이 아닌지만 보세요.' } : softRedelegation(s, a, hit2, articles) ?? (hit2 === hit ? guess : null)) : null;
+        : existing ? (more && kind === '규칙' ? { why: '규칙 안에서 세부를 시장에게 맡김', how: '이미 규칙으로 정한 일의 세부를 시장에게 맡긴 것이면 대체로 괜찮습니다. 조례가 정할 기준을 넘긴 것이 아닌지만 보세요.' } : softRedelegation(s, a, hit2, articles) ?? (hit2 === hit ? guess : null)) : houseRule(s, softRedelegation(s, a, hit2, articles));
       if (soft) res['3'].found.push({ article: joName(a), lv: 3, why: soft.why, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례에 맡긴 일과 이어진 조에서 ${toWhom === '규칙' ? '규칙으로' : toWhom} 넘긴 문장입니다. ${soft.how}`, law: hit2.law });
       else res['3'].found.push({ article: joName(a), lv: 2, detail: `“${clip(s)}” — 상위법(「${hit2.law}」 ${hit2.label})이 조례로 정하라고 한 사항을 기준 없이 ${toWhom === '규칙' ? '규칙으로' : toWhom} 넘긴 것으로 보입니다. 기준·절차의 골자는 조례에 쓰고 세부만 규칙에 맡기세요.`, law: hit2.law });
     }

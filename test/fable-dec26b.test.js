@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkEnactment, citedArticles, lawAbbrs } from '../src/enact/check.js';
+import { selfCheck } from '../src/enact/selfcheck.js';
 import { checkCitations } from '../src/ordinance/cite-check.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -30,4 +31,30 @@ test('이름이 바뀐 법과 약칭은 지금 이름을 알리고, “요령”
   assert.match((await at('정원법', { findLaw: async () => ({ law: { name: '정원 진흥에 관한 법률' }, abbrev: '정원법' }) }))[0], /약칭입니다/);
   assert.match((await at('없는정원법', { findLaw: async () => null }))[0], /찾지 못했습니다/);
   assert.deepEqual(await at('정원 가꾸기 실시 요령', { findAdminRule: async () => ({ name: '정원 가꾸기 실시 요령' }) }), []);
+});
+
+test('자체점검 3번: 새 초안도 위원회 운영의 나머지를 위원장이 정하는 세칙은 참고, 구성째 넘기거나 시장에게 넘기면 확인', () => {
+  const laws = [{ name: '정원진흥법', provisions: [{ label: '제5조', title: '정원위원회', text: '① 정원위원회의 구성 및 운영에 필요한 사항은 조례로 정한다.', delegation: ['정원위원회의 구성 및 운영에 필요한 사항은 조례로 정한다.'] }] }];
+  const lv = (text) => selfCheck({ title: '대전광역시 정원 조례', articles: [
+    { jo: 1, joSub: 0, title: '목적', text: '이 조례는 「정원진흥법」에서 위임된 사항을 규정함을 목적으로 한다.' },
+    { jo: 2, joSub: 0, title: '정원위원회', text: `① 「정원진흥법」 제5조에 따라 정원위원회(이하 “위원회”라 한다)를 둔다.\n② ${text}` },
+  ] }, { laws, similar: [], existing: null, home: '대전광역시' }).items.find((i) => i.no === '3').found.map((x) => x.lv);
+  assert.deepEqual(lv('그 밖에 위원회의 구성 및 운영에 필요한 사항은 위원회의 의결을 거쳐 위원장이 정한다.'), [3]);
+  assert.deepEqual(lv('위원회의 운영에 필요한 사항은 위원회의 의결을 거쳐 위원장이 정한다.'), [3]);
+  assert.deepEqual(lv('위원회의 구성 및 운영에 필요한 사항은 위원장이 정한다.'), [2]);
+  assert.deepEqual(lv('그 밖에 위원회의 운영과 위원의 수당에 필요한 사항은 위원장이 정한다.'), [2]);
+  assert.deepEqual(lv('그 밖에 위원회의 구성 및 운영에 필요한 사항은 시장이 따로 정한다.'), [2]);
+});
+
+test('자체점검 3번: 이름만 적거나 정의에서 용어만 빌린 법과 낱말이 겹친 짝은 참고, 목적 조에 적은 법이면 확인', () => {
+  const laws = [{ name: '나무세법', provisions: [{ label: '제7조', title: '지원', text: '① 지원 대상의 기준 및 방법은 조례로 정한다.', delegation: ['지원 대상의 기준 및 방법은 조례로 정한다.'] }] }];
+  const lv = (purpose, second) => selfCheck({ title: '대전광역시 정원 조례', articles: [
+    { jo: 1, joSub: 0, title: '목적', text: purpose }, second,
+    { jo: 3, joSub: 0, title: '지원', text: '① 시장은 정원을 가꾸는 자에게 지원할 수 있다.\n② 지원 대상의 기준 및 방법은 시장이 따로 정한다.' },
+  ] }, { laws, similar: [], existing: null, home: '대전광역시' }).items.find((i) => i.no === '3').found.map((x) => x.lv);
+  const plain = '이 조례는 정원 가꾸기에 필요한 사항을 규정함을 목적으로 한다.';
+  assert.deepEqual(lv(plain, { jo: 2, joSub: 0, title: '제외', text: '「나무세법」에 따라 세금을 줄여 준 자는 제외한다.' }), [3]);
+  assert.deepEqual(lv(plain, { jo: 2, joSub: 0, title: '정의', text: '“나무”란 「나무세법」 제7조에 따른 나무를 말한다.' }), [3]);
+  assert.deepEqual(lv('이 조례는 「나무세법」에서 위임된 사항을 규정함을 목적으로 한다.', { jo: 2, joSub: 0, title: '정의', text: '“나무”란 「나무세법」 제7조에 따른 나무를 말한다.' }), [2]);
+  assert.deepEqual(lv(plain, { jo: 2, joSub: 0, title: '책무', text: '시장은 정원을 돌본다.' }), [2], '법을 아예 인용하지 않은 안은 그대로 짚는다');
 });
