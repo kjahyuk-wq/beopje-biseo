@@ -200,3 +200,11 @@ test('신구조문대비표: 같은 번호가 두 번 적힌 호는 현행 칸�
   assert.deepEqual(await rowOf({ target: '제2조제1항제2호', type: 'replace', find: '꽃', replace: '풀' }), [old, ['2. 나무 심기', '2. 풀 심기']]);
   assert.deepEqual(await rowOf({ target: '제2조제1항', type: 'rewrite', text: '시장은 다음 각 호의 계획을 세운다.\n1. 추진 방향\n2. 나무 심기\n3. 꽃 심기' }), [old, ['2. 나무 심기']]);
 });
+
+test('위임 공백: “○○전담공무원 … 그 임용 등은 조례로”는 조 제목이 아니라 그 공무원 이름으로 찾는다 (아동복지법 제22조⑤)', async () => {
+  const { topicTerms } = await import('../src/checkup/index.js');
+  const s = '⑤ 아동학대전담공무원은 「사회복지사업법」 제11조에 따른 사회복지사의 자격을 가진 사람으로 하고 그 임용 등에 필요한 사항은 해당 시ㆍ도 또는 시ㆍ군ㆍ구의 조례로 정한다.';
+  assert.deepEqual(topicTerms('아동학대의 예방과 방지 의무', s), ['아동학대전담공무원']);
+  assert.ok(!topicTerms('아동복지전담공무원 등', '② 전담공무원은 … 그 임용 등에 필요한 사항은 해당 시ㆍ도의 조례로 정한다.').includes('전담공무원'));
+  assert.ok(topicTerms('아동학대의 예방과 방지 의무', '이 경우 아동학대사례판단위원회의 구성에 필요한 사항은 조례로 정한다.').includes('아동학대사례판단위원회'));
+});
