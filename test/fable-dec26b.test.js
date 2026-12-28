@@ -180,3 +180,13 @@ test('건강검진: 호 번호가 빠지거나 두 번 나온 조도 알리고, 
   assert.deepEqual(of('사업은 다음 각 호와 같다.1. 나무 심기2. 10억원 이상의 사업2의2. 꽃 심기3. 삭제 <2024. 2. 3.>4. 그 밖의 사업'), []);
   assert.deepEqual(of('① 다음 각 호와 같다.1. 나무2. 꽃② 다음 각 호와 같다.1. 풀2. 돌'), []);
 });
+
+test('조례 고치기: 같은 번호가 두 번 적힌 호ㆍ항을 고치거나 지우면 둘 다 바뀐다고 알린다', async () => {
+  const { AMEND_TOOLS } = await import('../src/mcp/amend.js');
+  const ordinance_text = '제1조(목적) 이 조례는 정원 관리에 필요한 사항을 규정함을 목적으로 한다.\n제2조(계획) ① 시장은 다음 각 호의 계획을 세운다.\n1. 추진 방향\n2. 나무 심기\n2. 꽃 심기\n3. 재원\n② 시장은 계획을 알린다.';
+  const said = async (e) => ((await AMEND_TOOLS.find((t) => t.name === 'make_amendment_text').run({ jurisdiction: '대전광역시', ordinance: '대전광역시 정원 조례', ordinance_text, edits: [e] })).검토할_것 ?? []).filter((x) => /두 번 적혀/.test(x));
+  assert.match((await said({ target: '제2조제1항제2호', type: 'delete' }))[0], /제2조제1항제2호가 두 번.*“2\. 꽃 심기”.*둘 다 삭제/);
+  assert.equal((await said({ target: '제2조제1항제2호', type: 'replace', find: '꽃', replace: '풀' })).length, 1);
+  assert.deepEqual(await said({ target: '제2조제1항제3호', type: 'delete' }), []);
+  assert.deepEqual(await said({ target: '제2조제1항', type: 'rewrite', text: '시장은 다음 각 호의 계획을 세운다.\n1. 추진 방향\n2. 나무 심기\n3. 꽃 심기\n4. 재원' }), []);
+});

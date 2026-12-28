@@ -24,7 +24,7 @@ import { draftOrdinanceEdits, validateAll, asksFormInsert, asksFormEdit, toEdit 
 import { placeDeviations, foldPinned, withoutPins, dropRepeatedInserts, movedAwayPlaces, lostRequests, lostLine, billTextPlaces, billTextPlaceLine } from './ordinance/place-check.js';
 import { hangRewriteNote, composeArticleEdits, structureWith } from './ordinance/edits.js';
 import { fixPlainWords, plainText, PLAIN_BASIS, checkTerms, TERMS_BASIS } from './ordinance/plain-words.js';
-import { emptyLists } from './ordinance/edits.js';
+import { emptyLists, twiceNumbered } from './ordinance/edits.js';
 import { checkAddenda } from './ordinance/addenda-check.js';
 import { checkDroppedHangs, checkCiteHangs, fixCiteHangs } from './ordinance/cite-narrow.js';
 import { isFormEdit, isFormInsert, formOrder, buildFormAmendment, buildFormCompareRows, formCheckLines, existingFormLabels, loadFormTexts, checkForms, hasFormSource } from './ordinance/forms.js';
@@ -409,6 +409,7 @@ export async function composeAmendPackage(st, draft, opts = {}) {
   if (termList.length) warnings0.push(`정비용어 확인 — ${termList.map((x) => `“${x.term}” → “${x.to.join('”, “')}”`).join(', ')}: 쉬운 말로 바꿀지 확인하세요. 근거: ${TERMS_BASIS}`);
   // 부칙·개정 방식 확인(질의답변 근거 — 확인 필요로만)
   warnings0.push(...emptyLists(applied));
+  warnings0.push(...twiceNumbered(st, articleEdits));
   warnings0.push(...checkAddenda({ kind, today: kstToday(), addenda: draft.addenda, changedText: rowsNew.map((r) => r.new).join('\n'), changedArticles: applied.length, totalArticles: st.articles.filter((a) => !a.deleted).length, changedLabels: applied.filter((a) => !a.isNew).map((a) => `제${a.jo}조${a.joSub ? `의${a.joSub}` : ''}`) }).map((x) => `확인 필요 — ${x.message}`));
   // 인용한 「이름」만 바꾸는 개정(건강검진 정비안)은 조 번호·뜻이 그대로라 다른 자치법규 판정이 모두 “그대로 둬도 됨”이 된다 — 찾지 않는다(시간 절약)
   const trusted = draft.trustedNames ?? [];

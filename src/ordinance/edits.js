@@ -840,6 +840,27 @@ export function emptyLists(applied) {
 }
 
 /**
+ * 현행 조문에 같은 번호의 항ㆍ호가 두 번 적힌 자리를 고치거나 지우는 지시 → 확인할 글(2026. 12. 28.)
+ *   두 번째 것은 앞의 것에 붙은 글로 읽힌다(“4. … 4. …” — 충북 노인학대 조례 제4조제1항). “제4호를 삭제한다”가 말없이 둘 다 지우지 않게 알린다
+ */
+export function twiceNumbered(st, edits) {
+  const out = new Set();
+  for (const e of edits ?? []) {
+    if (!['replace', 'rewrite', 'delete'].includes(e.type) || !e.loc) continue;
+    const key = locKey(e.loc);
+    const u = (st.articles ?? []).flatMap((a) => a.units ?? []).find((x) => x.key === key && (x.level === 'ho' || x.level === 'hang'));
+    if (!u) continue;
+    const re = u.level === 'hang' ? new RegExp(CIRCLED[u.loc.hang - 1])
+      : new RegExp(`(?<!(?:\\d|(?<!삭)제|[.~∼]|의)\\s*)${u.loc.ho}${u.loc.hoSub ? `의${u.loc.hoSub}` : ''}\\.\\s*(?=[가-힣「“])`);
+    const at = String(u.text ?? '').search(re);
+    if (at < 0) continue;
+    const second = u.text.slice(at).trim().slice(0, 30), word = u.level === 'hang' ? '항' : '호';
+    out.add(`현행 ${key}${iGa(key)} 두 번 적혀 있습니다(두 번째: “${second}”) — ${e.type === 'delete' ? '이대로면 둘 다 삭제됩니다' : e.type === 'rewrite' ? '이대로면 둘 다 새 글로 바뀝니다' : '개정문만으로는 어느 것을 고치는지 가릴 수 없습니다'}. 이 ${word}${iGa(word)} 든 ${word === '호' && u.loc.hang ? '항' : '조'} 전체를 다시 쓰면서 번호를 바로잡으세요`);
+  }
+  return [...out];
+}
+
+/**
  * 앞선 지시를 적용한 구조 — 이어서 고치기에서 AI가 보고 검증받는 “지금 조문”(전반검토3)
  *   전에는 처음 현행으로 검증해, 앞서 제2항을 넣은 조에 제3항을 더하면 “차례가 아님”으로 거부됐다.
  *   여기서 나온 이번 지시는 mergeBase → composeArticleEdits가 앞선 지시 위에 얹어 현행 기준 지시로 바꾼다.
