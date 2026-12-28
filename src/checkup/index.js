@@ -1319,7 +1319,8 @@ export function delegations(law, home) {
         .replace(/^[①-⑳]/, '').replace(/^제\d+항에따른/, '').replace(/(?:해당)?(?:지방자치단체의|시ㆍ도의|시ㆍ군ㆍ구의)$/, '').replace(/[은는]$/, '');
       if (byHang.has(number) || targets.has(target)) continue;
       targets.add(target);
-      const item = { ...(MUST.test(sentence) || ruleForm ? {} : { byOrd: true }), jo: a.jo, joSub: a.joSub, label: a.label, title: a.title, sentence: sentence.slice(0, 300), optional, residual, ...(selfMay ? { selfMay } : {}), ...(optional && mayInst ? { mayInst } : {}), ...(only ? { onlyFor: only } : {}), terms, lawRefs, ...(substitutable ? { substitutable } : {}), ...(ask ? { ask } : {}), ...(ruleForm ? { form: '규칙' } : {}) };
+      const object = residualClause ? null : mayObject(a, sentence, home);
+      const item = { ...(MUST.test(sentence) || ruleForm ? {} : { byOrd: true }), jo: a.jo, joSub: a.joSub, label: a.label, title: a.title, sentence: sentence.slice(0, 300), optional, residual, ...(selfMay ? { selfMay } : {}), ...(optional && mayInst ? { mayInst } : {}), ...(only ? { onlyFor: only } : {}), ...(object ? { object } : {}), terms, lawRefs, ...(substitutable ? { substitutable } : {}), ...(ask ? { ask } : {}), ...(ruleForm ? { form: '규칙' } : {}) };
       byHang.set(number, item);
     }
     // 조 안에서 구분할 항 번호가 있어야 기존 보고서와 의견 이력의 열쇠도 서로 달라진다.
@@ -1409,6 +1410,23 @@ export function onlyForTargets(text, sentence) {
   if (!list) return null;
   const items = list[1].split(/\s*,\s*/).map((w) => w.trim()).filter((w) => w && !ruled.includes(w));
   return [...items, `${list[2]}으로 정하는 ${noun}`];
+}
+/**
+ * 위임 문장이 맡긴 제도의 이름 — 조 제목과 다르고 같은 조가 “지정ㆍ구축할 수 있다”고 한 것만
+ * (“제10항에 따른 자동경고발신시스템의 구축ㆍ운영에 필요한 사항은 …” — 조 제목은 “위반 등에 대한 조치”, 옥외광고물법 제10조⑪).
+ * 제목 낱말(“위반ㆍ조치”)이 나오는 조례가 있어도 이 이름이 자치법규 어디에도 없으면 정한 것이 아니다. 시장ㆍ군수ㆍ구청장만 할 수 있는 일이면 시ㆍ도 몫이 아니다 (2026. 12. 28.)
+ */
+export function mayObject(a, sentence, home) {
+  const act = '(?:지정|구축|설치|조성)';
+  const name = unparen(String(sentence).split(/조례로/)[0]).match(new RegExp(`(?<![가-힣ㆍ])([가-힣]{5,})의\\s*${act}`))?.[1];
+  if (!name || GENERIC.test(name) || compact(a.title ?? '').includes(name)) return null;
+  const may = new RegExp(`${name}(?:을|를|으로|\\s)[^.]{0,60}?${act}[^.]{0,20}?할\\s*수\\s*있다`);
+  // 이름을 “…하는 시스템(이하 “자동경고발신시스템”이라 한다)을”처럼 괄호 속에서만 붙이기도 한다
+  const named = String(a.text ?? '').replace(/\(이하\s*["“']([가-힣]+)["”']\s*(?:이)?라\s*한다\)/g, ' $1');
+  const paras = unparen(named).replace(/[·‧]/g, 'ㆍ').split(/(?=[①-⑳])/).filter((p) => may.test(p));
+  if (!paras.length) return null;
+  const low = (p) => /^[①-⑳]?\s*(?:시장ㆍ군수(?:ㆍ구청장|\s*또는\s*(?:자치구의\s*)?구청장)?)(?:은|는)\s/.test(p);
+  return home?.level === 'sido' && !singleTier(home) && paras.every(low) ? null : name;
 }
 /** 대상이 있을 때만 필요한 위임의 안내 — “해당 대상(예: 자동차전용도로)을 관리하는 경우에만 필요합니다 — 관리하지 않으면 해당 없음.” */
 export const onlyForText = (targets) => `해당 대상(예: ${targets.join(', ')})을 관리하는 경우에만 필요합니다 — 관리하지 않으면 해당 없음.`;
@@ -2833,7 +2851,12 @@ export async function runCheckup({ home = getHome(), limit = 0, log = () => {}, 
           if (weakAsk && nameKey(r.law.name) === '지방공기업법' && d.jo === 35 && d.joSub === 2) weakAsk += '. 지방직영기업(상하수도 등)을 운영하지 않으면 해당이 없습니다';
         }
         if (!ref && travel) weakAsk = `「${travel.ordinance}」 ${travel.article}에 가산징수는 있지만 징수 절차는 보이지 않습니다. 절차까지 정했는지 확인하세요`;
-        if (!ref && (plan?.with || detail ? allArts().some(matches) : texts.some(textHit))) { covered.add(ck); continue; }
+        // 제목 낱말만 겹치고 맡긴 제도의 이름은 우리 자치법규 어디에도 없다 — 임의 제도라 참고로 남긴다 (mayObject)
+        if (!ref && (plan?.with || detail ? allArts().some(matches) : texts.some(textHit))) {
+          if (!d.object || texts.some((t) => t.includes(nameKey(d.object)))) { covered.add(ck); continue; }
+          d.optional = true;
+          d.mayInst = d.object;
+        }
         if (!ref && plan?.bare && [...ownNames.keys()].some((n) => n.includes(plan.bare) && n.includes(plan.act))) { covered.add(ck); continue; }
         // 위임 문장이 조례로 넘긴 대상으로도 — “지방의회나 그 위원회에 출석하여 답변할 수 있는 관계 공무원은 조례로 정한다”(지방자치법 제51조③)
         // → 우리 조례에 “관계공무원”과 “출석”·“답변”이 함께 있으면 정한 것 (서울 중구의회 기본 조례 제49조③). 조 제목(“행정사무처리상황의 보고와 질의응답”)만으로는 못 찾는다

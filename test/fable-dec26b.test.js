@@ -208,3 +208,18 @@ test('위임 공백: “○○전담공무원 … 그 임용 등은 조례로”
   assert.ok(!topicTerms('아동복지전담공무원 등', '② 전담공무원은 … 그 임용 등에 필요한 사항은 해당 시ㆍ도의 조례로 정한다.').includes('전담공무원'));
   assert.ok(topicTerms('아동학대의 예방과 방지 의무', '이 경우 아동학대사례판단위원회의 구성에 필요한 사항은 조례로 정한다.').includes('아동학대사례판단위원회'));
 });
+
+test('위임 공백: 제목 낱말만 겹치는 임의 제도는 맡긴 제도의 이름으로 본다 (옥외광고물법 제10조⑪, 주차장법 제19조⑯)', async () => {
+  const { mayObject } = await import('../src/checkup/index.js');
+  const { resolveHome } = await import('../src/home.js');
+  const dj = resolveHome('대전광역시'), gu = resolveHome('대전광역시 서구');
+  const ad = { title: '위반 등에 대한 조치', text: '⑩ 시장등은 전화를 발신하여 그 위반 사실을 자동으로 알리는 시스템(이하 "자동경고발신시스템"이라 한다)을 구축ㆍ운영할 수 있다. ⑪ 제10항에 따른 자동경고발신시스템의 구축ㆍ운영에 필요한 사항은 시ㆍ도 조례로 정한다.' };
+  const s = '⑪ 제10항에 따른 자동경고발신시스템의 구축ㆍ운영에 필요한 사항은 시ㆍ도 조례로 정한다.';
+  assert.equal(mayObject(ad, s, dj), '자동경고발신시스템');
+  assert.equal(mayObject({ ...ad, title: '자동경고발신시스템' }, s, dj), null);
+  assert.equal(mayObject({ ...ad, text: ad.text.replace('운영할 수 있다', '운영하여야 한다') }, s, dj), null);
+  const park = { title: '부설주차장의 설치ㆍ지정', text: '⑬ 시장ㆍ군수 또는 구청장은 주차난을 해소하기 위하여 부설주차장을 일반이 이용할 수 있는 개방주차장(이하 "개방주차장"이라 한다)으로 지정할 수 있다.' };
+  const p = '⑯ 개방주차장의 지정에 필요한 절차, 개방시간 등에 관하여 필요한 사항은 해당 지방자치단체의 조례로 정한다.';
+  assert.equal(mayObject(park, p, dj), null);
+  assert.equal(mayObject(park, p, gu), '개방주차장');
+});
