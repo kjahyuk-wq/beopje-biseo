@@ -18,7 +18,7 @@ import { parseAmendment } from '../bill/amend-text.js';
 import { parseCompareTables } from '../bill/compare-table.js';
 import { verifyBill } from '../bill/verify.js';
 import { eulReul, eunNeun, euroRo } from './josa.js';
-import { unitOrder, isUnder, bareTitle, findAll } from './edits.js';
+import { unitOrder, isUnder, bareTitle, findAll, twinAt } from './edits.js';
 
 const joLabel = (a) => `제${a.jo}조${a.joSub ? '의' + a.joSub : ''}`;
 const display = (u) => `${u.lead ? u.lead + ' ' : ''}${u.text}`.trim();
@@ -876,6 +876,11 @@ export function buildCompareRows(applied) {
         }
         // 번호만 옮긴 항 — “③ (현행 제2항과 같음)”, 딸린 호는 따로 싣지 않는다
         else if (u.status === 'moved') { if (!u.under) pushRow(display(u.from), `${u.lead} (현행 ${lastSpec(u.from.loc)}과 같음)`, indent); continue; }
+        // 현행에 같은 번호가 두 번 적힌 항ㆍ호(“4. … 4. …”) — 현행 칸은 두 줄로 나누고, 개정안 칸은 줄표 없이 새 글 그대로(2026. 12. 28.)
+        else if ((u.status === 'deleted' || u.status === 'changed') && twinAt(old) >= 0) {
+          const two = (x) => { const at = twinAt(x); return at < 0 ? [`${x.lead} ${x.text}`] : [`${x.lead} ${x.text.slice(0, at).trim()}`, x.text.slice(at).trim()]; };
+          pushRow(two(old), u.status === 'deleted' ? '<삭  제>' : two(u), indent, u.status === 'deleted' ? u.lead : null);
+        }
         else if (u.status === 'deleted') pushRow(display(old), '<삭  제>', indent, u.lead);
         else if (u.status === 'changed') attachMarks(pushRow(`${display(old)}${tailMark(old.text, u.text).old}`, `${u.lead} ${cellOf(u.key, old.text, u.text).trimEnd()}${tailMark(old.text, u.text).new}`, indent), { oldBody: old.text, newBody: u.text });
         else pushRow(display(old), old.text ? `${u.lead} ${dashLine(old.text)}` : u.lead, indent);
@@ -889,9 +894,10 @@ export function buildCompareRows(applied) {
     const pushRow = (o, n, indent, delLead = null) => {
       const pad = '  '.repeat(indent);
       const ns = Array.isArray(n) ? n : [n];
+      const os = Array.isArray(o) ? o : [o];
       if (pendingHead && delLead) ns[0] = `${delLead} ${ns[0]}`;
-      if (pendingHead) { rows.push([[`${pendingHead[0]} ${o}`], [`${pendingHead[1]} ${ns[0]}`, ...ns.slice(1).map((x) => pad + x)]]); pendingHead = null; return rows.at(-1); }
-      rows.push([[pad + o], ns.map((x) => pad + x)]);
+      if (pendingHead) { rows.push([[`${pendingHead[0]} ${os[0]}`, ...os.slice(1).map((x) => pad + x)], [`${pendingHead[1]} ${ns[0]}`, ...ns.slice(1).map((x) => pad + x)]]); pendingHead = null; return rows.at(-1); }
+      rows.push([os.map((x) => pad + x), ns.map((x) => pad + x)]);
       return rows.at(-1);
     };
     const hasHang = art.new.some((u) => u.level === 'hang');

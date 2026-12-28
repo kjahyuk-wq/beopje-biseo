@@ -190,3 +190,13 @@ test('조례 고치기: 같은 번호가 두 번 적힌 호ㆍ항을 고치거�
   assert.deepEqual(await said({ target: '제2조제1항제3호', type: 'delete' }), []);
   assert.deepEqual(await said({ target: '제2조제1항', type: 'rewrite', text: '시장은 다음 각 호의 계획을 세운다.\n1. 추진 방향\n2. 나무 심기\n3. 꽃 심기\n4. 재원' }), []);
 });
+
+test('신구조문대비표: 같은 번호가 두 번 적힌 호는 현행 칸에 두 줄로 나눠 싣는다', async () => {
+  const { AMEND_TOOLS } = await import('../src/mcp/amend.js');
+  const ordinance_text = '제1조(목적) 이 조례는 정원 관리에 필요한 사항을 규정함을 목적으로 한다.\n제2조(계획) ① 시장은 다음 각 호의 계획을 세운다.\n1. 추진 방향\n2. 나무 심기\n2. 꽃 심기\n② 시장은 계획을 알린다.';
+  const rowOf = async (e) => { const r = await AMEND_TOOLS.find((t) => t.name === 'make_amendment_text').run({ jurisdiction: '대전광역시', ordinance: '대전광역시 정원 조례', ordinance_text, edits: [e] }); assert.match(r.자체_대조, /1\/1 일치$/); const x = r.신구조문대비표.find((y) => /꽃 심기/.test(y.현행)); return [x.현행, x.개정안].map((y) => y.split('\n').map((z) => z.trim())); };
+  const old = ['2. 나무 심기', '2. 꽃 심기'];
+  assert.deepEqual(await rowOf({ target: '제2조제1항제2호', type: 'delete' }), [old, ['<삭  제>']]);
+  assert.deepEqual(await rowOf({ target: '제2조제1항제2호', type: 'replace', find: '꽃', replace: '풀' }), [old, ['2. 나무 심기', '2. 풀 심기']]);
+  assert.deepEqual(await rowOf({ target: '제2조제1항', type: 'rewrite', text: '시장은 다음 각 호의 계획을 세운다.\n1. 추진 방향\n2. 나무 심기\n3. 꽃 심기' }), [old, ['2. 나무 심기']]);
+});
