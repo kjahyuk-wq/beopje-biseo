@@ -41,11 +41,11 @@ export function loadTerms(file = TERMS_FILE) {
 
 const JOSA_AFTER = /^(?:은|는|이|가|을|를|의|에|과|와|로|으로|에게|에서|도|만|이란|란|이라|라|으로서|로서|이나|나|부터|까지|마다)(?![가-힣])/;
 /** 낱말이 쓰인 자리 — 앞이 한글·영문·숫자가 아니고, end 'word'면 뒤가 끝·비한글·조사 */
-function hitsOf(text, word, end = 'word') {
+function hitsOf(text, word, end = 'word', prefixed = false) {
   const out = [];
   if (!word) return out;
   for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) {
-    if (/[가-힣A-Za-z0-9]/.test(text[i - 1] ?? '')) continue;
+    if (!prefixed && /[가-힣A-Za-z0-9]/.test(text[i - 1] ?? '')) continue;
     const after = text.slice(i + word.length);
     if (end === 'word' && /^[가-힣]/.test(after) && !JOSA_AFTER.test(after)) continue;
     out.push(i);
@@ -128,7 +128,7 @@ export function termRefsOf(ord, dict = loadTerms()) {
       for (const w of t.old ?? []) {
         // notBefore: 바로 뒤에 오면 그 낱말이 아닌 것(“계량기가 정상인 경우”의 “정상인”), notNear: 가까이 있으면 다른 뜻(재해보상의 “장애등급”)
         // notNear는 낫표 안까지 본 원문에서, 앞 60자·뒤 30자 — “「공무원 재해보상법 시행령」 제40조에 따른 장애등급”의 “재해보상”은 낫표 안이다 (24차 C13)
-        const hits = hitsOf(body, w, t.end === 'any' ? 'any' : 'word').filter((i) =>
+        const hits = hitsOf(body, w, t.end === 'any' ? 'any' : 'word', t.prefixed === true).filter((i) =>
           !(t.notBefore ?? []).some((x) => body.slice(i + w.length).replace(/^\s+/, '').startsWith(x))
           && !(t.notNear ?? []).some((x) => a.text.slice(Math.max(0, i - 60), i + w.length + 30).includes(x)));
         if (hits.length) { found = { word: w, hits }; break; }

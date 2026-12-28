@@ -223,3 +223,14 @@ test('위임 공백: 제목 낱말만 겹치는 임의 제도는 맡긴 제도�
   assert.equal(mayObject(park, p, dj), null);
   assert.equal(mayObject(park, p, gu), '개방주차장');
 });
+
+test('옛 국가기관 지방조직 이름: 지방경찰청ㆍ지방노동청ㆍ출입국관리사무소를 지역 이름이 붙어도 찾는다', async () => {
+  const { termRefsOf } = await import('../src/checkup/terms.js');
+  const refs = (text) => termRefsOf({ name: '시험 조례', articles: [{ label: '제3조', title: '구성', text }] });
+  const police = refs('제3조(구성) 관할 지방경찰청장과 협의하여야 한다.');
+  assert.deepEqual(police.map((x) => [x.cite, x.target, x.verdict]), [['지방경찰청', '시ㆍ도경찰청', 'sure']]);
+  assert.equal(refs('제3조(구성) 1. 대전지방경찰청장').length, 1);
+  assert.equal(refs('제3조(구성) 지방환경청 및 지방노동청의 담당공무원')[0].verdict, 'sure');
+  assert.equal(refs('제3조(구성) 경찰청 및 출입국관리사무소 등')[0].verdict, 'check');
+  for (const t of ['시ㆍ도경찰청장', '대전광역시경찰청장', '지방해양경찰청장', '지방고용노동청장', '지방고용노동관서', '출입국ㆍ외국인사무소', '「출입국관리법」 제31조']) assert.equal(refs(`제3조(구성) ${t}과 협의한다.`).length, 0, t);
+});
