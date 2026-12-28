@@ -5,7 +5,7 @@
  *
  *   확실(sure)       없는 조를 가리킴, “삭제”된 조를 가리킴
  *   확인 필요(check)  그 조에 없는 항·호를 가리킴 (항·호 나누기가 원문 표기에 따라 빗나갈 수 있어 사람이 본다),
- *                    항 번호가 빠지거나 겹침(numberGapsOf)
+ *                    항·호 번호가 빠지거나 겹침(numberGapsOf)
  *
  * 이 자치법규 밖을 가리키는 인용은 뺀다 — 「법령」 제N조, 약칭(이하 “법”·“영”·“규칙”·“조례”) 제N조, 같은 법 제N조와 그에 이어진
  * “및 제2항”·“ㆍ제6호”·“같은 조 제7호”, “조례 제N조”(시행규칙이 상위 조례를), 부칙 제N조, 종전 제N조, 따옴표 안 글,
@@ -424,6 +424,33 @@ export function penaltyRefsOf(ord) {
 
 // 같은 문장에서 같은 까닭으로 걸린 곳은 한 줄로 (“제2조제1호ㆍ제4호ㆍ제7호”)
 /**
+ * 한 항 안에서 호 번호가 빠지거나 겹친 곳 — [{ n, twice, i }] (i: 원문에서의 자리)
+ * “각 호” 뒤에서 앞 번호보다 크거나 같은 번호만 차례로 잇는다. 빠진 것은 그 번호가 이 항 어디에도 없을 때만
+ * (“2. 10억원”, “별표 12. …”처럼 숫자에 붙은 번호도 있는 것으로 본다). 가지번호(“2의2.”), 날짜, 덧붙인 괄호 주석은 보지 않는다(2026. 12. 27.)
+ */
+function hoGaps(text) {
+  const raw = text.replace(/\d{4}\s*\.\s*\d{1,2}\s*\.(?:\s*\d{1,2}\s*\.?)?/g, blank).replace(/[<[(＜][^<>[\]()＜＞]*\d{4}[^<>[\]()＜＞]*[>\])＞]/g, blank);
+  const out = [];
+  let base = 0;
+  for (const seg of raw.split(/(?=[①-⑳])/)) {
+    const from = seg.search(/각\s*호/), at = base;
+    base += seg.length;
+    if (from < 0) continue;
+    const t = seg.slice(from), chain = [];
+    for (const m of t.matchAll(/(?<![\d제~∼]|\d\.|\d\s*의\s*)(\d{1,2})\.(?!\d)/g)) {
+      const n = +m[1], last = chain.at(-1)?.n;
+      if (last === undefined ? n <= 2 : n >= last && n <= last + 3) chain.push({ n, i: at + from + m.index });
+    }
+    if (chain.length < 2) continue;
+    chain.forEach((x, k) => { if (k && chain[k - 1].n === x.n) out.push({ ...x, twice: true }); });
+    for (let n = 1; n < chain.at(-1).n; n++) {
+      if (!chain.some((x) => x.n === n) && !new RegExp(`${n}(?:\\s*의\\s*\\d+)?\\s*[.．,)]`).test(seg)) out.push({ n, i: chain.find((x) => x.n > n).i });
+    }
+  }
+  return out;
+}
+
+/**
  * 항 번호가 빠지거나(①ㆍ③) 겹친(⑥ㆍ⑥) 조 — 원문에 적힌 원문자만 세고, 항으로 나눈 결과는 쓰지 않는다(2026. 12. 27.)
  * “② ③ 시장은 …”처럼 글 없이 번호만 남은 것은 지운 항의 자리로 본다. 따옴표ㆍ낫표 안의 항, 이어 붙은 다음 조(“…한다.제9조(위원의 제척) ① …”)는 보지 않는다
  * “첫 글 / ② 삭제”처럼 뒤 항이 모두 삭제된 것은 하나 남은 글에 ①을 붙이지 않은 것이라 뺀다
@@ -436,6 +463,13 @@ export function numberGapsOf(ord, doc) {
     const raw = String(a.text ?? '').replace(/ⓛ/g, '①').replace(/[➀-➉]/g, (c) => CIRCLED[c.codePointAt(0) - 0x2780]).replace(/[“「]\s*[①-⑳][^”」]{0,80}[”」]/g, blank);
     if (AMENDING.test(raw)) continue;
     const at = [...raw.matchAll(/[①-⑳]/g)].map((m) => ({ n: CIRCLED.indexOf(m[0]) + 1, i: m.index, gone: /^\s*(?:삭\s*제|[①-⑳]|$)/.test(raw.slice(m.index + 1)) }));
+    const hos = hoGaps(raw);
+    if (hos.length) {
+      const list = (xs) => [...new Set(xs.map((x) => `${x.n}.`))].join(' ');
+      const lost = hos.filter((x) => !x.twice), dup = hos.filter((x) => x.twice);
+      out.push({ kind: 'number', where: a.label, title: a.title || '', text: snippet(String(a.text ?? ''), hos[0].i), cite: '호 번호', target: a.label, verdict: 'check',
+        reason: [lost.length && `“${list(lost)}” 호 번호가 없습니다`, dup.length && `“${list(dup)}” 호 번호가 두 번 나옵니다`].filter(Boolean).join(', ') });
+    }
     // 글 가운데에서 항을 부른 것(“①의 경우”, “제①항”)이 있는 조는 번호를 셀 수 없다
     if (!at.length || /(?<!삭\s*)제\s*[①-⑳]|[①-⑳]\s*(?:항|의\s|에\s*따|및|,|부터|까지)/.test(raw)) continue;
     const nums = at.map((x) => x.n), max = Math.max(...nums);

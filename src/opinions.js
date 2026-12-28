@@ -43,7 +43,7 @@ export const gapItemId = (g) => 'g' + sha([g.law ?? '', g.label ?? '']);
 /** 줄글 한 칸(용어·충돌, 조례 안 인용·과태료, 권리 제한·의무 부과) — 종류·자치법규 이름·조·적힌 말·가리킨 곳 */
 export const rowItemId = (ordinance, x) => 'r' + sha([x.kind ?? '', ordinance?.name ?? '', x.where ?? '', x.cite ?? '', x.target ?? '']);
 
-const ROW_KIND = { term: '바뀐 용어', alias: '약칭 불일치', pair: '조례·규칙 불일치', dup: '위원회 중복', org: '옛 기관 이름', ministry: '옛 중앙부처 이름', self: '조례 안 인용', number: '항 번호', other: '다른 조례 인용', fine: '과태료 — 지방자치법 한도', penal: '벌칙', fineLaw: '과태료 — 법 상한', fineDecree: '과태료 — 시행령 별표', rights: '법률 위임 없는 권리 제한·의무 부과' };
+const ROW_KIND = { term: '바뀐 용어', alias: '약칭 불일치', pair: '조례·규칙 불일치', dup: '위원회 중복', org: '옛 기관 이름', ministry: '옛 중앙부처 이름', self: '조례 안 인용', number: '항·호 번호', other: '다른 조례 인용', fine: '과태료 — 지방자치법 한도', penal: '벌칙', fineLaw: '과태료 — 법 상한', fineDecree: '과태료 — 시행령 별표', rights: '법률 위임 없는 권리 제한·의무 부과' };
 const GAP_KIND = { must: '위임 공백 — 의무', alias: '위임 공백 — 다른 이름 확인', ask: '위임 공백 — 우리 지역 해당 확인', other: '위임 공백 — 다른 조례 확인', rest: '위임 공백 — 참고', opt: '위임 공백 — 나중에' };
 export const gapBucket = (g) => (g.optional ? (g.residual ? 'rest' : 'opt') : g.ask ? 'ask' : g.other ? (g.otherName ? 'alias' : 'other') : 'must');
 const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
