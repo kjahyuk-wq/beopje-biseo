@@ -1092,6 +1092,13 @@ export function delegationGround({ title = '', sentence = '', admin = false } = 
     return hit.some((w) => w.length >= 3) || hit.length >= 2;
   };
   let mention = null;
+  const all = [];
+  // 법 조 제목이 이 조 제목의 낱말을 담으면 2점, 그 줄이 담으면 1점, “… 필요한 사항은 조례로 정한다”고 통째로 맡긴 줄이면 1점
+  const fit = (l) => head.reduce((n, w) => n + (nsp(l.title).includes(w) ? 2 : 0) + (nsp(l.line).includes(w) ? 1 : 0), 0) + (/사항은[^.]{0,80}조례로\s*(?:따로\s*)?정/.test(l.line) ? 1 : 0);
+  // 조례 문장이 그 줄의 낱말(두 글자까지)을 쓰면 하나에 0.5점(“매수하여 도매한 경우”) — 조례 주제 낱말(“도매시장법인”)은 어느 줄에나 나오니 세지 않는다
+  const said = (l) => Math.min(groundWords(l.line, l.law).filter((x) => !x.inName && !isTopic(x.w) && !GROUND_TITLE_STOP.has(x.w) && sent.includes(x.w)).length, 4) / 2;
+  // 금지하면서 기준만 맡긴 줄(“조례로 정하는 기준을 초과하여 수수료를 받아서는 아니 된다”)은 다른 줄이 없을 때만
+  const banLine = (l) => (/아니\s*(?:된다|한다)\.?\s*$/.test(l.line) ? 20 : 0);
   for (const n of laws) {
     key = nsp(n);
     if (GENERIC_LAW.test(key)) continue;
@@ -1118,8 +1125,11 @@ export function delegationGround({ title = '', sentence = '', admin = false } = 
       if (th) { take(l); continue; }
       if (!admin && topic.some((x) => x.full && x.w.length >= 4 && sent.includes(x.w) && t.includes(x.w))) take(l);
     }
-    if (found.length) return rank ? found.map((l, i) => ({ l, r: rank(l), i })).sort((x, y) => y.r - x.r || x.i - y.i)[0].l : found[0];
+    if (found.length && !rank) return found[0];
+    all.push(...found.map((l) => ({ l, r: fit(l) + Math.min(rank(l), 3) + said(l) - banLine(l) })));
   }
+  // 인용한 법령을 모두 본 뒤 가장 맞는 줄 — 먼저 인용된 법에서 하나 걸렸다고 멈추지 않는다(2026. 12. 29.)
+  if (all.length) return all.map((x, i) => ({ ...x, i })).sort((x, y) => y.r - x.r || x.i - y.i)[0].l;
   return mention;
 }
 

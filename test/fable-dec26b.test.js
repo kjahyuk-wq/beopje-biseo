@@ -288,3 +288,17 @@ test('권리·의무: 조례가 직접 적은 근거를 낱말로 고른 조문�
   const same = { ...found, law: '광고법 시행령', label: '제20조', hang: 2 };
   assert.equal(ownGround(same, { ...opt, artText: '제8조① 영 제20조제2항에 따라 간판은 다음과 같다.' }), same, '조문이 같으면 원래 문구를 둔다');
 });
+
+test('권리·의무: 인용한 법령을 모두 보고 조 제목에 맞는 위임 줄을 고른다', async () => {
+  const { delegationGround, delegationSourcesOf } = await import('../src/checkup/rights.js');
+  const laws = {
+    '의용소방대 설치 및 운영에 관한 법률': [{ label: '제17조', title: '재해보상 등', text: '① 시ㆍ도지사는 의용소방대원이 부상을 입은 때에는 시ㆍ도의 조례로 정하는 바에 따라 보상금을 지급하여야 한다.' }],
+    '의용소방대 설치 및 운영에 관한 법률 시행규칙': [
+      { label: '제16조', title: '전담의용소방대의 운영', text: '② 제1항에서 규정한 사항 외에 전담의용소방대의 운영에 관하여 필요한 세부적인 사항은 시ㆍ도의 조례로 정한다.' },
+      { label: '제18조', title: '전담의용소방대의 금지', text: '① 전담의용소방대는 시ㆍ도의 조례로 정하는 기준을 초과하여 수당을 받아서는 아니 된다.' }],
+  };
+  const src = new Map(Object.entries(laws).map(([name, articles]) => [name, delegationSourcesOf({ name, articles })]));
+  const g = delegationGround({ title: '전담의용소방대', sentence: '전담의용소방대원은 출동대기 근무를 한 경우 대기 근무일지를 작성하여야 한다' },
+    { ordName: '충청북도 의용소방대 설치 및 운영 조례', laws: [...src.keys()], sources: (n) => src.get(n), rank: () => 0 });
+  assert.deepEqual([g.law, g.label], ['의용소방대 설치 및 운영에 관한 법률 시행규칙', '제16조']);
+});
