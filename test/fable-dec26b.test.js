@@ -245,3 +245,25 @@ test('이름이 바뀐 공공기관: 옛 이름은 틀림으로, 지금 이름�
   assert.equal(refs('제3조(위탁) 환경관리공단에 위탁한다.')[0].verdict, 'check');
   assert.equal(refs('제3조(위탁) 「한국감정원법」에 따른다. 건강가정지원센터에 위탁한다.').length, 0);
 });
+
+test('권리·의무: “조례로 …을 정할 수 있다”처럼 사이에 말이 낀 위임도 읽고, 꾸미는 꼴은 읽지 않는다', async () => {
+  const { delegationSourcesOf } = await import('../src/checkup/rights.js');
+  const n = (text) => delegationSourcesOf({ name: '시험법', articles: [{ label: '제8조', title: '구역', text }] }).lines.length;
+  assert.equal(n('① 지방자치단체는 필요한 경우 조례로 다수인이 모이는 일정한 장소를 금주구역으로 지정할 수 있다.'), 1);
+  assert.equal(n('② 시ㆍ도는 조례로 제1항의 기준보다 강화된 기준을 정할 수 있다.'), 1);
+  assert.equal(n('6. 공중의 안전을 도모하기 위하여 시ㆍ도 조례로 광고물의 표시방법 및 표시 위치 등을 정하는 광고물'), 0);
+  assert.equal(n('② “대통령령”은 “조례”로 본다.'), 0);
+});
+
+test('권리·의무: 호로 나뉜 조항은 첫머리가 적은 조문이 조례에 맡긴 것이면 그 조문을 근거로 든다', async () => {
+  const { stemGround } = await import('../src/checkup/rights.js');
+  const all = '제1조(목적) 이 조례는 「광고법」(이하 “법”이라 한다) 및 같은 법 시행령(이하 “영”이라 한다)에서 위임된 사항을 정한다.';
+  const arts = [{ law: '광고법 시행령', label: '제20조', text: '① 입간판은 부지 안에 둔다.\n② 그 밖의 광고물의 배부방법은 시ㆍ도 조례로 정한다.' }];
+  const at = (stem, where = '제15조제1호') => stemGround(where, `제15조(전단) ${stem} 1. 공중에 뿌려서는 아니 된다.2. 크기는 0.3미터 이내여야 한다.`, { laws: ['광고법', '광고법 시행령'], all, lawArts: (l) => (l === '광고법 시행령' ? arts : []) });
+  const hit = at('영 제20조제2항에 따른 전단은 다음 각 호의 기준에 따라 표시하여야 한다.');
+  assert.deepEqual([hit.law, hit.label, hit.hang], ['광고법 시행령', '제20조', 2]);
+  assert.equal(at('영 제20조제1항에 따른 입간판은 다음 각 호의 기준에 따른다.'), null, '맡기지 않은 항');
+  assert.equal(at('영 제20조에 따른 전단은 다음 각 호의 기준에 따른다.'), null, '항이 여럿인데 적지 않음');
+  assert.equal(at('전단은 다음 각 호의 기준에 따른다.'), null, '근거를 적지 않음');
+  assert.equal(at('영 제20조제2항에 따른 전단은 다음 각 호의 기준에 따른다.', '제15조제2항'), null, '호가 아님');
+});
