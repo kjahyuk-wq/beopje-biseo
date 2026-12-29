@@ -267,3 +267,24 @@ test('권리·의무: 호로 나뉜 조항은 첫머리가 적은 조문이 조�
   assert.equal(at('전단은 다음 각 호의 기준에 따른다.'), null, '근거를 적지 않음');
   assert.equal(at('영 제20조제2항에 따른 전단은 다음 각 호의 기준에 따른다.', '제15조제2항'), null, '호가 아님');
 });
+
+test('권리·의무: 조례가 직접 적은 근거를 낱말로 고른 조문보다 먼저 보인다', async () => {
+  const { ownGround, otherTarget } = await import('../src/checkup/rights.js');
+  assert.equal(otherTarget('자동차정비업의 등록기준', '건설기계정비업의 등록기준'), true);
+  assert.equal(otherTarget('자동차정비업의 등록기준', '정비업의 등록기준'), false, '한쪽이 다른 쪽을 담음');
+  assert.equal(otherTarget('자전거 주차장의 운영', '자전거 주차장의 관리'), false, '뒷말이 다름');
+  const all = '제1조(목적) 이 조례는 「광고법」(이하 “법”이라 한다)과 같은 법 시행령(이하 “영”이라 한다)에 따른다.';
+  const arts = { '광고법 시행령': [{ law: '광고법 시행령', label: '제20조', text: '① 입간판은 부지 안에 둔다.\n② 그 밖의 표시방법은 시ㆍ도 조례로 정한다.' }],
+    자동차관리법: [{ law: '자동차관리법', label: '제53조', text: '① 등록하여야 한다.\n③ 등록의 기준은 시ㆍ도의 조례로 정한다.' }] };
+  const opt = { laws: Object.keys(arts), all, lawArts: (l) => arts[l] ?? [] };
+  const found = { kind: 'deleg', law: '다른 법', label: '제61조', title: '건설기계정비업의 등록기준', line: '조례로 정한다' };
+  const at = (x) => { const g = ownGround(found, { ...opt, ...x }); return `${g.law} ${g.label} ${g.hang ?? ''}`.trim(); };
+  assert.equal(at({ title: '벽면 간판의 표시방법', artText: '제8조(벽면 간판의 표시방법)① 영 제20조제2항에 따라 간판은 다음 각 호와 같다. 1. 하나만 단다.' }), '광고법 시행령 제20조 2');
+  assert.equal(at({ title: '현수막의 표시방법', artText: '제12조(현수막의 표시방법)① 영 제20조에 따른 현수막은 다음 각 호와 같다. 1. 하나만 단다.' }), '광고법 시행령 제20조 2', '맡긴 항이 하나뿐');
+  const purpose = '제1조(목적) 이 조례는 「자동차관리법」 제53조제3항에 따라 등록기준을 정한다.';
+  assert.equal(at({ title: '자동차정비업의 등록기준', artText: '제3조(자동차정비업의 등록기준)① 기준은 다음과 같다.', purpose }), '자동차관리법 제53조 3');
+  assert.equal(at({ title: '건설기계정비업의 등록기준', artText: '제4조① 기준은 다음과 같다.', purpose }), '다른 법 제61조', '대상이 같으면 그대로');
+  assert.equal(ownGround(null, opt), null, '근거가 없던 항목은 그대로 둔다');
+  const same = { ...found, law: '광고법 시행령', label: '제20조', hang: 2 };
+  assert.equal(ownGround(same, { ...opt, artText: '제8조① 영 제20조제2항에 따라 간판은 다음과 같다.' }), same, '조문이 같으면 원래 문구를 둔다');
+});

@@ -1016,14 +1016,42 @@ export function mirrorGround(sentence, { laws = [], sources = () => null } = {})
  * @param where “제15조제1호”·“제7조제3항제2호”, all 조례 전문(약칭 “법”·“영”의 본디 이름을 읽는다)
  * @returns { kind: 'stem', law, label, hang, line } | null
  */
-export function stemGround(where, artText, { laws = [], all = '', lawArts = () => [] } = {}) {
+export function stemGround(where, artText, opt = {}) {
   const w = String(where ?? '').match(/^제\d+조(?:의\d+)?(?:제(\d+)항)?제\d+호/);
   if (!w || !artText) return null;
   const rows = lawLines(artText);
   const part = rows.filter((x) => (w[1] ? x.hang === +w[1] : x.hang <= 1)).map((x) => x.line).join('\n');
   const stem = part.split(/(?:^|\s|\.)1\.\s/)[0];
   if (!/다음\s*각\s*호/.test(stem)) return null;
-  const m = stem.match(/(?:「([^」]+)」|(?<![가-힣])(법|영))\s*제(\d+)조(?:의(\d+))?(?:제(\d+)항)?(?:에\s*따른|에\s*따라|의\s*규정에\s*(?:따른|따라|의한|의하여))/);
+  const hit = citedDeleg(stem, opt);
+  return hit && { ...hit, kind: 'stem' };
+}
+/**
+ * 이 조가 스스로 적은 근거 — 낱말로 고른 위임 줄(delegationGround)이 있을 때 그보다 먼저 보인다(2026. 12. 29.). 단은 바꾸지 않는다
+ *   첫 항이 적은 조문(“영 제20조제2항에 따라 벽면 이용 간판은 …”)이 조례에 맡긴 것이면 그 조문
+ *   고른 조문의 제목이 뒷말만 같고 대상이 다르면(“자동차정비업의 등록기준” ↔ “건설기계정비업의 등록기준”) 목적 조가 적은 조문
+ */
+export function ownGround(found, { title = '', artText = '', purpose = '', ...opt } = {}) {
+  if (found?.kind !== 'deleg') return found ?? null;
+  const lead = lawLines(artText).filter((x) => x.hang <= 1).map((x) => x.line).join('\n').split(/(?:^|\s|\.)1\.\s|다\.\s/)[0];
+  const own = citedDeleg(lead, { ...opt, one: true });
+  if (own) return own.law === found.law && own.label === found.label && (own.hang || 0) === (found.hang || 0) ? found : { ...own, kind: 'own' };
+  if (!otherTarget(title, found.title)) return found;
+  const aim = citedDeleg(purpose, { ...opt, one: true });
+  return aim ? { ...aim, kind: 'own' } : found;
+}
+/** 두 조 제목이 “○○의 △△” 꼴로 뒷말은 같은데 대상(○○)이 다른가 */
+export function otherTarget(a, b) {
+  const cut = (t) => { const m = String(t ?? '').trim().match(/^(.+)의\s+(.+)$/); return m && [m[1], m[2]].map((x) => x.replace(/\s+/g, '')); };
+  const x = cut(a), y = cut(b);
+  return !!x && !!y && x[1] === y[1] && !x[0].includes(y[0]) && !y[0].includes(x[0]);
+}
+/**
+ * 글이 처음 적은 “○○법 제○조제○항에 따른”이 조례에 맡긴 줄이면 그 줄
+ * @param one 항을 적지 않았어도 그 조에서 조례에 맡긴 항이 하나뿐이면 잇는다
+ */
+function citedDeleg(text, { laws = [], all = '', lawArts = () => [], one = false } = {}) {
+  const m = String(text ?? '').match(/(?:「([^」]+)」|(?<![가-힣])(법|영))\s*제(\d+)조(?:의(\d+))?(?:제(\d+)항)?(?:에\s*따른|에\s*따라|의\s*규정에\s*(?:따른|따라|의한|의하여))/);
   if (!m) return null;
   const nsp = (x) => String(x ?? '').replace(/\s+/g, '');
   // 약칭 “영”은 “「○○법 시행령」”이나 “같은 법 시행령”에 붙는다
@@ -1037,9 +1065,9 @@ export function stemGround(where, artText, { laws = [], all = '', lawArts = () =
   const label = `제${m[3]}조${m[4] ? `의${m[4]}` : ''}`, art = lawArts(law).find((a) => a.label === label);
   if (!art) return null;
   const ls = lawLines(art.text);
-  if (!m[5] && ls.some((x) => x.hang > 1)) return null;
+  if (!m[5] && ls.some((x) => x.hang > 1) && !(one && new Set(ls.filter((x) => DELEG_LINE.test(x.line)).map((x) => x.hang)).size === 1)) return null;
   const hit = ls.find((x) => (!m[5] || x.hang === +m[5]) && DELEG_LINE.test(x.line));
-  return hit ? { kind: 'stem', law: art.law, label, hang: hit.hang, line: hit.line } : null;
+  return hit ? { law: art.law, label, hang: hit.hang, line: hit.line } : null;
 }
 /**
  * 이 조의 내용을 법률이 조례에 맡겼는가 — 애매하면 아니다(null)
@@ -1255,7 +1283,8 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
     const body = artText ? nspc(`${g.title} ${artText}`) : '';
     const rank = artText ? (l) => groundWords(l.line, l.law).filter((x) => !x.inName && x.w.length >= 3 && body.includes(x.w)).length : null;
     const stem = !moneyHit && !anyone && !adminHit && lawArts ? stemGround(g.where, artText, { laws: uniq([...inArt, ...ordLaws]), all: ctx?.all ?? '', lawArts }) : null;
-    const deleg = mirror ?? stem ?? (!moneyHit && !anyone && sources ? delegationGround({ title: g.title, sentence: sents, admin: adminHit }, { ordName, laws: uniq([...inArt, ...ordLaws]), sources, related, rank }) : null);
+    const found = mirror ?? stem ?? (!moneyHit && !anyone && sources ? delegationGround({ title: g.title, sentence: sents, admin: adminHit }, { ordName, laws: uniq([...inArt, ...ordLaws]), sources, related, rank }) : null);
+    const deleg = lawArts ? ownGround(found, { title: g.title, artText, purpose: ctx?.arts?.get('제1조')?.text ?? '', laws: uniq([...inArt, ...ordLaws]), all: ctx?.all ?? '', lawArts }) : found;
     // 근거 후보(2026. 12. 1.) — 인용 법령의 조례 위임 조문 색인과 핵심 낱말로 맞댄 것. 불이익 조항이 가리키는 조는 후보만 보여 주고 내리지 않는다
     const cands = !moneyHit && sources ? delegCandidates({ title: g.title, sentence: sents }, { laws: uniq([...inArt, ...ordLaws]), sources, related }) : [];
     const candLine = cands.length ? `근거 후보: ${cands.map(candText).join(', ')}` : '';
@@ -1395,6 +1424,8 @@ export function rightsItems(cands, { artLaws = new Map(), ordLaws = [], purposeL
         ? `「${deleg.law}」 ${at}${eul(at) === '을' ? '이' : '가'} ${deleg.target.label}(${deleg.target.title})${eul(deleg.target.title)} 준용하면서 “대통령령”을 “조례”로 보게 합니다. 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`
         : deleg.kind === 'stem'
         ? `「${deleg.law}」 ${at}: “${snippet(String(deleg.line).replace(/^\s*[①-⑳]\s*/, ''), 0, 120)}” — 이 조항의 첫머리가 근거로 적은 조문이고, 그 내용을 조례에 맡겼습니다. 이 호가 맡긴 범위 안에 있는지만 보세요.`
+        : deleg.kind === 'own'
+        ? `「${deleg.law}」 ${at}: “${snippet(String(deleg.line).replace(/^\s*[①-⑳]\s*/, ''), 0, 120)}” — 이 조례가 근거로 적은 조문이고, 그 내용을 조례에 맡겼습니다. 이 문장이 맡긴 범위 안에 있는지만 보세요.`
         : `「${deleg.law}」 ${at}: “${snippet(String(deleg.line).replace(/^\s*[①-⑳]\s*/, ''), 0, 120)}” — 이 조례의 주제와 이어지는 ${deleg.kind === 'rule' ? '업무·공급규정' : '위임'} 조문입니다. 조례 문장에 그 조문을 근거로 적어 두면 좋습니다.`;
     } else if (!moneyHit && !hitS.length && !facSanction && facilityLimit(g.sentences.join(' '))) {
       // 공공시설의 개방·이용을 관리하는 조항 — 불이익 조항이 이 조를 가리키면 1단 그대로 둔다
