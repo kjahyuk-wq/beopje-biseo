@@ -234,3 +234,14 @@ test('옛 국가기관 지방조직 이름: 지방경찰청ㆍ지방노동청ㆍ
   assert.equal(refs('제3조(구성) 경찰청 및 출입국관리사무소 등')[0].verdict, 'check');
   for (const t of ['시ㆍ도경찰청장', '대전광역시경찰청장', '지방해양경찰청장', '지방고용노동청장', '지방고용노동관서', '출입국ㆍ외국인사무소', '「출입국관리법」 제31조']) assert.equal(refs(`제3조(구성) ${t}과 협의한다.`).length, 0, t);
 });
+
+test('이름이 바뀐 공공기관: 옛 이름은 틀림으로, 지금 이름과 법 이름은 조용히', async () => {
+  const { termRefsOf } = await import('../src/checkup/terms.js');
+  const refs = (text) => termRefsOf({ name: '시험 조례', articles: [{ label: '제3조', title: '위탁', text }] });
+  for (const [old, now] of [['에너지관리공단', '한국에너지공단'], ['중소기업진흥공단', '중소벤처기업진흥공단'], ['축산물안전관리인증원', '한국식품안전관리인증원'], ['한국시설안전공단', '국토안전관리원'], ['한국감정원', '한국부동산원'], ['교통안전공단', '한국교통안전공단'], ['한국정보화진흥원', '한국지능정보사회진흥원'], ['농수산물유통공사', '한국농수산식품유통공사'], ['한국토지공사', '한국토지주택공사'], ['대한지적공사', '한국국토정보공사'], ['한국환경자원공사', '한국환경공단']]) {
+    assert.deepEqual(refs(`제3조(위탁) ${old}에 위탁할 수 있다.`).map((x) => [x.cite, x.target, x.verdict]), [[old, now, 'sure']], old);
+    assert.equal(refs(`제3조(위탁) ${now}에 위탁할 수 있다.`).length, 0, now);
+  }
+  assert.equal(refs('제3조(위탁) 환경관리공단에 위탁한다.')[0].verdict, 'check');
+  assert.equal(refs('제3조(위탁) 「한국감정원법」에 따른다. 건강가정지원센터에 위탁한다.').length, 0);
+});
